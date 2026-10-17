@@ -1,6 +1,9 @@
 package csp_test
 
 import (
+	"encoding/hex"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/accounts"
@@ -175,4 +178,21 @@ func TestKeysForSelectsThisMachine(t *testing.T) {
 	// A machine that is not a signer for this wallet gets nothing, so it
 	// declines rather than hunting for a key it was never asked to use.
 	assert.Empty(t, in.KeysFor(common.HexToAddress("0xDEAD")))
+}
+
+// A signed package whose envelope names no fee reference is refused for that,
+// not for the bare-envelope fallback's ABI mismatch.
+func TestSplitPackageReportsTheEnvelopesRefusal(t *testing.T) {
+	b, err := os.ReadFile("testdata/refusals/zero_fee_reference.hex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := hex.DecodeString(strings.Join(strings.Fields(string(b)), ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := append(env, make([]byte, csp.ProposerSigLen)...)
+	if _, _, err := csp.SplitPackage(pkg); err == nil || !strings.Contains(err.Error(), "fee reference") {
+		t.Fatalf("SplitPackage = %v, want the missing fee reference", err)
+	}
 }

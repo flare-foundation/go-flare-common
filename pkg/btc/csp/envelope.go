@@ -340,10 +340,14 @@ func (e Envelope) Hash(chainID uint64) (common.Hash, error) {
 // aliased offsets all re-encode to something else and are refused. If two byte
 // strings could decode to one message, the hash would no longer identify the
 // message.
+// errNotAnEnvelope marks bytes that are not an ABI encoding of the envelope at
+// all, as opposed to an encoding of one this package refuses.
+var errNotAnEnvelope = errors.New("decoding envelope")
+
 func Decode(b []byte) (Envelope, error) {
 	raw, err := abicoder.Decode[tee.TeeStructsCspEnvelope](envelopeArgument, b)
 	if err != nil {
-		return Envelope{}, fmt.Errorf("decoding envelope: %w", err)
+		return Envelope{}, fmt.Errorf("%w: %w", errNotAnEnvelope, err)
 	}
 	out := Envelope(raw)
 	// Encode validates, so nothing this package would refuse to encode

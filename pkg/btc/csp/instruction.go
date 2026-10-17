@@ -65,12 +65,21 @@ func SplitPackage(raw []byte) (Envelope, []byte, error) {
 	if IsConfirmedAttemptPackage(raw) {
 		return Envelope{}, nil, ErrConfirmedAttempt
 	}
+	var signedErr error
 	if len(raw) > ProposerSigLen {
-		if env, err := Decode(raw[:len(raw)-ProposerSigLen]); err == nil {
+		env, err := Decode(raw[:len(raw)-ProposerSigLen])
+		if err == nil {
 			return env, raw[len(raw)-ProposerSigLen:], nil
 		}
+		signedErr = err
 	}
 	env, err := Decode(raw)
+	// A signed package whose envelope is an encoding this package refuses is
+	// reported by that refusal, not by the bare-envelope attempt, which only
+	// says the signature is not part of an envelope.
+	if err != nil && signedErr != nil && !errors.Is(signedErr, errNotAnEnvelope) {
+		return Envelope{}, nil, signedErr
+	}
 	return env, nil, err
 }
 
