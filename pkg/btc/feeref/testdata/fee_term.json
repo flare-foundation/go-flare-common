@@ -1,0 +1,17 @@
+{
+  "comment": "The score's fee term. target = max(1, r * targetBIPS / 10000); feeTerm = rate * 10000 / target when rate >= target, else target * 10000 / rate, capped at 4294967295; a rate of 0 is 4294967295.",
+  "cases": [
+    {"name": "on target", "rate": 10000, "r": 10000, "targetBIPS": 10000, "target": 10000, "feeTerm": 10000},
+    {"name": "twice the target", "rate": 20000, "r": 10000, "targetBIPS": 10000, "target": 10000, "feeTerm": 20000},
+    {"name": "half the target costs the same as twice", "rate": 5000, "r": 10000, "targetBIPS": 10000, "target": 10000, "feeTerm": 20000},
+    {"name": "a target above r", "rate": 1000, "r": 1000, "targetBIPS": 15000, "target": 1500, "feeTerm": 15000},
+    {"name": "over target, floored", "rate": 4000, "r": 3000, "targetBIPS": 10000, "target": 3000, "feeTerm": 13333},
+    {"name": "under target, floored", "rate": 3000, "r": 4000, "targetBIPS": 10000, "target": 4000, "feeTerm": 13333},
+    {"name": "rate zero", "rate": 0, "r": 10000, "targetBIPS": 10000, "target": 10000, "feeTerm": 4294967295},
+    {"name": "the target is at least 1", "rate": 1, "r": 1, "targetBIPS": 2500, "target": 1, "feeTerm": 10000},
+    {"name": "over a target clamped to 1", "rate": 3, "r": 1, "targetBIPS": 2500, "target": 1, "feeTerm": 30000},
+    {"name": "far under target is capped", "rate": 1, "r": 1000000000, "targetBIPS": 10000, "target": 1000000000, "feeTerm": 4294967295},
+    {"name": "far over target is capped", "rate": 9223372036854775808, "r": 1, "targetBIPS": 10000, "target": 1, "feeTerm": 4294967295},
+    {"name": "just under the cap", "rate": 429496729, "r": 1000, "targetBIPS": 10000, "target": 1000, "feeTerm": 4294967290}
+  ]
+}

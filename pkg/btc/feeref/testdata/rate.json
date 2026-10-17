@@ -1,0 +1,9 @@
+{
+  "comment": "rate = floor(fee * 1000 / vsize) in sat/kvB.",
+  "cases": [
+    {"fee": 1410, "vsize": 141, "rate": 10000},
+    {"fee": 1, "vsize": 3, "rate": 333},
+    {"fee": 0, "vsize": 200, "rate": 0},
+    {"fee": 2100000000000000, "vsize": 1, "rate": 2100000000000000000}
+  ]
+}

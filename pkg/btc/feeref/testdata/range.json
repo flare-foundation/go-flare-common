@@ -1,0 +1,11 @@
+{
+  "comment": "The acceptable range. bottom = r * minBIPS / 10000; top = max(r * maxBIPS / 10000, estimate * maxBIPS / 10000), the estimate term only when the verifier has one (null: none).",
+  "cases": [
+    {"name": "defaults, no estimate", "r": 10000, "minBIPS": 2500, "maxBIPS": 40000, "estimate": null, "bottom": 2500, "top": 40000},
+    {"name": "a lower estimate does not narrow the top", "r": 10000, "minBIPS": 2500, "maxBIPS": 40000, "estimate": 5000, "bottom": 2500, "top": 40000},
+    {"name": "a higher estimate widens the top", "r": 10000, "minBIPS": 2500, "maxBIPS": 40000, "estimate": 20000, "bottom": 2500, "top": 80000},
+    {"name": "an estimate of zero changes nothing", "r": 10000, "minBIPS": 2500, "maxBIPS": 40000, "estimate": 0, "bottom": 2500, "top": 40000},
+    {"name": "floored", "r": 999, "minBIPS": 2500, "maxBIPS": 40000, "estimate": null, "bottom": 249, "top": 3996},
+    {"name": "the extreme parameters", "r": 1000, "minBIPS": 10000, "maxBIPS": 10000, "estimate": null, "bottom": 1000, "top": 1000}
+  ]
+}
