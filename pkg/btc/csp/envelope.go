@@ -170,6 +170,12 @@ type Escrow = tee.TeeStructsCspEscrow
 // the re-encoding does not reproduce, and a changed or reordered field fails to
 // decode or to re-encode.
 //
+//   - FeeReferenceBlockHash and FeeReferenceHeight name the fee reference
+//     block — the newest block of the window the reference rate is computed
+//     over — with the hash in INTERNAL byte order, as a txid, not the reversed
+//     display form. FeeReferenceRate is that rate R in sat/kvB, as the
+//     proposer computed it (package feeref). Every envelope carries a
+//     transaction, so every envelope names a reference.
 //   - RawUnsignedTx is the NON-WITNESS serialization, which is also the txid
 //     preimage — so committing to the envelope pins the txid directly rather
 //     than by derivation. This is a serialization choice, not a
@@ -225,6 +231,18 @@ func (e Envelope) Validate() error {
 	}
 	if len(e.RawUnsignedTx) == 0 {
 		return errors.New("rawUnsignedTx is empty")
+	}
+	// A transaction is judged against the fee reference it names, so a
+	// transaction without one cannot be judged. R is at least the governed
+	// floor, which is positive, so a zero rate is no rate either.
+	if e.FeeReferenceBlockHash == ([32]byte{}) {
+		return errors.New("envelope names no fee reference block")
+	}
+	if e.FeeReferenceHeight == 0 {
+		return errors.New("fee reference height 0 is the genesis block, which no fee reference names")
+	}
+	if e.FeeReferenceRate == 0 {
+		return errors.New("fee reference rate is 0; the reference rate is at least the governed floor")
 	}
 	if len(e.Inputs) == 0 {
 		return errors.New("envelope has no inputs")
