@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/stretchr/testify/require"
 )
@@ -159,6 +160,8 @@ func TestWalletDepositBodiesRoundTrip(t *testing.T) {
 //	cast abi-encode 'f((uint8,bytes,uint256,bool,uint256,bytes32,uint64,uint64,uint8))' \
 //	    "(1,0xab,500000,true,1234,$(b 44),100,1700000000,2)"
 //	cast abi-encode 'f((string,uint64,uint32,uint64,bytes32))' "(bc1qacct,5,2,9,$(b 55))"
+//	cast abi-encode 'f((address,uint64,uint32,bytes32,bytes32,uint64,uint32))' \
+//	    "(0x00000000000000000000000000000000000A11CE,281479271677951,3,$(b 77),$(b 88),2500,900123)"
 //	cast abi-encode 'f((bytes32,string,uint64))' "($(b 66),bc1qpmw,77)"
 //	cast abi-encode 'f((bytes32,uint32,string,bytes,uint16,uint32))' "($(b 04),70000,bcrt1qdeposit,0x,6,65536)"
 func TestBodiesMatchTheSolidityEncoding(t *testing.T) {
@@ -224,6 +227,16 @@ func TestBodiesMatchTheSolidityEncoding(t *testing.T) {
 				SenderAddress: "bc1qacct", SequencePosition: 5, Attempt: 2, EligibleGeneration: 9, PackageHash: b(0x55),
 			},
 			golden: "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000a0000000000000000000000000000000000000000000000000000000000000000500000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000009555555555555555555555555555555555555555555555555555555555555555500000000000000000000000000000000000000000000000000000000000000086263317161636374000000000000000000000000000000000000000000000000",
+		},
+		{
+			// The fee reference follows the commitment: block hash, rate, height.
+			name: "CspProposalCheck response", typ: CspProposalCheck, arg: response,
+			body: ICspProposalCheckResponseBody{
+				ProposerAddress: common.HexToAddress("0x00000000000000000000000000000000000A11CE"),
+				Score:           281_479_271_677_951, PaymentCount: 3, ChainCommitmentHash: b(0x77),
+				FeeReferenceBlockHash: b(0x88), FeeReferenceRate: 2500, FeeReferenceHeight: 900_123,
+			},
+			golden: "0x00000000000000000000000000000000000000000000000000000000000a11ce00000000000000000000000000000000000000000000000000010000ffffffff00000000000000000000000000000000000000000000000000000000000000037777777777777777777777777777777777777777777777777777777777777777888888888888888888888888888888888888888888888888888888888888888800000000000000000000000000000000000000000000000000000000000009c400000000000000000000000000000000000000000000000000000000000dbc1b",
 		},
 		{
 			name: "WalletPaymentStatus request", typ: WalletPaymentStatus, arg: request,

@@ -158,6 +158,21 @@
             "type": "uint32"
           },
           {
+            "internalType": "bytes32",
+            "name": "feeReferenceBlockHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeReferenceHeight",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "feeReferenceRate",
+            "type": "uint64"
+          },
+          {
             "internalType": "bytes",
             "name": "rawUnsignedTx",
             "type": "bytes"

@@ -157,6 +157,22 @@
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "leader",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "proposed",
+        "type": "bytes32"
+      }
+    ],
+    "name": "FeeReferenceMismatch",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
         "internalType": "uint256",
         "name": "delay",
         "type": "uint256"
@@ -1140,7 +1156,22 @@
           },
           {
             "internalType": "uint16",
-            "name": "feeFloorBIPS",
+            "name": "feeReferenceWindowBlocks",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feeReferenceMaxAgeBlocks",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeReferenceFloorSatPerKvB",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feeTargetBIPS",
             "type": "uint16"
           },
           {
@@ -1276,6 +1307,37 @@
       }
     ],
     "name": "BtcEscrowReclaimEmitted",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "sourceId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "rateSatPerKvB",
+        "type": "uint64"
+      },
+      {
+        "indexed": false,
+        "internalType": "bytes32",
+        "name": "blockHash",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint32",
+        "name": "height",
+        "type": "uint32"
+      }
+    ],
+    "name": "BtcFeeReferenceRecorded",
     "type": "event"
   },
   {
@@ -3545,6 +3607,21 @@
                 "internalType": "bytes32",
                 "name": "chainCommitmentHash",
                 "type": "bytes32"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "feeReferenceBlockHash",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "feeReferenceRate",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint32",
+                "name": "feeReferenceHeight",
+                "type": "uint32"
               }
             ],
             "internalType": "struct ICspProposalCheck.ResponseBody",
@@ -3734,6 +3811,21 @@
                 "internalType": "bytes32",
                 "name": "chainCommitmentHash",
                 "type": "bytes32"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "feeReferenceBlockHash",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "feeReferenceRate",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint32",
+                "name": "feeReferenceHeight",
+                "type": "uint32"
               }
             ],
             "internalType": "struct ICspProposalCheck.ResponseBody",
@@ -4411,7 +4503,22 @@
           },
           {
             "internalType": "uint16",
-            "name": "feeFloorBIPS",
+            "name": "feeReferenceWindowBlocks",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feeReferenceMaxAgeBlocks",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeReferenceFloorSatPerKvB",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feeTargetBIPS",
             "type": "uint16"
           },
           {
@@ -4617,6 +4724,47 @@
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "_sourceId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "getBtcFeeReference",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint64",
+            "name": "rateSatPerKvB",
+            "type": "uint64"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "blockHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "settledAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint32",
+            "name": "height",
+            "type": "uint32"
+          }
+        ],
+        "internalType": "struct IBtcParams.BtcFeeReference",
+        "name": "_feeReference",
+        "type": "tuple"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
         "components": [
           {
             "internalType": "bytes32",
@@ -4728,6 +4876,21 @@
             "internalType": "uint64",
             "name": "score",
             "type": "uint64"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "feeReferenceBlockHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "feeReferenceRate",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeReferenceHeight",
+            "type": "uint32"
           }
         ],
         "internalType": "struct ICspProposals.Leader",
@@ -4846,7 +5009,22 @@
           },
           {
             "internalType": "uint16",
-            "name": "feeFloorBIPS",
+            "name": "feeReferenceWindowBlocks",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feeReferenceMaxAgeBlocks",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeReferenceFloorSatPerKvB",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feeTargetBIPS",
             "type": "uint16"
           },
           {
@@ -5511,6 +5689,21 @@
             "internalType": "uint64",
             "name": "score",
             "type": "uint64"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "feeReferenceBlockHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "feeReferenceRate",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeReferenceHeight",
+            "type": "uint32"
           }
         ],
         "internalType": "struct ICspProposals.Leader",
@@ -7500,7 +7693,22 @@
           },
           {
             "internalType": "uint16",
-            "name": "feeFloorBIPS",
+            "name": "feeReferenceWindowBlocks",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feeReferenceMaxAgeBlocks",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeReferenceFloorSatPerKvB",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feeTargetBIPS",
             "type": "uint16"
           },
           {
