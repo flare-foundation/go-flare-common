@@ -169,21 +169,19 @@ type Envelope tee.TeeStructsCspEnvelope
 // envelopeArgument is the generated CspEnvelope's ABI type.
 var envelopeArgument = tee.StructArg[tee.CspEnvelope]
 
-func init() {
-	bytes32Ty, err := abi.NewType("bytes32", "", nil)
-	if err != nil {
-		panic("building bytes32 type: " + err.Error())
-	}
-	stringTy, err := abi.NewType("string", "", nil)
-	if err != nil {
-		panic("building string type: " + err.Error())
-	}
-	accountKeyArgs = abi.Arguments{{Type: bytes32Ty}, {Type: stringTy}}
-}
-
 // accountKeyArgs is (bytes32 sourceId, string accountAddress), the tuple the
 // diamond hashes into an account key.
-var accountKeyArgs abi.Arguments
+var accountKeyArgs = abi.Arguments{{Type: abiType("bytes32")}, {Type: abiType("string")}}
+
+// abiType is the elementary ABI type named t. It panics on a name the ABI does
+// not define, which only a typo in this package can produce.
+func abiType(t string) abi.Type {
+	typ, err := abi.NewType(t, "", nil)
+	if err != nil {
+		panic(fmt.Sprintf("building ABI type %s: %v", t, err))
+	}
+	return typ
+}
 
 // Validate rejects envelopes that are structurally unusable. It is called by
 // Encode, so no caller can hash something it would refuse.
@@ -408,7 +406,7 @@ func (e Envelope) CoinType() (uint32, error) {
 	for i, x := range e.ParentXpubs {
 		c, err := walletKeyCoinType(x)
 		if err != nil {
-			return 0, fmt.Errorf("parentXpubs[%d]: %w", i, err)
+			return 0, fmt.Errorf("reading the coin of parentXpubs[%d]: %w", i, err)
 		}
 		if i == 0 {
 			coin = c

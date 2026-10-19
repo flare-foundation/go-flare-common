@@ -34,7 +34,7 @@ func (c BtcProposalCommitment) CommitmentHash() [32]byte {
 	if err != nil {
 		// Every field is a static type, so encoding cannot fail on any value; a
 		// failure here is a programming error.
-		panic("csp: encoding BtcProposalCommitment: " + err.Error())
+		panic("encoding BtcProposalCommitment: " + err.Error())
 	}
 	return [32]byte(crypto.Keccak256Hash(packed))
 }

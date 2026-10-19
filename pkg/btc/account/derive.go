@@ -79,7 +79,7 @@ func Derive(
 	for i, xs := range xpubs {
 		acct, err := hdkeychain.NewKeyFromString(xs)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("parse xpub[%d]: %w", i, err)
+			return nil, nil, nil, fmt.Errorf("parsing xpub[%d]: %w", i, err)
 		}
 		if !acct.IsForNet(params) {
 			return nil, nil, nil, fmt.Errorf("xpub[%d] version byte does not match network %q", i, params.Name)
@@ -89,15 +89,15 @@ func Derive(
 		}
 		chainKey, err := acct.Derive(uint32(chain))
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("derive chain[%d]: %w", i, err)
+			return nil, nil, nil, fmt.Errorf("deriving chain %d of xpub[%d]: %w", chain, i, err)
 		}
 		leaf, err := chainKey.Derive(leafIndex)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("derive leaf[%d]: %w", i, err)
+			return nil, nil, nil, fmt.Errorf("deriving leaf %d of xpub[%d]: %w", leafIndex, i, err)
 		}
 		pk, err := leaf.ECPubKey()
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("ec pubkey[%d]: %w", i, err)
+			return nil, nil, nil, fmt.Errorf("reading the leaf public key of xpub[%d]: %w", i, err)
 		}
 		pubKeys[i] = pk.SerializeCompressed()
 	}
@@ -139,14 +139,14 @@ func Derive(
 	builder.AddOp(txscript.OP_CHECKMULTISIG)
 	witnessScript, err := builder.Script()
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("build script: %w", err)
+		return nil, nil, nil, fmt.Errorf("building the multisig script: %w", err)
 	}
 
 	// Step 4: SHA256 of script, encoded as P2WSH (witness v0).
 	scriptHash := sha256.Sum256(witnessScript)
 	addr, err := btcutil.NewAddressWitnessScriptHash(scriptHash[:], params)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("encode address: %w", err)
+		return nil, nil, nil, fmt.Errorf("encoding the address: %w", err)
 	}
 	return addr, witnessScript, pubKeys, nil
 }
@@ -173,7 +173,7 @@ func DeriveXpubs(
 	for i, xs := range parentXpubs {
 		parent, err := hdkeychain.NewKeyFromString(xs)
 		if err != nil {
-			return nil, fmt.Errorf("parse parent xpub[%d]: %w", i, err)
+			return nil, fmt.Errorf("parsing parent xpub[%d]: %w", i, err)
 		}
 		if !parent.IsForNet(params) {
 			return nil, fmt.Errorf("parent xpub[%d] version byte does not match network %q", i, params.Name)
@@ -183,7 +183,7 @@ func DeriveXpubs(
 		}
 		acct, err := parent.Derive(accountIndex)
 		if err != nil {
-			return nil, fmt.Errorf("derive account xpub[%d] at index %d: %w", i, accountIndex, err)
+			return nil, fmt.Errorf("deriving account %d of parent xpub[%d]: %w", accountIndex, i, err)
 		}
 		out[i] = acct.String()
 	}

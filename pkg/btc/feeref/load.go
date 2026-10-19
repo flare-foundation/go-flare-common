@@ -22,7 +22,7 @@ type BlockReader interface {
 
 // ErrNotOnChain is returned when the reader's block at the reference height is
 // not the reference block.
-var ErrNotOnChain = errors.New("feeref: reference block is not on the best chain")
+var ErrNotOnChain = errors.New("reference block is not on the best chain")
 
 // DisplayHash is the RPC (display, byte-reversed) form of a hash in internal
 // byte order — the order an envelope and a txid's bytes use.
@@ -33,11 +33,11 @@ func DisplayHash(internal [32]byte) string {
 // InternalHash is the internal byte order of a hash the RPC printed.
 func InternalHash(display string) ([32]byte, error) {
 	if len(display) != 2*chainhash.HashSize {
-		return [32]byte{}, fmt.Errorf("feeref: block hash %q is not 32 bytes", display)
+		return [32]byte{}, fmt.Errorf("block hash %q is not 32 bytes", display)
 	}
 	h, err := chainhash.NewHashFromStr(display)
 	if err != nil {
-		return [32]byte{}, fmt.Errorf("feeref: block hash %q: %w", display, err)
+		return [32]byte{}, fmt.Errorf("decoding block hash %q: %w", display, err)
 	}
 	return *h, nil
 }
@@ -63,29 +63,29 @@ func ParseBlock(raw []byte) (Block, string, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	if err := dec.Decode(&rb); err != nil {
-		return Block{}, "", fmt.Errorf("feeref: decoding block: %w", err)
+		return Block{}, "", fmt.Errorf("decoding block: %w", err)
 	}
 	hash, err := InternalHash(rb.Hash)
 	if err != nil {
 		return Block{}, "", err
 	}
 	if rb.Height == nil {
-		return Block{}, "", fmt.Errorf("feeref: block %s has no height", rb.Hash)
+		return Block{}, "", fmt.Errorf("block %s has no height", rb.Hash)
 	}
 	if len(rb.Tx) == 0 {
-		return Block{}, "", fmt.Errorf("feeref: block %s has no coinbase", rb.Hash)
+		return Block{}, "", fmt.Errorf("block %s has no coinbase", rb.Hash)
 	}
 	b := Block{Hash: hash, Height: *rb.Height}
 	for _, tx := range rb.Tx[1:] {
 		if tx.Fee == nil {
-			return Block{}, "", fmt.Errorf("feeref: block %s: transaction %s has no fee", rb.Hash, tx.Txid)
+			return Block{}, "", fmt.Errorf("block %s: transaction %s has no fee", rb.Hash, tx.Txid)
 		}
 		fee, err := ParseBTC(tx.Fee.String())
 		if err != nil {
-			return Block{}, "", fmt.Errorf("feeref: block %s: transaction %s: %w", rb.Hash, tx.Txid, err)
+			return Block{}, "", fmt.Errorf("block %s: transaction %s: %w", rb.Hash, tx.Txid, err)
 		}
 		if tx.Vsize == 0 {
-			return Block{}, "", fmt.Errorf("feeref: block %s: transaction %s: %w", rb.Hash, tx.Txid, ErrZeroVsize)
+			return Block{}, "", fmt.Errorf("block %s: transaction %s: %w", rb.Hash, tx.Txid, ErrZeroVsize)
 		}
 		b.Txs = append(b.Txs, TxSample{Txid: strings.ToLower(tx.Txid), Fee: fee, Vsize: tx.Vsize})
 	}
@@ -101,12 +101,12 @@ func ParseBlock(raw []byte) (Block, string, error) {
 // so a reorg between two reads cannot mix two chains into one window.
 func LoadWindow(ctx context.Context, r BlockReader, height uint32, hash [32]byte, window uint16) ([]Block, error) {
 	if window == 0 {
-		return nil, errors.New("feeref: empty window")
+		return nil, errors.New("empty window")
 	}
 	want := DisplayHash(hash)
 	got, err := r.GetBlockHash(ctx, height)
 	if err != nil {
-		return nil, fmt.Errorf("feeref: getblockhash %d: %w", height, err)
+		return nil, fmt.Errorf("fetching the hash of block %d: %w", height, err)
 	}
 	if !strings.EqualFold(got, want) {
 		return nil, fmt.Errorf("%w: height %d is %s, not %s", ErrNotOnChain, height, got, want)
@@ -117,14 +117,14 @@ func LoadWindow(ctx context.Context, r BlockReader, height uint32, hash [32]byte
 	for i := uint32(0); i < uint32(window) && i <= height; i++ {
 		raw, err := r.GetBlockVerbose(ctx, next)
 		if err != nil {
-			return nil, fmt.Errorf("feeref: getblock %s: %w", next, err)
+			return nil, fmt.Errorf("fetching block %s: %w", next, err)
 		}
 		b, prev, err := ParseBlock(raw)
 		if err != nil {
 			return nil, err
 		}
 		if !strings.EqualFold(DisplayHash(b.Hash), next) || b.Height != height-i {
-			return nil, fmt.Errorf("feeref: getblock %s returned block %s at height %d, want height %d",
+			return nil, fmt.Errorf("getblock %s returned block %s at height %d, want height %d",
 				next, DisplayHash(b.Hash), b.Height, height-i)
 		}
 		blocks = append(blocks, b)

@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/btcsuite/btcd/btcutil/base58"
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
 )
@@ -28,6 +30,34 @@ func validXpubs() []string {
 		"xpub6BT5TaYRGEymDz7PN6eEwJHaZuR3cDbLaLZGAaGn42YLo5rhz76cUcTnJ9zexAewNRCgCG8bV8PmCzveQCnQGfn7sFyWt2P5WnzSo4S7RRa",
 		"xpub6AizowepZHn9HVBcyFtePudx2ufnhKNNjQCZLnwuzjBrhXnmwKk7b2SAhcXw1ddfgrme9FyBZUspiMRJmX5bGxQLgoGpLtSTUoeyKY6xTCP",
 		"xpub6BbwkRCpSqWb354VTWBzLUEdErvYucHhdDMJ7irvkiXCzR3EJTUH81aKn3JvU9f9ryFCS8JWQr9NNfSF8oB9JyYPB3ERx6DXjfujuUeWLib",
+	}
+}
+
+// publicKeys is xpubs as the request carries them: the bytes of each base58
+// string.
+func publicKeys(xpubs []string) [][]byte {
+	out := make([][]byte, len(xpubs))
+	for i, x := range xpubs {
+		out[i] = []byte(x)
+	}
+	return out
+}
+
+// rawXpub is the raw 78-byte serialization of a base58 xpub, as a string so it
+// can stand in a list of xpubs.
+func rawXpub(t *testing.T, xpub string) string {
+	t.Helper()
+	decoded := base58.Decode(xpub)
+	if len(decoded) != 82 {
+		t.Fatalf("%s decodes to %d bytes, want 82", xpub, len(decoded))
+	}
+	return string(decoded[:78])
+}
+
+func TestXpubStrings(t *testing.T) {
+	c := Configured{PublicKeys: publicKeys(validXpubs())}
+	if got := c.XpubStrings(); !slices.Equal(got, validXpubs()) {
+		t.Fatalf("XpubStrings() = %v, want %v", got, validXpubs())
 	}
 }
 
@@ -87,7 +117,7 @@ func TestReservedLayoutInvariants(t *testing.T) {
 func TestValidateHappyPath(t *testing.T) {
 	b := &Configured{
 		AccountIndex: 0,
-		Xpubs:        validXpubs(),
+		PublicKeys:   publicKeys(validXpubs()),
 		Threshold:    2,
 		Anchors:      defaultAnchorSet(),
 	}
@@ -102,7 +132,7 @@ func TestValidateHappyPathHigherAccountIndex(t *testing.T) {
 	// handles it.
 	b := &Configured{
 		AccountIndex: 7,
-		Xpubs:        validXpubs(),
+		PublicKeys:   publicKeys(validXpubs()),
 		Threshold:    2,
 		Anchors:      defaultAnchorSet(),
 	}
@@ -184,28 +214,28 @@ func TestValidateRejectsAnotherCoin(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys[1] = pub.String()
-	b := &Configured{AccountIndex: 0, Xpubs: keys, Threshold: 2, Anchors: defaultAnchorSet()}
+	b := &Configured{AccountIndex: 0, PublicKeys: publicKeys(keys), Threshold: 2, Anchors: defaultAnchorSet()}
 	err = b.Validate(params)
 	if err == nil || !strings.Contains(err.Error(), "not coin 1'") {
 		t.Fatalf("a coin-0' key passed on regtest: %v", err)
 	}
 }
 
-// TestValidateXpubsRejectsNonParentLevelDepth pins the per-key depth check
+// TestValidateKeysRejectsNonParentLevelDepth pins the per-key depth check
 // on BtcAccountConfigured: every published xpub must be at the WALLET
 // (parent) level (BIP-32 depth 2, m/87'/coin'). The account level is a
 // non-hardened child at accountIndex, so a depth-3 (account-level) xpub is
 // one level too deep and is rejected.
 // Called directly (rather than via Validate) so the depth assertion is
 // isolated.
-func TestValidateXpubsRejectsNonParentLevelDepth(t *testing.T) {
+func TestValidateKeysRejectsNonParentLevelDepth(t *testing.T) {
 	params := &chaincfg.MainNetParams
 
 	// Depth-3 xpub: m/87'/0'/0' — the (old) account level, now one level too deep.
 	// Single key with threshold 1 so the depth check (not a count/duplicate check)
 	// is what rejects it.
 	deep := xpubAtDepth(t, params, 87, 0, 0)
-	err := validateXpubsAndThreshold([]string{deep}, 1, params)
+	err := validateKeysAndThreshold(publicKeys([]string{deep}), 1, params)
 	if err == nil {
 		t.Fatal("expected rejection of a depth-3 xpub, got nil")
 	}
@@ -215,17 +245,17 @@ func TestValidateXpubsRejectsNonParentLevelDepth(t *testing.T) {
 
 	// Distinct depth-2 xpubs: m/87'/0' — the wallet (parent) level — must pass.
 	good := validXpubs()
-	if err := validateXpubsAndThreshold(good[:2], 2, params); err != nil {
+	if err := validateKeysAndThreshold(publicKeys(good[:2]), 2, params); err != nil {
 		t.Fatalf("wallet-level (depth-2) parent xpubs should validate: %v", err)
 	}
 }
 
-// TestValidateRejectsXpubsThreshold pins the BIP-32 / multisig invariants
+// TestValidateRejectsKeysThreshold pins the BIP-32 / multisig invariants
 // that the attestation layer must enforce *before* any tx-construction code
-// reaches the wallet. Tests the four reject paths in validateXpubsAndThreshold:
-// empty Xpubs, n>20 (the OP_CHECKMULTISIG cap), threshold out of [1, n], malformed
-// xpub, and a cross-network xpub (mainnet xpub bound to a testnet wallet).
-func TestValidateRejectsXpubsThreshold(t *testing.T) {
+// reaches the wallet: no keys, n>20 (the OP_CHECKMULTISIG cap), threshold out
+// of [1, n], a malformed or raw (not base58) key, a repeated signer, and a
+// cross-network xpub (mainnet xpub bound to a testnet wallet).
+func TestValidateRejectsKeysThreshold(t *testing.T) {
 	good := validXpubs() // 3 mainnet xpubs
 	manyXpubs := make([]string, 21)
 	for i := range manyXpubs {
@@ -235,7 +265,7 @@ func TestValidateRejectsXpubsThreshold(t *testing.T) {
 	cases := []struct {
 		name      string
 		xpubs     []string
-		threshold int
+		threshold uint64
 		params    *chaincfg.Params
 		want      string
 	}{
@@ -243,8 +273,10 @@ func TestValidateRejectsXpubsThreshold(t *testing.T) {
 		{"n=21 exceeds CHECKMULTISIG cap", manyXpubs, 11, &chaincfg.MainNetParams, "exceeds OP_CHECKMULTISIG limit"},
 		{"threshold 0", good, 0, &chaincfg.MainNetParams, "threshold 0 out of range"},
 		{"threshold > n", good, 4, &chaincfg.MainNetParams, "threshold 4 out of range"},
-		{"malformed xpub", []string{"not-an-xpub", testMainnetXpub, testMainnetXpub}, 2, &chaincfg.MainNetParams, "xpubs[0]"},
-		{"duplicate signer", []string{good[0], good[0], good[1]}, 2, &chaincfg.MainNetParams, "duplicates xpubs"},
+		{"threshold beyond any int", good, 1<<63 + 2, &chaincfg.MainNetParams, "out of range for n=3"},
+		{"malformed xpub", []string{"not-an-xpub", testMainnetXpub, testMainnetXpub}, 2, &chaincfg.MainNetParams, "parsing publicKeys[0]"},
+		{"raw serialization instead of base58", []string{rawXpub(t, good[0]), good[1], good[2]}, 2, &chaincfg.MainNetParams, "parsing publicKeys[0] as a base58 extended key"},
+		{"duplicate signer", []string{good[0], good[0], good[1]}, 2, &chaincfg.MainNetParams, "duplicates publicKeys"},
 		// Mainnet xpub bound to a testnet wallet — the version-byte check
 		// must catch this even though every other field is well-formed.
 		{"network mismatch", good, 2, &chaincfg.TestNet3Params, "does not match network"},
@@ -253,7 +285,7 @@ func TestValidateRejectsXpubsThreshold(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			b := &Configured{
 				AccountIndex: 0,
-				Xpubs:        c.xpubs,
+				PublicKeys:   publicKeys(c.xpubs),
 				Threshold:    c.threshold,
 				Anchors:      defaultAnchorSet(),
 			}
@@ -322,23 +354,23 @@ func TestValidateSignerIsThePublicKey(t *testing.T) {
 				t.Fatal("the variant serializes identically to good[0]; it tests nothing")
 			}
 			alone := &Configured{
-				Xpubs:     []string{same, good[1], good[2]},
-				Threshold: 2,
-				Anchors:   defaultAnchorSet(),
+				PublicKeys: publicKeys([]string{same, good[1], good[2]}),
+				Threshold:  2,
+				Anchors:    defaultAnchorSet(),
 			}
 			if err := alone.Validate(&chaincfg.MainNetParams); err != nil {
 				t.Fatalf("the variant is not a valid key by itself: %v", err)
 			}
 			twice := &Configured{
-				Xpubs:     []string{good[0], good[1], same},
-				Threshold: 2,
-				Anchors:   defaultAnchorSet(),
+				PublicKeys: publicKeys([]string{good[0], good[1], same}),
+				Threshold:  2,
+				Anchors:    defaultAnchorSet(),
 			}
 			err := twice.Validate(&chaincfg.MainNetParams)
 			if err == nil {
-				t.Fatal("expected reject: xpubs[2] carries xpubs[0]'s X coordinate")
+				t.Fatal("expected reject: publicKeys[2] carries publicKeys[0]'s X coordinate")
 			}
-			if !strings.Contains(err.Error(), "xpubs[2] duplicates xpubs[0]") {
+			if !strings.Contains(err.Error(), "publicKeys[2] duplicates publicKeys[0]") {
 				t.Errorf("error %q does not name the repeated signer", err)
 			}
 		})
@@ -356,9 +388,9 @@ func TestValidateSignerIsThePublicKey(t *testing.T) {
 	}
 	parity := func(pub, _, _ []byte, _ *uint32) { pub[0] = pub0.SerializeCompressed()[0] }
 	b := &Configured{
-		Xpubs:     []string{good[0], good[1], respell(t, good[2], good[0], parity)},
-		Threshold: 2,
-		Anchors:   defaultAnchorSet(),
+		PublicKeys: publicKeys([]string{good[0], good[1], respell(t, good[2], good[0], parity)}),
+		Threshold:  2,
+		Anchors:    defaultAnchorSet(),
 	}
 	if err := b.Validate(&chaincfg.MainNetParams); err != nil {
 		t.Fatalf("two xpubs differing only in the X coordinate were refused: %v", err)
@@ -377,7 +409,7 @@ func TestValidateRoundTripsToDerive(t *testing.T) {
 
 	b := &Configured{
 		AccountIndex: accountIndex,
-		Xpubs:        parentXpubs,
+		PublicKeys:   publicKeys(parentXpubs),
 		Threshold:    2,
 		Anchors:      defaultAnchorSet(),
 	}
@@ -405,7 +437,7 @@ func TestValidateRejectsAccountIndexInHardenedRange(t *testing.T) {
 	const reservedHardened = uint32(1) << 31
 	b := &Configured{
 		AccountIndex: reservedHardened,
-		Xpubs:        validXpubs(),
+		PublicKeys:   publicKeys(validXpubs()),
 		Threshold:    2,
 		Anchors:      defaultAnchorSet(),
 	}
@@ -428,8 +460,8 @@ func defaultAnchorSet() []Anchor {
 	anchors := make([]Anchor, ActiveAnchors)
 	for i := range uint32(ActiveAnchors) {
 		anchors[i] = Anchor{
-			Txid: [32]byte{0xaa, byte(i)},
-			Vout: i,
+			GenesisAnchorTxid: [32]byte{0xaa, byte(i)},
+			GenesisAnchorVout: i,
 		}
 	}
 	return anchors
@@ -438,7 +470,7 @@ func defaultAnchorSet() []Anchor {
 func TestValidateHappyPathWithDefaultAnchorSet(t *testing.T) {
 	b := &Configured{
 		AccountIndex: 0,
-		Xpubs:        validXpubs(),
+		PublicKeys:   publicKeys(validXpubs()),
 		Threshold:    2,
 		Anchors:      defaultAnchorSet(),
 	}
@@ -464,7 +496,7 @@ func TestValidateRejectsEmptyAnchors(t *testing.T) {
 	// omit them.
 	b := &Configured{
 		AccountIndex: 0,
-		Xpubs:        validXpubs(),
+		PublicKeys:   publicKeys(validXpubs()),
 		Threshold:    2,
 		// Anchors omitted on purpose
 	}
@@ -479,7 +511,7 @@ func TestValidateAnchorsAcceptsArbitraryN(t *testing.T) {
 	for _, n := range []int{1, 2, ActiveAnchors, MaxAnchors} {
 		anchors := make([]Anchor, n)
 		for i := range anchors {
-			anchors[i] = Anchor{Txid: [32]byte{0xaa, byte(i)}, Vout: uint32(i)}
+			anchors[i] = Anchor{GenesisAnchorTxid: [32]byte{0xaa, byte(i)}, GenesisAnchorVout: uint32(i)}
 		}
 		if err := ValidateAnchors(anchors); err != nil {
 			t.Errorf("N=%d should be valid, got %v", n, err)
@@ -490,7 +522,7 @@ func TestValidateAnchorsAcceptsArbitraryN(t *testing.T) {
 func TestValidateAnchorsRejectsOverflow(t *testing.T) {
 	anchors := make([]Anchor, MaxAnchors+1)
 	for i := range anchors {
-		anchors[i] = Anchor{Txid: [32]byte{0xaa}, Vout: uint32(i)}
+		anchors[i] = Anchor{GenesisAnchorTxid: [32]byte{0xaa}, GenesisAnchorVout: uint32(i)}
 	}
 	err := ValidateAnchors(anchors)
 	if err == nil {
@@ -506,11 +538,11 @@ func TestValidateAnchorsRejectsDuplicateOutpoint(t *testing.T) {
 	// positional anchors that would mean two logical chains sharing one
 	// physical UTXO. (The on-chain per-index scriptPubKey check would also
 	// reject it, but the structural validator catches it earlier.)
-	dup := Anchor{Txid: [32]byte{0xaa, 0x01}, Vout: 7}
+	dup := Anchor{GenesisAnchorTxid: [32]byte{0xaa, 0x01}, GenesisAnchorVout: 7}
 	anchors := []Anchor{
-		{Txid: [32]byte{0xaa, 0x00}, Vout: 0},
+		{GenesisAnchorTxid: [32]byte{0xaa, 0x00}, GenesisAnchorVout: 0},
 		dup,
-		{Txid: [32]byte{0xaa, 0x02}, Vout: 2},
+		{GenesisAnchorTxid: [32]byte{0xaa, 0x02}, GenesisAnchorVout: 2},
 		dup, // same outpoint as anchors[1]
 	}
 	err := ValidateAnchors(anchors)
@@ -533,10 +565,10 @@ func genesisTxidInternal() [32]byte {
 	return [32]byte(chaincfg.MainNetParams.GenesisBlock.Transactions[0].TxHash())
 }
 
-func TestAnchorStringIsDisplayOrder(t *testing.T) {
-	a := Anchor{Txid: genesisTxidInternal(), Vout: 3}
-	if got, want := a.String(), genesisTxidDisplay+":3"; got != want {
-		t.Fatalf("String() = %q, want %q", got, want)
+func TestAnchorOutpointIsDisplayOrder(t *testing.T) {
+	a := Anchor{GenesisAnchorTxid: genesisTxidInternal(), GenesisAnchorVout: 3}
+	if got, want := outpoint(a).String(), genesisTxidDisplay+":3"; got != want {
+		t.Fatalf("outpoint(a).String() = %q, want %q", got, want)
 	}
 
 	// The mistake a caller makes by hex-decoding an RPC txid without reversing
@@ -546,18 +578,18 @@ func TestAnchorStringIsDisplayOrder(t *testing.T) {
 	if _, err := hex.Decode(display[:], []byte(genesisTxidDisplay)); err != nil {
 		t.Fatal(err)
 	}
-	wrong := Anchor{Txid: display, Vout: 3}
-	if wrong == a || wrong.String() == a.String() {
-		t.Fatalf("a display-order Txid reads as the internal one: %s", wrong)
+	wrong := Anchor{GenesisAnchorTxid: display, GenesisAnchorVout: 3}
+	if wrong == a || outpoint(wrong).String() == outpoint(a).String() {
+		t.Fatalf("a display-order Txid reads as the internal one: %s", outpoint(wrong))
 	}
 }
 
-// TestAnchorErrorsNameDisplayTxid: Txid holds internal order, so printing its
+// TestAnchorErrorsNameDisplayTxid: GenesisAnchorTxid holds internal order, so printing its
 // bytes as they lie would give a reader a txid no explorer or bitcoind knows.
 // The anchor-set error must name the outpoint in display order.
 func TestAnchorErrorsNameDisplayTxid(t *testing.T) {
-	genesis := Anchor{Txid: genesisTxidInternal(), Vout: 0}
-	internalHex := hex.EncodeToString(genesis.Txid[:])
+	genesis := Anchor{GenesisAnchorTxid: genesisTxidInternal(), GenesisAnchorVout: 0}
+	internalHex := hex.EncodeToString(genesis.GenesisAnchorTxid[:])
 
 	check := func(t *testing.T, err error) {
 		t.Helper()
@@ -579,7 +611,7 @@ func TestValidateAnchorsAcceptsFullCapacity(t *testing.T) {
 	// Pin a happy-path with the cap exactly hit (N == MaxAnchors).
 	anchors := make([]Anchor, MaxAnchors)
 	for i := range anchors {
-		anchors[i] = Anchor{Txid: [32]byte{byte(i)}, Vout: uint32(i)}
+		anchors[i] = Anchor{GenesisAnchorTxid: [32]byte{byte(i)}, GenesisAnchorVout: uint32(i)}
 	}
 	if err := ValidateAnchors(anchors); err != nil {
 		t.Fatalf("expected accept for N=MaxAnchors, got %v", err)

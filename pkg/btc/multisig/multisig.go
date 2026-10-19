@@ -124,7 +124,7 @@ func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, [32]byte, error)
 	for i, in := range env.Inputs {
 		pk, perr := account.P2WSH(scripts[i])
 		if perr != nil {
-			return nil, txid, fmt.Errorf("scriptPubKey for input %d: %w", i, perr)
+			return nil, txid, fmt.Errorf("building the scriptPubKey of input %d: %w", i, perr)
 		}
 		prevouts.AddPrevOut(tx.TxIn[i].PreviousOutPoint, wire.NewTxOut(int64(in.ValueSat), pk))
 	}
@@ -134,7 +134,7 @@ func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, [32]byte, error)
 		sighash, herr := txscript.CalcWitnessSigHash(
 			scripts[i], sigHashes, txscript.SigHashAll, tx, i, int64(in.ValueSat))
 		if herr != nil {
-			return nil, txid, fmt.Errorf("sighash for input %d: %w", i, herr)
+			return nil, txid, fmt.Errorf("computing the sighash of input %d: %w", i, herr)
 		}
 
 		bySlot, refused := verifiedSlots(i, sighash, sorted[i], answers)

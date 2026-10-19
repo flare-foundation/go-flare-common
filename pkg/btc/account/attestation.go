@@ -6,17 +6,27 @@ import (
 
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
+	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
+
+	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/fdc2"
 )
 
-// Configured is the request body of the BtcAccountConfigured
-// attestation.
+// Configured is the request body of the BtcAccountConfigured attestation:
+// fdc2.IBtcAccountConfiguredRequestBody, as generated from the contract.
+//
+//   - AccountIndex is the account's non-hardened index under the wallet-level
+//     keys.
+//   - PublicKeys are the wallet's published wallet-level (m/87'/coin') keys,
+//     each the bytes of its base58 extended-key string (XpubStrings).
+//   - Threshold is k in the k-of-n.
+//   - Anchors is the wallet's full anchor set (Anchor).
 //
 // The request carries only its irreducible inputs. The derivation path,
 // signature algorithm and script descriptor are not on it: there is one fixed
 // parameter set (BIP-87 path with a non-hardened account step,
 // double-SHA256-ECDSA, sorted wsh(multi) script), so carrying them would only
-// restate what (AccountIndex, network, Threshold, Xpubs) already determine.
+// restate what (AccountIndex, network, Threshold, PublicKeys) already determine.
 // There is no version or epoch selector either: a change of script type or key
 // model (for example a post-quantum migration) is a new wallet with new keys,
 // and funds are swept across to it.
@@ -24,29 +34,26 @@ import (
 // Anchors always carries the FULL anchor set. A wallet declares N parallel
 // anchor chains at registration (1 <= N <= MaxAnchors); chain i's anchor UTXO
 // lives at the P2WSH multisig derived at external index i. N may only grow:
-// to add chains, the same (AccountIndex, Xpubs, Threshold) is re-attested
+// to add chains, the same (AccountIndex, PublicKeys, Threshold) is re-attested
 // with a longer Anchors that keeps the registered set as its prefix, and the
 // contract holding the registered set checks that.
 //
+// There is no change address: the change destination is neither attested nor
+// stored on chain. It is the P2WSH multisig at internal-chain leaf 0
+// (m/87'/coin'/account/1/0), which whoever builds or checks a batch derives.
+//
 // Validate runs the stateless full-body checks, for both a first
 // registration and a growth re-attestation.
-type Configured struct {
-	AccountIndex uint32
-	Xpubs        []string
-	Threshold    int
-	// Anchors is the wallet's FULL anchor set: N entries (1 <= N <= MaxAnchors),
-	// one per chain. The array is ORDER-SIGNIFICANT — anchors[i] is chain i at
-	// derivation index i; order must be preserved end-to-end.
-	// ValidateAnchors enforces N's bounds and outpoint distinctness; the
-	// verifier checks each anchor's on-chain value against MinAnchorValueSat.
-	Anchors []Anchor
+type Configured fdc2.IBtcAccountConfiguredRequestBody
 
-	// There is no ChangeAddress field: the change destination is neither
-	// attested nor stored on chain. It is a pure function of (Xpubs,
-	// Threshold, AccountIndex): the P2WSH multisig at internal-chain leaf 0
-	// (m/87'/coin'/account/1/0), i.e. Derive(DeriveXpubs(Xpubs,
-	// AccountIndex), Threshold, Internal, 0). Whoever builds or checks a batch
-	// derives it on demand.
+// XpubStrings returns the public keys as base58 extended-key strings, the form
+// DeriveXpubs takes.
+func (c Configured) XpubStrings() []string {
+	out := make([]string, len(c.PublicKeys))
+	for i, k := range c.PublicKeys {
+		out[i] = string(k)
+	}
+	return out
 }
 
 // Anchor-chain layout constants.
@@ -108,7 +115,8 @@ const (
 	MinAnchorValueSat = 10_000
 )
 
-// Anchor names one funded anchor UTXO by its outpoint. Its position
+// Anchor names one funded anchor UTXO by its outpoint:
+// fdc2.IBtcAccountConfiguredAnchor, as generated from the contract. Its position
 // in the Anchors array is its chain identity and derivation index: anchors[i]
 // is chain i, whose anchor address is the P2WSH multisig derived at index i.
 // The array is ORDER-SIGNIFICANT — position is the only thing that ties a
@@ -118,23 +126,19 @@ const (
 // value is not carried here either — the verifier reads it from the on-chain
 // UTXO and checks it against MinAnchorValueSat.
 //
-// Txid is the genesis funding txid in INTERNAL byte order: the order its bytes
-// take in a spending input's outpoint and in a chainhash.Hash, the reverse of
-// what bitcoind and block explorers print. The BtcAccountConfigured request
-// carries it in that order, and so do the anchors the contract stores and the
-// registry returns, as every Bitcoin txid held as bytes32 is. Display order
-// belongs only at a boundary — a bitcoind RPC argument such as gettxout's txid,
-// or a log line — and is converted there, once. String renders it.
-type Anchor struct {
-	Txid [32]byte
-	Vout uint32
-}
+// GenesisAnchorTxid is the genesis funding txid in INTERNAL byte order: the
+// order its bytes take in a spending input's outpoint and in a chainhash.Hash,
+// the reverse of what bitcoind and block explorers print. The request carries
+// it in that order, and so do the anchors the contract stores and the registry
+// returns, as every Bitcoin txid held as bytes32 is. Display order belongs only
+// at a boundary — a bitcoind RPC argument such as gettxout's txid, or a log
+// line — and is converted there, once.
+type Anchor = fdc2.IBtcAccountConfiguredAnchor
 
-// String renders the outpoint as bitcoind and explorers print it,
-// "<display-order txid>:<vout>", so a txid in an error or a log line can be
-// looked up as written.
-func (a Anchor) String() string {
-	return wire.OutPoint{Hash: a.Txid, Index: a.Vout}.String()
+// outpoint is the anchor's outpoint. Its String is the form bitcoind and
+// explorers print, "<display-order txid>:<vout>".
+func outpoint(a Anchor) wire.OutPoint {
+	return wire.OutPoint{Hash: a.GenesisAnchorTxid, Index: a.GenesisAnchorVout}
 }
 
 // ValidateAnchors enforces the invariant on the Anchors set:
@@ -163,12 +167,12 @@ func (a Anchor) String() string {
 func ValidateAnchors(anchors []Anchor) error {
 	n := len(anchors)
 	if n < 1 || n > MaxAnchors {
-		return fmt.Errorf("attestation: anchors set has %d elements; a wallet declares N anchor chains with 1 <= N <= %d (MaxAnchors), append-only growable via re-attestation", n, MaxAnchors)
+		return fmt.Errorf("anchors set has %d elements; a wallet declares N anchor chains with 1 <= N <= %d (MaxAnchors), append-only growable via re-attestation", n, MaxAnchors)
 	}
 	seen := make(map[Anchor]int, n)
 	for i, a := range anchors {
 		if j, dup := seen[a]; dup {
-			return fmt.Errorf("attestation: anchors[%d] and anchors[%d] reference the same outpoint %s; every anchor chain must be backed by a distinct UTXO", j, i, a)
+			return fmt.Errorf("anchors[%d] and anchors[%d] reference the same outpoint %s; every anchor chain must be backed by a distinct UTXO", j, i, outpoint(a))
 		}
 		seen[a] = i
 	}
@@ -177,44 +181,35 @@ func ValidateAnchors(anchors []Anchor) error {
 
 // Validate enforces the request's invariants:
 //
-//   - Threshold must satisfy 1 ≤ Threshold ≤ len(Xpubs) ≤ 20 (the
-//     OP_CHECKMULTISIG consensus cap).
+//   - Threshold must satisfy 1 ≤ Threshold ≤ len(PublicKeys) ≤ 20 (the
+//     OP_CHECKMULTISIG consensus cap), so int(Threshold) is safe after it.
 //   - AccountIndex must be < 2^31 (BIP-32 non-hardened range; the account
 //     level is a NON-HARDENED CKDpub child of the parent xpub, so the index
 //     must be a real non-hardened index).
-//   - Each Xpub must parse as a BIP-32 extended key whose version-byte
-//     network matches params, and be published at depth 2 (wallet/parent level).
-//     The mainnet/testnet boundary is enforced here so a mainnet xpub
-//     cannot be accepted under a testnet wallet (or vice versa) at the
-//     attestation layer.
+//   - Each public key must be a base58 BIP-32 extended public key whose
+//     version-byte network matches params, published at depth 2 (wallet/parent
+//     level) under this network's coin type. The mainnet/testnet boundary is
+//     enforced here so a mainnet xpub cannot be accepted under a testnet
+//     wallet (or vice versa) at the attestation layer.
 //   - Anchors must satisfy ValidateAnchors (1 ≤ N ≤ MaxAnchors, distinct
 //     outpoints; positional — anchors[i] is chain i).
 //
 // The derivation path and script are not on the request; the verifier derives
-// them from (AccountIndex, network, Threshold, Xpubs) for its address and
+// them from (AccountIndex, network, Threshold, PublicKeys) for its address and
 // anchor-set checks.
-func (b *Configured) Validate(params *chaincfg.Params) error {
-	if b.AccountIndex >= 1<<31 {
-		return fmt.Errorf("attestation: accountIndex %d is in the BIP-32 hardened range (must be < 2^31; the account level is a non-hardened CKDpub child of the parent xpub)", b.AccountIndex)
+func (c Configured) Validate(params *chaincfg.Params) error {
+	if c.AccountIndex >= hdkeychain.HardenedKeyStart {
+		return fmt.Errorf("accountIndex %d is in the BIP-32 hardened range (must be < 2^31; the account level is a non-hardened CKDpub child of the parent xpub)", c.AccountIndex)
 	}
-	if err := validateXpubsAndThreshold(b.Xpubs, b.Threshold, params); err != nil {
+	if err := validateKeysAndThreshold(c.PublicKeys, c.Threshold, params); err != nil {
 		return err
 	}
-	// Anchors is mandatory: every wallet declares N funded anchor
-	// chains at registration, so no legitimate attestation can omit them.
-	// ValidateAnchors enforces 1 <= N <= MaxAnchors and distinct outpoints
-	// (the array is order-significant, anchors[i] is chain i); the verifier
-	// checks each anchor's on-chain value against MinAnchorValueSat.
-	if err := ValidateAnchors(b.Anchors); err != nil {
-		return err
-	}
-	// No change-address validation: the attestation carries no change
-	// address. The change destination is derived off-chain from (Xpubs,
-	// Threshold) at internal-chain leaf 0.
-	return nil
+	// Every wallet declares N funded anchor chains at registration, so no
+	// legitimate attestation omits them.
+	return ValidateAnchors(c.Anchors)
 }
 
-// validateXpubsAndThreshold checks the multisig key set against the BIP-87
+// validateKeysAndThreshold checks the multisig key set against the BIP-87
 // limits enforced by Derive (n ≤ 20, 1 ≤ k ≤ n) and BIP-32 well-formedness
 // of each xpub, including the version-byte network identity check that
 // Derive also enforces. Each xpub must be published at the WALLET (parent)
@@ -223,38 +218,38 @@ func (b *Configured) Validate(params *chaincfg.Params) error {
 // wallet-level parent xpubs). Depth 2 is required so DeriveXpubs
 // produces a coherent derivation chain. Validating here catches mis-bound attestations before any
 // tx-construction code touches the wallet.
-func validateXpubsAndThreshold(xpubs []string, threshold int, params *chaincfg.Params) error {
+func validateKeysAndThreshold(keys [][]byte, threshold uint64, params *chaincfg.Params) error {
 	if params == nil {
-		return errors.New("attestation: params required for xpub network validation")
+		return errors.New("params required for xpub network validation")
 	}
-	n := len(xpubs)
+	n := len(keys)
 	if n == 0 {
-		return errors.New("attestation: xpubs must contain at least one key")
+		return errors.New("publicKeys must contain at least one key")
 	}
-	if n > 20 {
-		return fmt.Errorf("attestation: n=%d exceeds OP_CHECKMULTISIG limit of 20", n)
+	if n > txscript.MaxPubKeysPerMultiSig {
+		return fmt.Errorf("n=%d exceeds OP_CHECKMULTISIG limit of %d", n, txscript.MaxPubKeysPerMultiSig)
 	}
-	if threshold < 1 || threshold > n {
-		return fmt.Errorf("attestation: threshold %d out of range for n=%d (must satisfy 1 ≤ k ≤ n)", threshold, n)
+	if threshold < 1 || threshold > uint64(n) {
+		return fmt.Errorf("threshold %d out of range for n=%d (must satisfy 1 ≤ k ≤ n)", threshold, n)
 	}
 	coin, err := CoinTypeFor(params)
 	if err != nil {
-		return fmt.Errorf("attestation: %w", err)
+		return err
 	}
 	seen := make(map[string]int, n)
-	for i, xs := range xpubs {
-		key, err := hdkeychain.NewKeyFromString(xs)
+	for i, k := range keys {
+		key, err := hdkeychain.NewKeyFromString(string(k))
 		if err != nil {
-			return fmt.Errorf("attestation: xpubs[%d]: %w", i, err)
+			return fmt.Errorf("parsing publicKeys[%d] as a base58 extended key: %w", i, err)
 		}
 		if !key.IsForNet(params) {
-			return fmt.Errorf("attestation: xpubs[%d] version byte does not match network %q", i, params.Name)
+			return fmt.Errorf("publicKeys[%d] version byte does not match network %q", i, params.Name)
 		}
 		if key.IsPrivate() {
-			return fmt.Errorf("attestation: xpubs[%d] is a private extended key; publicKeys must carry public (xpub/tpub) keys only", i)
+			return fmt.Errorf("publicKeys[%d] is a private extended key; publicKeys must carry public (xpub/tpub) keys only", i)
 		}
 		if d := key.Depth(); d != 2 {
-			return fmt.Errorf("attestation: xpubs[%d] is at BIP-32 depth %d, expected wallet-level (parent) depth 2 (m/purpose'/coin'); the account level is a non-hardened child at accountIndex", i, d)
+			return fmt.Errorf("publicKeys[%d] is at BIP-32 depth %d, expected wallet-level (parent) depth 2 (m/purpose'/coin'); the account level is a non-hardened child at accountIndex", i, d)
 		}
 		// The depth says the level; the child number says WHICH coin. A key at
 		// m/87'/0' re-serialized as a tpub passes the version check on a test
@@ -263,7 +258,7 @@ func validateXpubsAndThreshold(xpubs []string, threshold int, params *chaincfg.P
 		// keys from another's. The chain holds a wallet's key type to the
 		// deployment's network, and the key type names this coin.
 		if ci, want := key.ChildIndex(), hdkeychain.HardenedKeyStart+coin; ci != want {
-			return fmt.Errorf("attestation: xpubs[%d] is published under child number %d, not coin %d' (%d): the wallet-level key on %s is m/87'/%d'", i, ci, coin, want, params.Name, coin)
+			return fmt.Errorf("publicKeys[%d] is published under child number %d, not coin %d' (%d): the wallet-level key on %s is m/87'/%d'", i, ci, coin, want, params.Name, coin)
 		}
 		// Reject duplicate signers, comparing the PUBLIC KEY UP TO SIGN — its X
 		// coordinate — alone. A k-of-n is genuine only if its n signers are n
@@ -279,11 +274,11 @@ func validateXpubsAndThreshold(xpubs []string, threshold int, params *chaincfg.P
 		// comparison; that is the registry's to prevent.
 		pub, err := key.ECPubKey()
 		if err != nil {
-			return fmt.Errorf("attestation: xpubs[%d]: %w", i, err)
+			return fmt.Errorf("reading the public key of publicKeys[%d]: %w", i, err)
 		}
 		norm := string(pub.SerializeCompressed()[1:])
 		if j, dup := seen[norm]; dup {
-			return fmt.Errorf("attestation: xpubs[%d] duplicates xpubs[%d]; every signer must be a distinct key", i, j)
+			return fmt.Errorf("publicKeys[%d] duplicates publicKeys[%d]; every signer must be a distinct key", i, j)
 		}
 		seen[norm] = i
 	}

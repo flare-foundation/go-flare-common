@@ -97,7 +97,7 @@ func TestDeriveXpubsNonHardenedStep(t *testing.T) {
 	}
 }
 
-func TestDerive_BasicProperties(t *testing.T) {
+func TestDeriveBasicProperties(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 3)
 
@@ -153,7 +153,7 @@ func TestDerive_BasicProperties(t *testing.T) {
 	}
 }
 
-func TestDerive_DeterministicAndDifferentIndices(t *testing.T) {
+func TestDeriveDeterministicAndDifferentIndices(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 3)
 
@@ -221,7 +221,7 @@ func generateLegacyBIP44Xpubs(t *testing.T, params *chaincfg.Params, n int) []st
 	return out
 }
 
-func TestDerive_LegacyBIP44Compat(t *testing.T) {
+func TestDeriveLegacyBIP44Compat(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 
 	bip87 := generateTestXpubs(t, params, 3)
@@ -258,7 +258,7 @@ func TestDerive_LegacyBIP44Compat(t *testing.T) {
 	}
 }
 
-func TestDerive_ValidationErrors(t *testing.T) {
+func TestDeriveValidationErrors(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 3)
 
@@ -310,11 +310,11 @@ func TestDeriveXpubsErrors(t *testing.T) {
 	}
 }
 
-// TestDerive_RejectsPrivateKey ensures a serialized private extended key
+// TestDeriveRejectsPrivateKey ensures a serialized private extended key
 // (xprv/tprv) is rejected in the public-key inputs: IsForNet alone is true for
 // private keys, so an explicit IsPrivate guard is required. Secret material must
 // never be accepted where a public key is expected.
-func TestDerive_RejectsPrivateKey(t *testing.T) {
+func TestDeriveRejectsPrivateKey(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	master, err := hdkeychain.NewMaster(bytes.Repeat([]byte{0x09}, 32), params)
 	if err != nil {
@@ -337,10 +337,10 @@ func TestDerive_RejectsPrivateKey(t *testing.T) {
 	}
 }
 
-// TestDerive_RejectsDuplicateKeys ensures a repeated signer key is rejected: a
+// TestDeriveRejectsDuplicateKeys ensures a repeated signer key is rejected: a
 // k-of-n with duplicates collapses signer independence (one holder can satisfy
 // multiple CHECKMULTISIG slots), so it is not a genuine k-of-n multisig.
-func TestDerive_RejectsDuplicateKeys(t *testing.T) {
+func TestDeriveRejectsDuplicateKeys(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 3)
 	dup := []string{xpubs[0], xpubs[0], xpubs[1]} // repeat signer 0
@@ -350,13 +350,13 @@ func TestDerive_RejectsDuplicateKeys(t *testing.T) {
 	}
 }
 
-// TestDerive_KnownAnswerAddress pins the P2WSH multisig address for a fixed
+// TestDeriveKnownAnswerAddress pins the P2WSH multisig address for a fixed
 // 2-of-3 wallet (deterministic seeds) against an INDEPENDENT reconstruction and
 // a hard-coded literal. The reconstruction assembles the witnessScript from raw
 // bytes (no ScriptBuilder), so a logic bug in Derive — dropped BIP-67 sort,
 // wrong chain/leaf index, HASH160 instead of SHA256, wrong opcode — diverges and
 // is caught. The literal freezes behaviour against a shared-primitive change.
-func TestDerive_KnownAnswerAddress(t *testing.T) {
+func TestDeriveKnownAnswerAddress(t *testing.T) {
 	params := &chaincfg.MainNetParams
 	parents := generateTestXpubs(t, params, 3)
 	acct, err := DeriveXpubs(parents, 0, params)
@@ -431,12 +431,12 @@ func independentP2WSHAddress(t *testing.T, acctXpubs []string, k int, chain Chai
 	return addr.EncodeAddress()
 }
 
-// TestDerive_LargeN exercises the n=17..20 range that triggers the
+// TestDeriveLargeN exercises the n=17..20 range that triggers the
 // AddInt64 minimal scriptNum push path (vs. OP_1..OP_16). A regression
 // to byte(OP_1-1+x) would emit OP_NOP (0x61) for n=17, OP_VER (0x62)
 // for n=18, etc., yielding an unspendable script. escrow.Script encodes
 // k and n the same way.
-func TestDerive_LargeN(t *testing.T) {
+func TestDeriveLargeN(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 
 	// AddInt64 emits OP_k for k in 1..16 (single byte 0x50+k) and a minimal
@@ -502,7 +502,7 @@ func TestDerive_LargeN(t *testing.T) {
 	}
 }
 
-func TestDerive_RejectsNTooLarge(t *testing.T) {
+func TestDeriveRejectsNTooLarge(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 21)
 	_, _, _, err := Derive(xpubs, 11, External, 0, params)
@@ -511,7 +511,7 @@ func TestDerive_RejectsNTooLarge(t *testing.T) {
 	}
 }
 
-func TestValidateDerivationPath_Accepts(t *testing.T) {
+func TestValidateDerivationPathAccepts(t *testing.T) {
 	cases := []struct {
 		name   string
 		prefix string
@@ -537,7 +537,7 @@ func TestValidateDerivationPath_Accepts(t *testing.T) {
 	}
 }
 
-func TestValidateDerivationPath_Rejects(t *testing.T) {
+func TestValidateDerivationPathRejects(t *testing.T) {
 	const prefix = "m/87'/0'/0"
 	cases := []struct {
 		name string

@@ -111,57 +111,68 @@ func TestRoundTrip(t *testing.T) {
 // Every field must reach the hash. A field that silently does not is a field an
 // adversary can vary freely while the proposal still verifies.
 func TestEveryFieldChangesTheHash(t *testing.T) {
-	base, err := sample().Hash(testChainID)
-	require.NoError(t, err)
-
-	mutations := map[string]func(*csp.Envelope){
-		"threshold":          func(e *csp.Envelope) { e.Threshold = 3 },
-		"parentXpubs.order":  func(e *csp.Envelope) { e.ParentXpubs[0], e.ParentXpubs[1] = e.ParentXpubs[1], e.ParentXpubs[0] },
-		"parentXpubs.count":  func(e *csp.Envelope) { e.ParentXpubs = e.ParentXpubs[:2] },
-		"walletId":           func(e *csp.Envelope) { e.WalletId[0] ^= 0xff },
-		"sourceId":           func(e *csp.Envelope) { e.SourceId[0] ^= 0xff },
-		"accountIndex":       func(e *csp.Envelope) { e.AccountIndex = 1 },
-		"sequencePosition":   func(e *csp.Envelope) { e.SequencePosition++ },
-		"eligibleGeneration": func(e *csp.Envelope) { e.EligibleGeneration++ },
-		"instructionType":    func(e *csp.Envelope) { e.InstructionType = 1 },
-		"paymentCount":       func(e *csp.Envelope) { e.PaymentCount++ },
-		"anchorIndex":        func(e *csp.Envelope) { e.AnchorIndex++ },
-		"nonce":              func(e *csp.Envelope) { e.Nonce++ },
-		"attempt":            func(e *csp.Envelope) { e.Attempt++ },
-		"rawUnsignedTx":      func(e *csp.Envelope) { e.RawUnsignedTx[len(e.RawUnsignedTx)-1] ^= 0x01 }, // the locktime
-		"input.txid":         func(e *csp.Envelope) { e.Inputs[0].Txid[3] ^= 0xff },
-		"input.vout":         func(e *csp.Envelope) { e.Inputs[0].Vout++ },
-		"input.valueSat":     func(e *csp.Envelope) { e.Inputs[0].ValueSat++ },
-		"input.chain":        func(e *csp.Envelope) { e.Inputs[0].Chain = 1 },
-		"input.index":        func(e *csp.Envelope) { e.Inputs[0].Index++ },
-		"input.count":        func(e *csp.Envelope) { e.Inputs = e.Inputs[:1] },
-		"proposerAddress":    func(e *csp.Envelope) { e.ProposerAddress = common.HexToAddress("0xB0B") },
-		"walletRegistry":     func(e *csp.Envelope) { e.WalletRegistry = common.HexToAddress("0xC057") },
-		"accountHash":        func(e *csp.Envelope) { e.AccountHash[0] ^= 0xff },
-		"escrow.preimageHash": func(e *csp.Envelope) {
-			e.Escrow = escrowTerms()
-			e.Escrow.PreimageHash[0] ^= 0xff
-		},
-		"escrow.counterpartyPubKey": func(e *csp.Envelope) {
-			e.Escrow = escrowTerms()
+	withEscrow := func(e *csp.Envelope) { e.Escrow = escrowTerms() }
+	withEscrowInput := func(e *csp.Envelope) {
+		e.Escrow = escrowTerms()
+		e.Inputs[1].Chain, e.Inputs[1].Index = uint8(escrow.TimeoutChain), escrow.TimeoutIndex
+	}
+	cases := map[string]struct {
+		setup  func(*csp.Envelope) // applied to both envelopes compared
+		mutate func(*csp.Envelope)
+	}{
+		"threshold":             {mutate: func(e *csp.Envelope) { e.Threshold = 3 }},
+		"parentXpubs.order":     {mutate: func(e *csp.Envelope) { e.ParentXpubs[0], e.ParentXpubs[1] = e.ParentXpubs[1], e.ParentXpubs[0] }},
+		"parentXpubs.count":     {mutate: func(e *csp.Envelope) { e.ParentXpubs = e.ParentXpubs[:2] }},
+		"walletId":              {mutate: func(e *csp.Envelope) { e.WalletId[0] ^= 0xff }},
+		"sourceId":              {mutate: func(e *csp.Envelope) { e.SourceId[0] ^= 0xff }},
+		"accountIndex":          {mutate: func(e *csp.Envelope) { e.AccountIndex = 1 }},
+		"sequencePosition":      {mutate: func(e *csp.Envelope) { e.SequencePosition++ }},
+		"eligibleGeneration":    {mutate: func(e *csp.Envelope) { e.EligibleGeneration++ }},
+		"instructionType":       {mutate: func(e *csp.Envelope) { e.InstructionType = 1 }},
+		"paymentCount":          {mutate: func(e *csp.Envelope) { e.PaymentCount++ }},
+		"anchorIndex":           {mutate: func(e *csp.Envelope) { e.AnchorIndex++ }},
+		"nonce":                 {mutate: func(e *csp.Envelope) { e.Nonce++ }},
+		"attempt":               {mutate: func(e *csp.Envelope) { e.Attempt++ }},
+		"feeReferenceBlockHash": {mutate: func(e *csp.Envelope) { e.FeeReferenceBlockHash[31] ^= 0xff }},
+		"feeReferenceHeight":    {mutate: func(e *csp.Envelope) { e.FeeReferenceHeight++ }},
+		"feeReferenceRate":      {mutate: func(e *csp.Envelope) { e.FeeReferenceRate++ }},
+		"rawUnsignedTx":         {mutate: func(e *csp.Envelope) { e.RawUnsignedTx[len(e.RawUnsignedTx)-1] ^= 0x01 }}, // the locktime
+		"input.txid":            {mutate: func(e *csp.Envelope) { e.Inputs[0].Txid[3] ^= 0xff }},
+		"input.vout":            {mutate: func(e *csp.Envelope) { e.Inputs[0].Vout++ }},
+		"input.valueSat":        {mutate: func(e *csp.Envelope) { e.Inputs[0].ValueSat++ }},
+		"input.chain":           {mutate: func(e *csp.Envelope) { e.Inputs[0].Chain = 1 }},
+		"input.index":           {mutate: func(e *csp.Envelope) { e.Inputs[0].Index++ }},
+		"input.isEscrow":        {setup: withEscrowInput, mutate: func(e *csp.Envelope) { e.Inputs[1].IsEscrow = true }},
+		"input.count":           {mutate: func(e *csp.Envelope) { e.Inputs = e.Inputs[:1] }},
+		"proposerAddress":       {mutate: func(e *csp.Envelope) { e.ProposerAddress = common.HexToAddress("0xB0B") }},
+		"walletRegistry":        {mutate: func(e *csp.Envelope) { e.WalletRegistry = common.HexToAddress("0xC057") }},
+		"accountHash":           {mutate: func(e *csp.Envelope) { e.AccountHash[0] ^= 0xff }},
+		"escrow.preimageHash":   {setup: withEscrow, mutate: func(e *csp.Envelope) { e.Escrow.PreimageHash[0] ^= 0xff }},
+		"escrow.counterpartyPubKey": {setup: withEscrow, mutate: func(e *csp.Envelope) {
 			e.Escrow.CounterpartyPubKey = append([]byte{0x03}, e.Escrow.CounterpartyPubKey[1:]...)
-		},
-		"escrow.expiresAt": func(e *csp.Envelope) {
-			e.Escrow = escrowTerms()
-			e.Escrow.ExpiresAt++
-		},
+		}},
+		"escrow.expiresAt": {setup: withEscrow, mutate: func(e *csp.Envelope) { e.Escrow.ExpiresAt++ }},
 	}
 
-	for name, mutate := range mutations {
-		e := sample()
-		mutate(&e)
-		if strings.HasPrefix(name, "input.") {
-			// The transaction spends exactly the inputs the envelope describes.
-			e.RawUnsignedTx = unsignedTx(e.Inputs)
-		}
-		h, err := e.Hash(testChainID)
-		require.NoError(t, err)
-		assert.NotEqual(t, base, h, "mutating %s did not change the hash - it is not committed to", name)
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			base, mutated := sample(), sample()
+			if c.setup != nil {
+				c.setup(&base)
+				c.setup(&mutated)
+			}
+			c.mutate(&mutated)
+			if strings.HasPrefix(name, "input.") {
+				// The transaction spends exactly the inputs the envelope describes.
+				mutated.RawUnsignedTx = unsignedTx(mutated.Inputs)
+			}
+
+			want, err := base.Hash(testChainID)
+			require.NoError(t, err)
+			got, err := mutated.Hash(testChainID)
+			require.NoError(t, err)
+			assert.NotEqual(t, want, got, "%s is not committed to", name)
+		})
 	}
 }
 

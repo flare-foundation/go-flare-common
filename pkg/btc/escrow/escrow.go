@@ -1,5 +1,5 @@
-// Package escrow builds the Bitcoin HTLC that holds a Core Vault escrow, and
-// the witnesses that spend it.
+// Package escrow builds the Bitcoin HTLC that holds an escrow of a TEE wallet's
+// coin, and the witnesses that spend it.
 //
 // An escrow is a P2WSH output with two spend paths:
 //
@@ -20,8 +20,9 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/tee"
 )
 
-// Terms are an escrow's terms as the chain records them, the diamond's
-// BtcEscrowTerms. A CSP envelope carries them as its Escrow field.
+// Terms are an escrow's terms as a CSP envelope carries them in its Escrow
+// field: TeeStructs.CspEscrow, as generated. They are the diamond's
+// BtcEscrowTerms without the amount, which the transaction itself carries.
 //
 //   - PreimageHash is SHA256 of the 32-byte preimage that opens the hash path.
 //   - CounterpartyPubKey is the compressed key that signs on the hash path.

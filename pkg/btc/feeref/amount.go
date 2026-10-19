@@ -9,7 +9,7 @@ import (
 // MaxSatoshi is the supply limit; no amount above it is a Bitcoin amount.
 const MaxSatoshi = 21_000_000 * 100_000_000
 
-var errAmount = errors.New("feeref: not a BTC amount")
+var errAmount = errors.New("not a BTC amount")
 
 // ParseBTC parses a BTC amount as bitcoind prints it — a plain decimal such as
 // "0.00001410", the `fee` of a getblock transaction — into satoshis exactly.

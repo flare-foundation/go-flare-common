@@ -59,7 +59,7 @@ var (
 
 // --- tests -----------------------------------------------------------------
 
-func TestParseBatch_HappyPath(t *testing.T) {
+func TestParseBatchHappyPath(t *testing.T) {
 	recipA := pkScript(0xAA)
 	recipC := pkScript(0xCC)
 	change := pkScript(0xFF)
@@ -88,20 +88,20 @@ func TestParseBatch_HappyPath(t *testing.T) {
 	require.Len(t, b.Groups[2].Outputs, 2) // recipient + trailing change
 }
 
-func TestParseBatch_ValueBeforeGroupRejected(t *testing.T) {
+func TestParseBatchValueBeforeGroupRejected(t *testing.T) {
 	outs := append(prefix(t, 1), out(pkScript(0xAA), 500))
 	_, err := ParseBatch(outs)
 	require.ErrorIs(t, err, ErrValueBeforeGroup)
 }
 
-func TestParseBatch_EmptyBatch(t *testing.T) {
+func TestParseBatchEmptyBatch(t *testing.T) {
 	b, err := ParseBatch(prefix(t, 2))
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), b.Nonce)
 	require.Empty(t, b.Groups)
 }
 
-func TestParseNonce_Errors(t *testing.T) {
+func TestParseNonceErrors(t *testing.T) {
 	t.Run("too few outputs", func(t *testing.T) {
 		_, err := ParseNonce([]Output{out(pkScript(0x01), 0)})
 		require.ErrorIs(t, err, ErrTooFewOutputs)

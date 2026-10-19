@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMatch_Success(t *testing.T) {
+func TestMatchSuccess(t *testing.T) {
 	recip := pkScript(0xAA)
 	g := Group{Reference: refA, Outputs: []Output{out(recip, 1000)}}
 	st, recv, err := Match(g, Expected{Reference: refA, Recipient: recip, Amount: 1000})
@@ -15,7 +15,7 @@ func TestMatch_Success(t *testing.T) {
 	require.Equal(t, int64(1000), recv)
 }
 
-func TestMatch_SuccessMultiValue(t *testing.T) {
+func TestMatchSuccessMultiValue(t *testing.T) {
 	recip := pkScript(0xAA)
 	g := Group{Reference: refA, Outputs: []Output{out(recip, 700), out(recip, 300)}}
 	st, recv, err := Match(g, Expected{Reference: refA, Recipient: recip, Amount: 1000})
@@ -24,7 +24,7 @@ func TestMatch_SuccessMultiValue(t *testing.T) {
 	require.Equal(t, int64(1000), recv)
 }
 
-func TestMatch_SuccessIgnoresTrailingChange(t *testing.T) {
+func TestMatchSuccessIgnoresTrailingChange(t *testing.T) {
 	recip := pkScript(0xAA)
 	change := pkScript(0xFF)
 	// Last group: recipient output + trailing change (different script) — change ignored.
@@ -35,7 +35,7 @@ func TestMatch_SuccessIgnoresTrailingChange(t *testing.T) {
 	require.Equal(t, int64(1000), recv)
 }
 
-func TestMatch_UndeliverableNoOutputs(t *testing.T) {
+func TestMatchUndeliverableNoOutputs(t *testing.T) {
 	g := Group{Reference: refA} // K=0
 	st, recv, err := Match(g, Expected{Reference: refA, Recipient: pkScript(0xAA), Amount: 1000})
 	require.NoError(t, err)
@@ -43,7 +43,7 @@ func TestMatch_UndeliverableNoOutputs(t *testing.T) {
 	require.Equal(t, int64(0), recv)
 }
 
-func TestMatch_UndeliverableOnlyChange(t *testing.T) {
+func TestMatchUndeliverableOnlyChange(t *testing.T) {
 	// K=0 last group followed by change: no output pays the recipient -> undeliverable.
 	g := Group{Reference: refA, Outputs: []Output{out(pkScript(0xFF), 250)}}
 	st, _, err := Match(g, Expected{Reference: refA, Recipient: pkScript(0xAA), Amount: 1000})
@@ -51,14 +51,14 @@ func TestMatch_UndeliverableOnlyChange(t *testing.T) {
 	require.Equal(t, StatusUndeliverable, st)
 }
 
-func TestMatch_ReferenceMismatch(t *testing.T) {
+func TestMatchReferenceMismatch(t *testing.T) {
 	recip := pkScript(0xAA)
 	g := Group{Reference: refB, Outputs: []Output{out(recip, 1000)}}
 	_, _, err := Match(g, Expected{Reference: refA, Recipient: recip, Amount: 1000})
 	require.ErrorIs(t, err, ErrReferenceMismatch)
 }
 
-func TestMatch_AmountMismatch(t *testing.T) {
+func TestMatchAmountMismatch(t *testing.T) {
 	recip := pkScript(0xAA)
 	g := Group{Reference: refA, Outputs: []Output{out(recip, 999)}}
 	_, _, err := Match(g, Expected{Reference: refA, Recipient: recip, Amount: 1000})

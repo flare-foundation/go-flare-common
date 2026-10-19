@@ -89,10 +89,7 @@ type ConfirmedAttempt struct {
 }
 
 var confirmedAttemptArgs = func() abi.Arguments {
-	b32, _ := abi.NewType("bytes32", "", nil)
-	u32, _ := abi.NewType("uint32", "", nil)
-	u64, _ := abi.NewType("uint64", "", nil)
-	addr, _ := abi.NewType("address", "", nil)
+	b32, u32, u64, addr := abiType("bytes32"), abiType("uint32"), abiType("uint64"), abiType("address")
 	return abi.Arguments{
 		{Name: "tag", Type: b32},
 		{Name: "walletId", Type: b32},
@@ -259,7 +256,7 @@ func (c ConfirmedAttempt) Signer(signature []byte, chainID uint64) (common.Addre
 	}
 	signer, err := signatureSigner(h[:], signature)
 	if err != nil {
-		return common.Address{}, fmt.Errorf("proposer signature does not recover: %w", err)
+		return common.Address{}, fmt.Errorf("recovering the proposer signature: %w", err)
 	}
 	if signer != c.ProposerAddress {
 		return common.Address{}, fmt.Errorf("confirmed attempt signed by %s but names %s as its proposer",
@@ -283,7 +280,7 @@ func (c BtcConfirmedAttemptCommitment) CommitmentHash() [32]byte {
 	packed, err := abicoder.Encode(walletpayments.BtcConfirmedAttemptCommitmentArgument, walletpayments.IBtcAccountsBtcConfirmedAttemptCommitment(c))
 	if err != nil {
 		// Both fields are static types, so encoding cannot fail on any value.
-		panic("csp: encoding BtcConfirmedAttemptCommitment: " + err.Error())
+		panic("encoding BtcConfirmedAttemptCommitment: " + err.Error())
 	}
 	return [32]byte(crypto.Keccak256Hash(packed))
 }

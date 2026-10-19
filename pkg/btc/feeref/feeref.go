@@ -3,11 +3,13 @@
 //
 // A proposal names a recent Bitcoin block (the fee reference block, by height
 // and hash). Every party reads the W blocks ending at that block and computes
-// the same R from them, so the acceptable fee-rate range and the score's fee
-// term are functions of data every verifier agrees on, rather than of each
-// node's own mempool estimate. The proposer computes R to fill the envelope,
-// the FDC2 verifier recomputes it and refuses a proposal that disagrees, and
-// both score a fee with FeeTerm — so the arithmetic lives here, once.
+// the same R from them, so the score's fee term and the bottom of the
+// acceptable fee-rate range are functions of data every verifier agrees on.
+// The top of the range may also follow the verifier's own node estimate (Top),
+// which can only widen the range, never narrow it. The proposer computes R to
+// fill the envelope, the FDC2 verifier recomputes it and refuses a proposal
+// that disagrees, and both score a fee with FeeTerm — so the arithmetic lives
+// here, once.
 //
 // Everything is integer arithmetic with floor division, and rates are in
 // satoshis per 1000 virtual bytes (sat/kvB). A product that would not fit in a
@@ -59,7 +61,7 @@ type Block struct {
 
 // ErrZeroVsize is returned for a transaction sample with no size; no real
 // transaction has one, and it has no rate.
-var ErrZeroVsize = errors.New("feeref: transaction with zero vsize")
+var ErrZeroVsize = errors.New("transaction with zero vsize")
 
 // Rate is floor(fee × 1000 / vsize) in sat/kvB — the rate a block sample is
 // measured by and a proposal's fee is judged by. vsize must be positive; a zero

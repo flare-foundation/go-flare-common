@@ -112,7 +112,7 @@ func (i Instruction) bindIdentity(e Envelope, sig []byte, chainID uint64) error 
 	}
 	signer, err := signatureSigner(h[:], sig)
 	if err != nil {
-		return fmt.Errorf("proposer signature does not recover: %w", err)
+		return fmt.Errorf("recovering the proposer signature: %w", err)
 	}
 	if signer != e.ProposerAddress {
 		return fmt.Errorf("package signed by %s but names %s as its proposer", signer, e.ProposerAddress)
