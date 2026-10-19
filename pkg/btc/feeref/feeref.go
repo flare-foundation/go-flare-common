@@ -18,9 +18,11 @@
 // # R
 //
 // Per block, over its non-coinbase transactions: each transaction's rate is
-// floor(fee × 1000 / vsize); the transactions are ordered by (rate, txid) and
-// the block's median is the rate of the first transaction at which twice the
-// cumulative vsize reaches the block's total vsize — the vsize-weighted median.
+// floor(fee × 1000 / vsize); with the transactions ordered by rate, the block's
+// median is the rate of the first transaction at which twice the cumulative
+// vsize reaches the block's total vsize — the vsize-weighted median. It depends
+// only on the (rate, vsize) pairs, so the order of transactions of equal rate
+// does not matter.
 // A block with no non-coinbase transaction has no sample.
 //
 // Over the window: R is the lower median of the block medians of the blocks
@@ -29,11 +31,11 @@
 package feeref
 
 import (
+	"cmp"
 	"errors"
 	"math"
 	"math/bits"
 	"slices"
-	"strings"
 )
 
 // BIPS is the denominator of every basis-point parameter.
@@ -45,9 +47,6 @@ const MaxFeeTerm = math.MaxUint32
 
 // TxSample is one non-coinbase transaction of a block.
 type TxSample struct {
-	// Txid in display order (as the RPC returns it), lowercase hex. It orders
-	// transactions of equal rate, which makes the ordering total.
-	Txid  string
 	Fee   uint64 // satoshis
 	Vsize uint64 // virtual bytes
 }
@@ -70,7 +69,7 @@ func Rate(fee, vsize uint64) uint64 {
 	if vsize == 0 {
 		return 0
 	}
-	return MulDiv(fee, 1000, vsize)
+	return mulDiv(fee, 1000, vsize)
 }
 
 // BlockMedian is the vsize-weighted median rate of a block's non-coinbase
@@ -81,7 +80,6 @@ func BlockMedian(txs []TxSample) (median uint64, ok bool, err error) {
 	}
 	type rated struct {
 		rate  uint64
-		txid  string
 		vsize uint64
 	}
 	rs := make([]rated, len(txs))
@@ -90,18 +88,10 @@ func BlockMedian(txs []TxSample) (median uint64, ok bool, err error) {
 		if tx.Vsize == 0 {
 			return 0, false, ErrZeroVsize
 		}
-		rs[i] = rated{Rate(tx.Fee, tx.Vsize), strings.ToLower(tx.Txid), tx.Vsize}
+		rs[i] = rated{Rate(tx.Fee, tx.Vsize), tx.Vsize}
 		total += tx.Vsize
 	}
-	slices.SortFunc(rs, func(a, b rated) int {
-		if a.rate != b.rate {
-			if a.rate < b.rate {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a.txid, b.txid)
-	})
+	slices.SortFunc(rs, func(a, b rated) int { return cmp.Compare(a.rate, b.rate) })
 	var cum uint64
 	for _, r := range rs {
 		cum += r.vsize
@@ -113,9 +103,9 @@ func BlockMedian(txs []TxSample) (median uint64, ok bool, err error) {
 	return rs[len(rs)-1].rate, true, nil
 }
 
-// Reference is R from the block medians of the window's blocks that have a
+// reference is R from the block medians of the window's blocks that have a
 // sample: their lower median, at least floor. With no median it is floor.
-func Reference(medians []uint64, floor uint64) uint64 {
+func reference(medians []uint64, floor uint64) uint64 {
 	if len(medians) == 0 {
 		return floor
 	}
@@ -124,8 +114,8 @@ func Reference(medians []uint64, floor uint64) uint64 {
 	return max(s[(len(s)-1)/2], floor)
 }
 
-// ReferenceOf is R over a window of blocks.
-func ReferenceOf(blocks []Block, floor uint64) (uint64, error) {
+// Reference is R over a window of blocks.
+func Reference(blocks []Block, floor uint64) (uint64, error) {
 	medians := make([]uint64, 0, len(blocks))
 	for _, b := range blocks {
 		m, ok, err := BlockMedian(b.Txs)
@@ -136,33 +126,30 @@ func ReferenceOf(blocks []Block, floor uint64) (uint64, error) {
 			medians = append(medians, m)
 		}
 	}
-	return Reference(medians, floor), nil
+	return reference(medians, floor), nil
 }
 
 // Bottom is the lowest acceptable rate: R × minBIPS / 10000.
 func Bottom(r uint64, minBIPS uint16) uint64 {
-	return MulDiv(r, uint64(minBIPS), BIPS)
+	return mulDiv(r, uint64(minBIPS), BIPS)
 }
 
 // Top is the highest acceptable rate: R × maxBIPS / 10000, or the same
-// multiple of the verifier's own node estimate when it has one and it is
-// higher. The estimate can only widen the range, never narrow it.
-func Top(r uint64, maxBIPS uint16, estimate *uint64) uint64 {
-	top := MulDiv(r, uint64(maxBIPS), BIPS)
-	if estimate != nil {
-		top = max(top, MulDiv(*estimate, uint64(maxBIPS), BIPS))
-	}
-	return top
+// multiple of estimate, the verifier's own node estimate, when that is higher.
+// The estimate can only widen the range, never narrow it; a verifier without
+// one passes 0.
+func Top(r uint64, maxBIPS uint16, estimate uint64) uint64 {
+	return max(mulDiv(r, uint64(maxBIPS), BIPS), mulDiv(estimate, uint64(maxBIPS), BIPS))
 }
 
 // InRange reports whether rate lies in [Bottom, Top].
-func InRange(rate, r uint64, minBIPS, maxBIPS uint16, estimate *uint64) bool {
+func InRange(rate, r uint64, minBIPS, maxBIPS uint16, estimate uint64) bool {
 	return Bottom(r, minBIPS) <= rate && rate <= Top(r, maxBIPS, estimate)
 }
 
 // Target is the rate the score aims at: R × targetBIPS / 10000, at least 1.
 func Target(r uint64, targetBIPS uint16) uint64 {
-	return max(1, MulDiv(r, uint64(targetBIPS), BIPS))
+	return max(1, mulDiv(r, uint64(targetBIPS), BIPS))
 }
 
 // FeeTerm is the score's fee term: the ratio of rate to the target T (or of T
@@ -177,16 +164,16 @@ func FeeTerm(rate, r uint64, targetBIPS uint16) uint64 {
 	t := Target(r, targetBIPS)
 	var dist uint64
 	if rate >= t {
-		dist = MulDiv(rate, BIPS, t)
+		dist = mulDiv(rate, BIPS, t)
 	} else {
-		dist = MulDiv(t, BIPS, rate)
+		dist = mulDiv(t, BIPS, rate)
 	}
 	return min(dist, MaxFeeTerm)
 }
 
-// MulDiv is floor(a × b / d) over the full 128-bit product, saturating at
+// mulDiv is floor(a × b / d) over the full 128-bit product, saturating at
 // math.MaxUint64 when the quotient does not fit. d must be positive.
-func MulDiv(a, b, d uint64) uint64 {
+func mulDiv(a, b, d uint64) uint64 {
 	hi, lo := bits.Mul64(a, b)
 	if hi >= d {
 		return math.MaxUint64

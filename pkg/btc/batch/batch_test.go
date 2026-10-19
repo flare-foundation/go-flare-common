@@ -59,7 +59,7 @@ var (
 
 // --- tests -----------------------------------------------------------------
 
-func TestParseBatchHappyPath(t *testing.T) {
+func TestParseHappyPath(t *testing.T) {
 	recipA := pkScript(0xAA)
 	recipC := pkScript(0xCC)
 	change := pkScript(0xFF)
@@ -73,7 +73,7 @@ func TestParseBatchHappyPath(t *testing.T) {
 		out(change, 250),          //   trailing change -> lands in last group
 	)
 
-	b, err := ParseBatch(outs)
+	b, err := Parse(outs, nil)
 	require.NoError(t, err)
 	require.Equal(t, uint64(5), b.Nonce)
 	require.Len(t, b.Groups, 3)
@@ -88,14 +88,14 @@ func TestParseBatchHappyPath(t *testing.T) {
 	require.Len(t, b.Groups[2].Outputs, 2) // recipient + trailing change
 }
 
-func TestParseBatchValueBeforeGroupRejected(t *testing.T) {
+func TestParseValueBeforeGroupRejected(t *testing.T) {
 	outs := append(prefix(t, 1), out(pkScript(0xAA), 500))
-	_, err := ParseBatch(outs)
+	_, err := Parse(outs, nil)
 	require.ErrorIs(t, err, ErrValueBeforeGroup)
 }
 
-func TestParseBatchEmptyBatch(t *testing.T) {
-	b, err := ParseBatch(prefix(t, 2))
+func TestParseEmptyBatch(t *testing.T) {
+	b, err := Parse(prefix(t, 2), nil)
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), b.Nonce)
 	require.Empty(t, b.Groups)
@@ -141,7 +141,7 @@ func TestFromMsgTx(t *testing.T) {
 	tx.AddTxOut(wire.NewTxOut(0, opReturn(t, refA)))
 	tx.AddTxOut(wire.NewTxOut(1000, pkScript(0xAA)))
 
-	b, err := ParseBatch(FromMsgTx(tx))
+	b, err := Parse(FromMsgTx(tx), nil)
 	require.NoError(t, err)
 	require.Equal(t, uint64(9), b.Nonce)
 	require.Len(t, b.Groups, 1)
@@ -149,7 +149,7 @@ func TestFromMsgTx(t *testing.T) {
 	require.Len(t, b.Groups[0].Outputs, 1)
 }
 
-func TestParseBatchWithChangeSeparatesChange(t *testing.T) {
+func TestParseWithChangeSeparatesChange(t *testing.T) {
 	recipA := pkScript(0xAA)
 	change := pkScript(0xFF)
 
@@ -162,7 +162,7 @@ func TestParseBatchWithChangeSeparatesChange(t *testing.T) {
 		out(change, 400),
 	)
 
-	b, err := ParseBatchWithChange(outs, change)
+	b, err := Parse(outs, change)
 	require.NoError(t, err)
 	require.Len(t, b.Groups, 1)
 	require.Len(t, b.Groups[0].Outputs, 1) // the recipient only
@@ -175,38 +175,22 @@ func TestParseBatchWithChangeSeparatesChange(t *testing.T) {
 // puts the trailing change inside it, and a caller that reads "this group holds
 // outputs" as "it paid someone other than its recipient" then rejects an honest
 // batch. Change-aware parsing is what keeps that check meaningful.
-func TestParseBatchWithChangeLeavesAK0GroupEmpty(t *testing.T) {
+func TestParseWithChangeLeavesAK0GroupEmpty(t *testing.T) {
 	change := pkScript(0xFF)
 	outs := append(prefix(t, 8),
 		out(opReturn(t, refA), 0),
 		out(change, 900),
 	)
 
-	blind, err := ParseBatch(outs)
+	blind, err := Parse(outs, nil)
 	require.NoError(t, err)
 	require.Len(t, blind.Groups[0].Outputs, 1) // change absorbed into the group
+	require.Empty(t, blind.Change)
 
-	aware, err := ParseBatchWithChange(outs, change)
+	aware, err := Parse(outs, change)
 	require.NoError(t, err)
 	require.Empty(t, aware.Groups[0].Outputs) // genuinely K=0
 	require.Len(t, aware.Change, 1)
-}
-
-func TestParseBatchWithChangeNilIsUnchanged(t *testing.T) {
-	recipA := pkScript(0xAA)
-	change := pkScript(0xFF)
-	outs := append(prefix(t, 9),
-		out(opReturn(t, refA), 0),
-		out(recipA, 1000),
-		out(change, 250),
-	)
-
-	withNil, err := ParseBatchWithChange(outs, nil)
-	require.NoError(t, err)
-	plain, err := ParseBatch(outs)
-	require.NoError(t, err)
-	require.Equal(t, plain, withNil)
-	require.Empty(t, withNil.Change)
 }
 
 // TestNonCanonicalOpReturnIsRefused: an OP_RETURN carries its payload in one
@@ -224,7 +208,7 @@ func TestNonCanonicalOpReturnIsRefused(t *testing.T) {
 	for name, script := range cases {
 		t.Run(name, func(t *testing.T) {
 			outs := append(prefix(t, 1), out(script, 0))
-			_, err := ParseBatch(outs)
+			_, err := Parse(outs, nil)
 			require.ErrorIs(t, err, ErrOpReturnNotCanonical)
 		})
 	}

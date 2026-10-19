@@ -15,7 +15,7 @@ const maxSatoshi = uint64(btcutil.MaxSatoshi)
 //
 // RawUnsignedTx is the non-witness serialization, the byte string the txid is
 // computed over, and it must hold exactly one transaction.
-func Tx(e Envelope) (*wire.MsgTx, error) {
+func (e Envelope) Tx() (*wire.MsgTx, error) {
 	r := bytes.NewReader(e.RawUnsignedTx)
 	var tx wire.MsgTx
 	if err := tx.DeserializeNoWitness(r); err != nil {
@@ -27,10 +27,10 @@ func Tx(e Envelope) (*wire.MsgTx, error) {
 	return &tx, nil
 }
 
-// TxidOf is the transaction id the envelope commits to. The transaction of an
-// envelope that passes Validate always parses; for any other TxidOf is zero.
-func TxidOf(e Envelope) [32]byte {
-	tx, err := Tx(e)
+// Txid is the transaction id the envelope commits to. The transaction of an
+// envelope that passes Validate always parses; for any other Txid is zero.
+func (e Envelope) Txid() [32]byte {
+	tx, err := e.Tx()
 	if err != nil {
 		return [32]byte{}
 	}
@@ -39,8 +39,8 @@ func TxidOf(e Envelope) [32]byte {
 
 // OutputSum is the total value the transaction pays out; subtracted from
 // InputSum it is the fee. No output, and no total, may exceed the money supply.
-func OutputSum(e Envelope) (uint64, error) {
-	tx, err := Tx(e)
+func (e Envelope) OutputSum() (uint64, error) {
+	tx, err := e.Tx()
 	if err != nil {
 		return 0, err
 	}
@@ -59,7 +59,7 @@ func OutputSum(e Envelope) (uint64, error) {
 
 // InputSum is the total value the envelope's inputs bring in. For an envelope
 // that passes Validate it is at most the money supply.
-func InputSum(e Envelope) uint64 {
+func (e Envelope) InputSum() uint64 {
 	var sum uint64
 	for _, i := range e.Inputs {
 		sum += i.ValueSat
@@ -84,8 +84,8 @@ const opReturn = 0x6a
 // The count decides the range the chain marks settled, so without this check a
 // proposal could claim more payments than it pays and the difference would be
 // recorded as delivered while the money never moved.
-func PaymentGroups(e Envelope) (uint32, error) {
-	tx, err := Tx(e)
+func (e Envelope) PaymentGroups() (uint32, error) {
+	tx, err := e.Tx()
 	if err != nil {
 		return 0, err
 	}

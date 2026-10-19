@@ -11,10 +11,10 @@
 // An OP_RETURN opens a payment group, its payload being the payment's
 // reference, and the value outputs that follow belong to that group until the
 // next OP_RETURN. Every OP_RETURN must push exactly one payload, minimally
-// encoded. Change outputs land in the last group unless the caller supplies the
-// change script (ParseBatchWithChange). Match counts only outputs paying the
-// expected recipient, so change stays out of a match as long as no recipient
-// is the change script, which the caller must ensure.
+// encoded. Change outputs land in the last group unless the caller gives Parse
+// the change script. Match counts only outputs paying the expected recipient,
+// so change stays out of a match as long as no recipient is the change script,
+// which the caller must ensure.
 //
 // The parser takes a neutral []Output slice, so callers can feed it a live
 // transaction (FromMsgTx) or outputs reconstructed from an index. It checks the
@@ -104,22 +104,16 @@ func ParseNonce(outputs []Output) (uint64, error) {
 	return binary.BigEndian.Uint64(data[len(flrPrefix):]), nil
 }
 
-// ParseBatch parses outputs into the batch nonce and ordered payment groups. It
+// Parse parses outputs into the batch nonce and ordered payment groups. It
 // validates layout only (not against any Flare instruction). A returned error
-// means the outputs do not match the PMW batch layout.
-func ParseBatch(outputs []Output) (*Batch, error) {
-	return ParseBatchWithChange(outputs, nil)
-}
-
-// ParseBatchWithChange parses outputs like ParseBatch, but routes every output
-// paying changeScript into Batch.Change instead of the current group.
+// means the outputs do not match the batch layout.
 //
-// A batch may pay change to several outputs, so change is recognised by its
-// script, not its position. Judging a proposal needs the change separated: a
-// group carrying value that does not pay its recipient is how a batch paying
-// someone else shows. A nil changeScript leaves change in the last group, as
-// ParseBatch does.
-func ParseBatchWithChange(outputs []Output, changeScript []byte) (*Batch, error) {
+// Every output paying changeScript goes to Batch.Change instead of the current
+// group. A batch may pay change to several outputs, so change is recognised by
+// its script, not its position. Judging a proposal needs the change separated:
+// a group carrying value that does not pay its recipient is how a batch paying
+// someone else shows. A nil changeScript leaves change in the last group.
+func Parse(outputs []Output, changeScript []byte) (*Batch, error) {
 	nonce, err := ParseNonce(outputs)
 	if err != nil {
 		return nil, err

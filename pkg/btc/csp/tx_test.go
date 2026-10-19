@@ -59,16 +59,16 @@ func TestPaymentGroupsCountsGroupsNotOutputs(t *testing.T) {
 	// A group may pay several outputs; the payment is the GROUP, so the number
 	// of outputs per group must not inflate the count.
 	for _, perGroup := range []int{1, 3} {
-		got, err := csp.PaymentGroups(batch(t, 4, perGroup, true))
+		got, err := batch(t, 4, perGroup, true).PaymentGroups()
 		require.NoError(t, err)
 		assert.Equal(t, uint32(4), got, "%d outputs per group", perGroup)
 	}
 }
 
 func TestPaymentGroupsIgnoresChange(t *testing.T) {
-	with, err := csp.PaymentGroups(batch(t, 2, 1, true))
+	with, err := batch(t, 2, 1, true).PaymentGroups()
 	require.NoError(t, err)
-	without, err := csp.PaymentGroups(batch(t, 2, 1, false))
+	without, err := batch(t, 2, 1, false).PaymentGroups()
 	require.NoError(t, err)
 	assert.Equal(t, uint32(2), with)
 	assert.Equal(t, with, without)
@@ -79,16 +79,16 @@ func TestPaymentGroupsRejectsATruncatedBatch(t *testing.T) {
 	// zero would read as "an empty batch" rather than as malformed.
 	tx := wire.NewMsgTx(3)
 	tx.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20}))
-	_, err := csp.PaymentGroups(envelopeOf(t, tx))
+	_, err := envelopeOf(t, tx).PaymentGroups()
 	assert.ErrorContains(t, err, "fewer than the three")
 }
 
 func TestOutputSum(t *testing.T) {
-	got, err := csp.OutputSum(paying(t, 1_000, 2_500, 0))
+	got, err := paying(t, 1_000, 2_500, 0).OutputSum()
 	require.NoError(t, err)
 	assert.Equal(t, uint64(3_500), got)
 
-	got, err = csp.OutputSum(paying(t, btcutil.MaxSatoshi-1, 1))
+	got, err = paying(t, btcutil.MaxSatoshi-1, 1).OutputSum()
 	require.NoError(t, err)
 	assert.Equal(t, uint64(btcutil.MaxSatoshi), got, "the whole money supply is a valid total")
 }
@@ -107,15 +107,15 @@ func TestOutputSumRefusesValuesOutsideTheSupply(t *testing.T) {
 		{"a total that wraps", []int64{math.MaxInt64, math.MaxInt64, 1_002}, "output 0 has value"},
 	}
 	for _, tc := range cases {
-		_, err := csp.OutputSum(paying(t, tc.values...))
+		_, err := paying(t, tc.values...).OutputSum()
 		assert.ErrorContains(t, err, tc.want, tc.name)
 	}
 
-	_, err := csp.OutputSum(csp.Envelope{RawUnsignedTx: []byte{0x03}})
+	_, err := csp.Envelope{RawUnsignedTx: []byte{0x03}}.OutputSum()
 	assert.ErrorContains(t, err, "decoding unsigned transaction")
 }
 
 func TestInputSum(t *testing.T) {
-	assert.Equal(t, uint64(3_500), csp.InputSum(csp.Envelope{Inputs: []csp.Input{{ValueSat: 1_000}, {ValueSat: 2_500}}}))
-	assert.Zero(t, csp.InputSum(csp.Envelope{}))
+	assert.Equal(t, uint64(3_500), csp.Envelope{Inputs: []csp.Input{{ValueSat: 1_000}, {ValueSat: 2_500}}}.InputSum())
+	assert.Zero(t, csp.Envelope{}.InputSum())
 }

@@ -511,64 +511,6 @@ func TestDeriveRejectsNTooLarge(t *testing.T) {
 	}
 }
 
-func TestValidateDerivationPathAccepts(t *testing.T) {
-	cases := []struct {
-		name   string
-		prefix string
-		path   string
-	}{
-		{"bip87-external-zero", "m/87'/0'/0", "m/87'/0'/0/0/0"},
-		{"bip87-external-small", "m/87'/0'/0", "m/87'/0'/0/0/19"},
-		{"bip87-internal-change", "m/87'/0'/0", "m/87'/0'/0/1/42"},
-		{"bip44-legacy-external", "m/44'/0'/0'", "m/44'/0'/0'/0/7"},
-		{"bip44-legacy-internal", "m/44'/0'/0'", "m/44'/0'/0'/1/0"},
-		{"bip87-account-7", "m/87'/0'/7", "m/87'/0'/7/0/1234"},
-		{"bip87-testnet-coin", "m/87'/1'/0", "m/87'/1'/0/0/0"},
-		{"max-leaf-non-hardened", "m/87'/0'/0", "m/87'/0'/0/0/2147483647"},
-		{"empty-prefix-skips", "", "anything goes when prefix is empty"},
-		{"trailing-slash-prefix-trimmed", "m/87'/0'/0/", "m/87'/0'/0/0/0"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if err := ValidateDerivationPath(c.path, c.prefix); err != nil {
-				t.Errorf("ValidateDerivationPath(%q, %q) = %v, want nil", c.path, c.prefix, err)
-			}
-		})
-	}
-}
-
-func TestValidateDerivationPathRejects(t *testing.T) {
-	const prefix = "m/87'/0'/0"
-	cases := []struct {
-		name string
-		path string
-		want string // substring expected in the error
-	}{
-		{"wrong-prefix", "m/44'/0'/0'/0/0", "does not start with prefix"},
-		{"missing-leaf", "m/87'/0'/0/0", "missing leafIndex"},
-		{"empty-leaf", "m/87'/0'/0/0/", "empty leafIndex"},
-		{"chain-2", "m/87'/0'/0/2/0", "unexpected chain"},
-		{"chain-hardened", "m/87'/0'/0/0'/0", "unexpected chain"},
-		{"non-numeric-leaf", "m/87'/0'/0/0/abc", "unparseable leafIndex"},
-		{"hardened-leaf", "m/87'/0'/0/0/0'", "unparseable leafIndex"},
-		{"leading-zero-leaf", "m/87'/0'/0/0/01", "leading zero"},
-		{"extra-components", "m/87'/0'/0/0/0/extra", "extra components"},
-		{"leaf-in-hardened-range", "m/87'/0'/0/0/2147483648", "hardened range"},
-		{"negative-leaf", "m/87'/0'/0/0/-1", "unparseable leafIndex"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			err := ValidateDerivationPath(c.path, prefix)
-			if err == nil {
-				t.Fatalf("ValidateDerivationPath(%q, %q) = nil, want error mentioning %q", c.path, prefix, c.want)
-			}
-			if c.want != "" && !bytes.Contains([]byte(err.Error()), []byte(c.want)) {
-				t.Errorf("error %q does not contain %q", err.Error(), c.want)
-			}
-		})
-	}
-}
-
 // TestP2WSH: the scriptPubKey of a derived witness script is the one that pays
 // the derived address.
 func TestP2WSH(t *testing.T) {

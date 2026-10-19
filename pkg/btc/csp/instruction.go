@@ -27,9 +27,9 @@ import (
 // wallet's keys (KeysFor).
 type Instruction walletpayments.ICspSettlementCspInstructionMessage
 
-// EncodeInstruction ABI-encodes the instruction as the contract dispatches it,
-// for tests and for anything simulating the channel.
-func EncodeInstruction(i Instruction) ([]byte, error) {
+// Encode ABI-encodes the instruction as the contract dispatches it, for tests
+// and for anything simulating the channel.
+func (i Instruction) Encode() ([]byte, error) {
 	b, err := abicoder.Encode(walletpayments.CspMessageArgument, walletpayments.ICspSettlementCspInstructionMessage(i))
 	if err != nil {
 		return nil, fmt.Errorf("encoding instruction: %w", err)

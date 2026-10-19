@@ -14,24 +14,25 @@ import (
 // BlockReader is the part of a bitcoind client the window needs. Hashes are in
 // display order, as the RPC takes and returns them.
 type BlockReader interface {
-	// GetBlockHash is `getblockhash height`.
-	GetBlockHash(ctx context.Context, height uint32) (string, error)
-	// GetBlockVerbose is the raw JSON result of `getblock hash 2`.
-	GetBlockVerbose(ctx context.Context, hash string) (json.RawMessage, error)
+	// FetchBlockHash is the result of `getblockhash height`.
+	FetchBlockHash(ctx context.Context, height uint32) (string, error)
+	// FetchBlock is the raw JSON result of `getblock hash 2`: the block with
+	// every transaction decoded, including its fee.
+	FetchBlock(ctx context.Context, hash string) (json.RawMessage, error)
 }
 
 // ErrNotOnChain is returned when the reader's block at the reference height is
 // not the reference block.
 var ErrNotOnChain = errors.New("reference block is not on the best chain")
 
-// DisplayHash is the RPC (display, byte-reversed) form of a hash in internal
+// displayHash is the RPC (display, byte-reversed) form of a hash in internal
 // byte order — the order an envelope and a txid's bytes use.
-func DisplayHash(internal [32]byte) string {
+func displayHash(internal [32]byte) string {
 	return chainhash.Hash(internal).String()
 }
 
-// InternalHash is the internal byte order of a hash the RPC printed.
-func InternalHash(display string) ([32]byte, error) {
+// internalHash is the internal byte order of a hash the RPC printed.
+func internalHash(display string) ([32]byte, error) {
 	if len(display) != 2*chainhash.HashSize {
 		return [32]byte{}, fmt.Errorf("block hash %q is not 32 bytes", display)
 	}
@@ -54,18 +55,18 @@ type rpcBlock struct {
 	} `json:"tx"`
 }
 
-// ParseBlock reads a `getblock hash 2` result into a Block. The first
+// parseBlock reads a `getblock hash 2` result into a Block. The first
 // transaction is the coinbase and is left out; every other transaction must
 // carry its fee (a node without undo data for the block omits it, and then the
 // block cannot be measured).
-func ParseBlock(raw []byte) (Block, string, error) {
+func parseBlock(raw []byte) (Block, string, error) {
 	var rb rpcBlock
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	if err := dec.Decode(&rb); err != nil {
 		return Block{}, "", fmt.Errorf("decoding block: %w", err)
 	}
-	hash, err := InternalHash(rb.Hash)
+	hash, err := internalHash(rb.Hash)
 	if err != nil {
 		return Block{}, "", err
 	}
@@ -87,7 +88,7 @@ func ParseBlock(raw []byte) (Block, string, error) {
 		if tx.Vsize == 0 {
 			return Block{}, "", fmt.Errorf("block %s: transaction %s: %w", rb.Hash, tx.Txid, ErrZeroVsize)
 		}
-		b.Txs = append(b.Txs, TxSample{Txid: strings.ToLower(tx.Txid), Fee: fee, Vsize: tx.Vsize})
+		b.Txs = append(b.Txs, TxSample{Fee: fee, Vsize: tx.Vsize})
 	}
 	return b, rb.PreviousBlockHash, nil
 }
@@ -103,8 +104,8 @@ func LoadWindow(ctx context.Context, r BlockReader, height uint32, hash [32]byte
 	if window == 0 {
 		return nil, errors.New("empty window")
 	}
-	want := DisplayHash(hash)
-	got, err := r.GetBlockHash(ctx, height)
+	want := displayHash(hash)
+	got, err := r.FetchBlockHash(ctx, height)
 	if err != nil {
 		return nil, fmt.Errorf("fetching the hash of block %d: %w", height, err)
 	}
@@ -115,17 +116,17 @@ func LoadWindow(ctx context.Context, r BlockReader, height uint32, hash [32]byte
 	blocks := make([]Block, 0, window)
 	next := want
 	for i := uint32(0); i < uint32(window) && i <= height; i++ {
-		raw, err := r.GetBlockVerbose(ctx, next)
+		raw, err := r.FetchBlock(ctx, next)
 		if err != nil {
 			return nil, fmt.Errorf("fetching block %s: %w", next, err)
 		}
-		b, prev, err := ParseBlock(raw)
+		b, prev, err := parseBlock(raw)
 		if err != nil {
 			return nil, err
 		}
-		if !strings.EqualFold(DisplayHash(b.Hash), next) || b.Height != height-i {
+		if !strings.EqualFold(displayHash(b.Hash), next) || b.Height != height-i {
 			return nil, fmt.Errorf("getblock %s returned block %s at height %d, want height %d",
-				next, DisplayHash(b.Hash), b.Height, height-i)
+				next, displayHash(b.Hash), b.Height, height-i)
 		}
 		blocks = append(blocks, b)
 		next = prev
@@ -140,5 +141,5 @@ func LoadReference(ctx context.Context, r BlockReader, height uint32, hash [32]b
 	if err != nil {
 		return 0, err
 	}
-	return ReferenceOf(blocks, floor)
+	return Reference(blocks, floor)
 }

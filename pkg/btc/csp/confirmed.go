@@ -25,7 +25,7 @@ import (
 // output lets anyone fee-bump it into a block.
 //
 // A ConfirmedAttempt is the proposal that releases such a position. It
-// proposes no transaction. It states that attempt ConfirmedAttempt of the
+// proposes no transaction. It states that attempt Confirmed of the
 // instruction at SequencePosition — an attempt that settled before the reissue
 // — is on Bitcoin as Txid. The verifiers check that fact in CspProposalCheck,
 // the channel admits it only at a pending reset and for a settled attempt
@@ -79,9 +79,9 @@ type ConfirmedAttempt struct {
 	// reissue opened. The request names it too: the proposal fills that
 	// decision point, the way any proposal does.
 	Attempt uint32
-	// ConfirmedAttempt is the earlier, settled attempt whose transaction is on
+	// Confirmed is the earlier, settled attempt whose transaction is on
 	// Bitcoin.
-	ConfirmedAttempt uint32
+	Confirmed uint32
 	// Txid is that attempt's transaction id as the channel recorded it at the
 	// attempt's settlement, in INTERNAL byte order.
 	Txid            [32]byte
@@ -117,8 +117,8 @@ func (c ConfirmedAttempt) Validate() error {
 	if c.Attempt == 0 {
 		return errors.New("attempt 0 is never open behind a reissue")
 	}
-	if c.ConfirmedAttempt >= c.Attempt {
-		return fmt.Errorf("confirmed attempt %d does not precede the open attempt %d", c.ConfirmedAttempt, c.Attempt)
+	if c.Confirmed >= c.Attempt {
+		return fmt.Errorf("confirmed attempt %d does not precede the open attempt %d", c.Confirmed, c.Attempt)
 	}
 	if c.Txid == ([32]byte{}) {
 		return errors.New("txid is zero")
@@ -137,7 +137,7 @@ func (c ConfirmedAttempt) Encode() ([]byte, error) {
 	}
 	packed, err := confirmedAttemptArgs.Pack(
 		[32]byte(ConfirmedAttemptTag), c.WalletID, c.SourceID, c.AccountIndex, c.SequencePosition,
-		c.EligibleGeneration, c.Attempt, c.ConfirmedAttempt, c.Txid, c.ProposerAddress,
+		c.EligibleGeneration, c.Attempt, c.Confirmed, c.Txid, c.ProposerAddress,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("encoding confirmed attempt: %w", err)
@@ -176,13 +176,13 @@ func (c ConfirmedAttempt) Package(signature []byte) ([]byte, error) {
 
 // Commitment is what the proposal commits to on the channel.
 func (c ConfirmedAttempt) Commitment() BtcConfirmedAttemptCommitment {
-	return BtcConfirmedAttemptCommitment{Attempt: c.ConfirmedAttempt, Txid: c.Txid}
+	return BtcConfirmedAttemptCommitment{Attempt: c.Confirmed, Txid: c.Txid}
 }
 
-// DecodeConfirmedAttempt parses canonical bytes. Like Decode it validates and
+// decodeConfirmedAttempt parses canonical bytes. Like Decode it validates and
 // refuses anything that does not re-encode to the same bytes: the input is
 // whatever the open DAL served.
-func DecodeConfirmedAttempt(b []byte) (ConfirmedAttempt, error) {
+func decodeConfirmedAttempt(b []byte) (ConfirmedAttempt, error) {
 	if len(b) != ConfirmedAttemptLen {
 		return ConfirmedAttempt{}, fmt.Errorf("a confirmed attempt is %d bytes, got %d", ConfirmedAttemptLen, len(b))
 	}
@@ -204,7 +204,7 @@ func DecodeConfirmedAttempt(b []byte) (ConfirmedAttempt, error) {
 	out.SequencePosition, ok[3] = vals[4].(uint64)
 	out.EligibleGeneration, ok[4] = vals[5].(uint64)
 	out.Attempt, ok[5] = vals[6].(uint32)
-	out.ConfirmedAttempt, ok[6] = vals[7].(uint32)
+	out.Confirmed, ok[6] = vals[7].(uint32)
 	out.Txid, ok[7] = vals[8].([32]byte)
 	out.ProposerAddress, ok[8] = vals[9].(common.Address)
 	for i, fine := range ok {
@@ -240,7 +240,7 @@ func SplitConfirmedAttemptPackage(raw []byte) (ConfirmedAttempt, []byte, error) 
 		return ConfirmedAttempt{}, nil, fmt.Errorf("a confirmed-attempt package is %d bytes, got %d",
 			ConfirmedAttemptLen+ProposerSigLen, len(raw))
 	}
-	c, err := DecodeConfirmedAttempt(raw[:ConfirmedAttemptLen])
+	c, err := decodeConfirmedAttempt(raw[:ConfirmedAttemptLen])
 	if err != nil {
 		return ConfirmedAttempt{}, nil, err
 	}
@@ -270,13 +270,13 @@ func (c ConfirmedAttempt) Signer(signature []byte, chainID uint64) (common.Addre
 // generated from the struct ABI — the settled attempt and its txid. The
 // proposer passes it in calldata to finalizeConfirmedAttempt, the verifier
 // hashes it into the response, and the contract binds the two by
-// CommitmentHash. Two static words, where a BtcProposalCommitment is five, so
+// Hash. Two static words, where a BtcProposalCommitment is five, so
 // no encoding of one is an encoding of the other.
 type BtcConfirmedAttemptCommitment walletpayments.IBtcAccountsBtcConfirmedAttemptCommitment
 
-// CommitmentHash returns keccak256(abi.encode(commitment)), the value the
-// attested response carries as chainCommitmentHash.
-func (c BtcConfirmedAttemptCommitment) CommitmentHash() [32]byte {
+// Hash returns keccak256(abi.encode(commitment)), the value the attested
+// response carries as chainCommitmentHash.
+func (c BtcConfirmedAttemptCommitment) Hash() [32]byte {
 	packed, err := abicoder.Encode(walletpayments.BtcConfirmedAttemptCommitmentArgument, walletpayments.IBtcAccountsBtcConfirmedAttemptCommitment(c))
 	if err != nil {
 		// Both fields are static types, so encoding cannot fail on any value.

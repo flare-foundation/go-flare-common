@@ -55,14 +55,14 @@ func boundPair(t *testing.T) ([]byte, csp.Instruction) {
 		// The COMMITMENT, not a txid. The instruction is chain-neutral and the
 		// facts it stands for — the lane, the nonce, the transaction — are the
 		// execution plane's, so the same helper the verifier uses builds it.
-		ChainCommitmentHash: common.Hash(csp.CommitmentOf(e).CommitmentHash()),
+		ChainCommitmentHash: common.Hash(e.Commitment().Hash()),
 		Proposer:            e.ProposerAddress,
 	}
 }
 
 func TestInstructionRoundTrip(t *testing.T) {
 	_, in := boundPair(t)
-	b, err := csp.EncodeInstruction(in)
+	b, err := in.Encode()
 	require.NoError(t, err)
 	got, err := csp.DecodeInstruction(b)
 	require.NoError(t, err)

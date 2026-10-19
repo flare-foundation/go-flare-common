@@ -58,30 +58,30 @@ type Answer struct {
 	Signatures []InputSignature
 }
 
-// Wallet is what assembly needs to know about the signer set. All of it is
-// public, and it is read out of the finalized envelope (WalletOf).
-type Wallet struct {
-	// ParentXpubs are the wallet's published keys, at the wallet level.
-	ParentXpubs []string
-	// Threshold is k in the k-of-n.
-	Threshold int
-	Params    *chaincfg.Params
+// wallet is what assembly needs to know about the signer set. All of it is
+// public, and it is read out of the finalized envelope (walletOf).
+type wallet struct {
+	// parentXpubs are the wallet's published keys, at the wallet level.
+	parentXpubs []string
+	// threshold is k in the k-of-n.
+	threshold int
+	params    *chaincfg.Params
 }
 
-// WalletOf reads the signer set out of the envelope: the keys and threshold the
+// walletOf reads the signer set out of the envelope: the keys and threshold the
 // data providers checked against the registry, which are also the ones the
 // machines signed under, and the key parameters of the coin the keys name
 // (csp.Envelope.CoinType).
-func WalletOf(env csp.Envelope) (Wallet, error) {
+func walletOf(env csp.Envelope) (wallet, error) {
 	params, err := env.KeyParams()
 	if err != nil {
-		return Wallet{}, err
+		return wallet{}, err
 	}
-	return Wallet{ParentXpubs: env.XpubStrings(), Threshold: int(env.Threshold), Params: params}, nil
+	return wallet{parentXpubs: env.XpubStrings(), threshold: int(env.Threshold), params: params}, nil
 }
 
 // Assemble builds the witness for every input and returns the signed
-// transaction and its txid. The signer set comes from the envelope (WalletOf).
+// transaction and its txid. The signer set comes from the envelope.
 //
 // Every signature is verified against its input's sighash. One whose key is not
 // in the input's script, that does not parse or that does not verify is left
@@ -90,12 +90,12 @@ func WalletOf(env csp.Envelope) (Wallet, error) {
 func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, [32]byte, error) {
 	var txid [32]byte
 
-	w, err := WalletOf(env)
+	w, err := walletOf(env)
 	if err != nil {
 		return nil, txid, fmt.Errorf("reading the signer set: %w", err)
 	}
 
-	tx, err := csp.Tx(env)
+	tx, err := env.Tx()
 	if err != nil {
 		return nil, txid, fmt.Errorf("decoding the proposal's transaction: %w", err)
 	}
@@ -103,11 +103,11 @@ func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, [32]byte, error)
 		return nil, txid, fmt.Errorf("transaction has %d inputs but the envelope describes %d",
 			len(tx.TxIn), len(env.Inputs))
 	}
-	if w.Threshold < 1 || w.Threshold > len(w.ParentXpubs) {
-		return nil, txid, fmt.Errorf("threshold %d is not a k of %d", w.Threshold, len(w.ParentXpubs))
+	if w.threshold < 1 || w.threshold > len(w.parentXpubs) {
+		return nil, txid, fmt.Errorf("threshold %d is not a k of %d", w.threshold, len(w.parentXpubs))
 	}
 
-	accountXpubs, err := account.DeriveXpubs(w.ParentXpubs, env.AccountIndex, w.Params)
+	accountXpubs, err := account.DeriveXpubs(w.parentXpubs, env.AccountIndex, w.params)
 	if err != nil {
 		return nil, txid, fmt.Errorf("deriving account xpubs: %w", err)
 	}
@@ -138,20 +138,20 @@ func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, [32]byte, error)
 		}
 
 		bySlot, refused := verifiedSlots(i, sighash, sorted[i], answers)
-		if len(bySlot) < w.Threshold {
+		if len(bySlot) < w.threshold {
 			short := fmt.Errorf("%w: input %d has %d, needs %d",
-				ErrNotEnoughSignatures, i, len(bySlot), w.Threshold)
+				ErrNotEnoughSignatures, i, len(bySlot), w.threshold)
 			return nil, txid, errors.Join(append([]error{short}, refused...)...)
 		}
 
-		tx.TxIn[i].Witness = stack(bySlot, w.Threshold, scripts[i], in.IsEscrow)
+		tx.TxIn[i].Witness = stack(bySlot, w.threshold, scripts[i], in.IsEscrow)
 	}
 
 	return tx, [32]byte(tx.TxHash()), nil
 }
 
 // inputScripts is the witness script and the BIP-67 key order for each input.
-func inputScripts(env csp.Envelope, w Wallet, accountXpubs []string) ([][]byte, [][][]byte, error) {
+func inputScripts(env csp.Envelope, w wallet, accountXpubs []string) ([][]byte, [][][]byte, error) {
 	scripts := make([][]byte, len(env.Inputs))
 	sorted := make([][][]byte, len(env.Inputs))
 
@@ -164,12 +164,12 @@ func inputScripts(env csp.Envelope, w Wallet, accountXpubs []string) ([][]byte, 
 		if in.IsEscrow {
 			chain, index = escrow.TimeoutChain, escrow.TimeoutIndex
 		}
-		_, script, keys, err := account.Derive(accountXpubs, w.Threshold, chain, index, w.Params)
+		_, script, keys, err := account.Derive(accountXpubs, w.threshold, chain, index, w.params)
 		if err != nil {
 			return nil, nil, fmt.Errorf("deriving input %d (chain %d, index %d): %w", i, chain, index, err)
 		}
 		if in.IsEscrow {
-			if script, err = escrow.Script(env.Escrow, keys, w.Threshold); err != nil {
+			if script, err = escrow.Script(env.Escrow, keys, w.threshold); err != nil {
 				return nil, nil, fmt.Errorf("building the escrow script for input %d: %w", i, err)
 			}
 		}

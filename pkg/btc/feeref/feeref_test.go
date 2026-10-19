@@ -28,7 +28,6 @@ func loadVectors[T any](t *testing.T, name string) []T {
 }
 
 type vectorTx struct {
-	Txid  string      `json:"txid"`
 	Fee   json.Number `json:"fee"`
 	Vsize uint64      `json:"vsize"`
 }
@@ -49,7 +48,7 @@ func TestReferenceVectors(t *testing.T) {
 				for _, tx := range txs {
 					fee, err := ParseBTC(tx.Fee.String())
 					require.NoError(t, err)
-					blocks[i].Txs = append(blocks[i].Txs, TxSample{Txid: tx.Txid, Fee: fee, Vsize: tx.Vsize})
+					blocks[i].Txs = append(blocks[i].Txs, TxSample{Fee: fee, Vsize: tx.Vsize})
 				}
 				m, ok, err := BlockMedian(blocks[i].Txs)
 				require.NoError(t, err)
@@ -60,7 +59,7 @@ func TestReferenceVectors(t *testing.T) {
 					assert.Equal(t, *v.Medians[i], m, "block %d median", i)
 				}
 			}
-			r, err := ReferenceOf(blocks, v.Floor)
+			r, err := Reference(blocks, v.Floor)
 			require.NoError(t, err)
 			assert.Equal(t, v.R, r)
 		})
@@ -86,13 +85,13 @@ func TestFeeTermVectors(t *testing.T) {
 
 func TestRangeVectors(t *testing.T) {
 	type vector struct {
-		Name     string  `json:"name"`
-		R        uint64  `json:"r"`
-		MinBIPS  uint16  `json:"minBIPS"`
-		MaxBIPS  uint16  `json:"maxBIPS"`
-		Estimate *uint64 `json:"estimate"`
-		Bottom   uint64  `json:"bottom"`
-		Top      uint64  `json:"top"`
+		Name     string `json:"name"`
+		R        uint64 `json:"r"`
+		MinBIPS  uint16 `json:"minBIPS"`
+		MaxBIPS  uint16 `json:"maxBIPS"`
+		Estimate uint64 `json:"estimate"`
+		Bottom   uint64 `json:"bottom"`
+		Top      uint64 `json:"top"`
 	}
 	for _, v := range loadVectors[vector](t, "range.json") {
 		t.Run(v.Name, func(t *testing.T) {
@@ -138,18 +137,18 @@ func TestAmountVectors(t *testing.T) {
 }
 
 func TestBlockMedianRefusesZeroVsize(t *testing.T) {
-	_, _, err := BlockMedian([]TxSample{{Txid: "aa", Fee: 1, Vsize: 0}})
+	_, _, err := BlockMedian([]TxSample{{Fee: 1, Vsize: 0}})
 	require.ErrorIs(t, err, ErrZeroVsize)
 }
 
-// The tie-break makes the order total, so the median does not depend on the
-// order the node listed the transactions in.
+// The median depends only on the (rate, vsize) pairs, not on the order the node
+// listed the transactions in.
 func TestBlockMedianIgnoresInputOrder(t *testing.T) {
 	txs := []TxSample{
-		{Txid: "03", Fee: 300, Vsize: 100},
-		{Txid: "01", Fee: 2000, Vsize: 1000},
-		{Txid: "02", Fee: 1000, Vsize: 100},
-		{Txid: "04", Fee: 200, Vsize: 100},
+		{Fee: 300, Vsize: 100},
+		{Fee: 2000, Vsize: 1000},
+		{Fee: 1000, Vsize: 100},
+		{Fee: 200, Vsize: 100},
 	}
 	want, _, err := BlockMedian(txs)
 	require.NoError(t, err)
@@ -163,13 +162,13 @@ func TestBlockMedianIgnoresInputOrder(t *testing.T) {
 
 func TestReferenceDoesNotReorderItsInput(t *testing.T) {
 	medians := []uint64{3, 1, 2}
-	Reference(medians, 0)
+	reference(medians, 0)
 	assert.Equal(t, []uint64{3, 1, 2}, medians)
 }
 
 func TestMulDiv(t *testing.T) {
-	assert.Equal(t, uint64(6), MulDiv(4, 3, 2))
-	assert.Equal(t, uint64(1)<<62, MulDiv(1<<63, 4, 8), "a product past 64 bits whose quotient fits")
-	assert.Equal(t, uint64(math.MaxUint64), MulDiv(math.MaxUint64, 2, 1), "saturates")
-	assert.Equal(t, uint64(math.MaxUint64), MulDiv(math.MaxUint64, math.MaxUint64, math.MaxUint64))
+	assert.Equal(t, uint64(6), mulDiv(4, 3, 2))
+	assert.Equal(t, uint64(1)<<62, mulDiv(1<<63, 4, 8), "a product past 64 bits whose quotient fits")
+	assert.Equal(t, uint64(math.MaxUint64), mulDiv(math.MaxUint64, 2, 1), "saturates")
+	assert.Equal(t, uint64(math.MaxUint64), mulDiv(math.MaxUint64, math.MaxUint64, math.MaxUint64))
 }

@@ -216,8 +216,8 @@ func (e Envelope) Validate() error {
 		return fmt.Errorf("%d inputs exceeds the %d cap", len(e.Inputs), MaxInputs)
 	}
 	// The transaction must parse and spend exactly the inputs the envelope
-	// describes, so TxidOf, the commitment and every sighash are defined.
-	tx, err := Tx(e)
+	// describes, so Txid, the commitment and every sighash are defined.
+	tx, err := e.Tx()
 	if err != nil {
 		return err
 	}
@@ -450,13 +450,13 @@ func walletKeyCoinType(x []byte) (uint32, error) {
 func (e Envelope) XpubStrings() []string {
 	out := make([]string, len(e.ParentXpubs))
 	for i, x := range e.ParentXpubs {
-		out[i] = EncodeXpub(x)
+		out[i] = encodeXpub(x)
 	}
 	return out
 }
 
-// EncodeXpub is base58check over a raw XpubLen serialization.
-func EncodeXpub(raw []byte) string {
+// encodeXpub is base58check over a raw XpubLen serialization.
+func encodeXpub(raw []byte) string {
 	sum := chainhash.DoubleHashB(raw)
 	return base58.Encode(append(append([]byte{}, raw...), sum[:4]...))
 }

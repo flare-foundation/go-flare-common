@@ -128,7 +128,7 @@ func (s *sliceWriter) Write(p []byte) (int, error) { *s.b = append(*s.b, p...); 
 // signAll produces machine i's signature for every input of the transaction.
 func signAll(t *testing.T, w wallet, env csp.Envelope, script []byte, machine int) multisig.Answer {
 	t.Helper()
-	tx, err := csp.Tx(env)
+	tx, err := env.Tx()
 	require.NoError(t, err)
 
 	pk, err := account.P2WSH(script)

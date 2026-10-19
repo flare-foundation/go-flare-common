@@ -194,7 +194,7 @@ func TestInputOrderIsCommitted(t *testing.T) {
 }
 
 // The transaction must parse, alone, and spend exactly the inputs the envelope
-// describes, whose values stay within the money supply. Then TxidOf, the
+// describes, whose values stay within the money supply. Then Txid, the
 // commitment and every sighash are defined.
 func TestValidateHoldsTheTransactionToTheInputs(t *testing.T) {
 	maxSat := uint64(btcutil.MaxSatoshi)
@@ -225,10 +225,10 @@ func TestValidateHoldsTheTransactionToTheInputs(t *testing.T) {
 	e := sample()
 	e.Inputs[0].ValueSat, e.Inputs[1].ValueSat = maxSat-1, 1
 	require.NoError(t, e.Validate(), "inputs totalling exactly the money supply")
-	tx, err := csp.Tx(e)
+	tx, err := e.Tx()
 	require.NoError(t, err)
-	assert.Equal(t, [32]byte(tx.TxHash()), csp.TxidOf(e))
-	assert.NotEqual(t, [32]byte{}, csp.TxidOf(e))
+	assert.Equal(t, [32]byte(tx.TxHash()), e.Txid())
+	assert.NotEqual(t, [32]byte{}, e.Txid())
 }
 
 // A proposal for one network must not verify on another.

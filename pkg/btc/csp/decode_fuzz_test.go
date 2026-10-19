@@ -16,13 +16,13 @@ func FuzzDecodeDoesNotPanic(f *testing.F) {
 	})
 }
 
-// DecodeConfirmedAttempt and the package helpers take the same open-DAL bytes.
+// decodeConfirmedAttempt and the package helpers take the same open-DAL bytes.
 func FuzzDecodeConfirmedAttemptDoesNotPanic(f *testing.F) {
 	f.Add([]byte{})
 	f.Add(make([]byte, ConfirmedAttemptLen))
 	f.Add(append(ConfirmedAttemptTag.Bytes(), make([]byte, ConfirmedAttemptLen+ProposerSigLen-32)...))
 	f.Fuzz(func(t *testing.T, data []byte) {
-		_, _ = DecodeConfirmedAttempt(data)
+		_, _ = decodeConfirmedAttempt(data)
 		_, _, _ = SplitConfirmedAttemptPackage(data)
 		_, _, _ = SplitPackage(data)
 	})

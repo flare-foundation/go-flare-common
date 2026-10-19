@@ -30,16 +30,16 @@ func TestCommitmentPreimageIsFiveStaticWords(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decoding the preimage: %v", err)
 	}
-	if got, want := c.CommitmentHash(), [32]byte(crypto.Keccak256Hash(preimage)); got != want {
+	if got, want := c.Hash(), [32]byte(crypto.Keccak256Hash(preimage)); got != want {
 		t.Fatalf("commitment hash %x, want keccak256 of the five words %x", got, want)
 	}
 }
 
 // A commitment that differs in ANY field must hash differently — otherwise the
 // binding would admit a proposal that named a different transaction.
-func TestCommitmentHashIsSensitiveToEveryField(t *testing.T) {
+func TestCommitmentIsSensitiveToEveryField(t *testing.T) {
 	base := BtcProposalCommitment{AnchorIndex: 1, Nonce: 2, Txid: [32]byte{3}, NextAnchorTxid: [32]byte{4}, NextAnchorVout: 5}
-	seen := map[[32]byte]string{base.CommitmentHash(): "base"}
+	seen := map[[32]byte]string{base.Hash(): "base"}
 	for name, m := range map[string]func(*BtcProposalCommitment){
 		"anchorIndex":    func(c *BtcProposalCommitment) { c.AnchorIndex++ },
 		"nonce":          func(c *BtcProposalCommitment) { c.Nonce++ },
@@ -49,7 +49,7 @@ func TestCommitmentHashIsSensitiveToEveryField(t *testing.T) {
 	} {
 		v := base
 		m(&v)
-		h := v.CommitmentHash()
+		h := v.Hash()
 		if other, dup := seen[h]; dup {
 			t.Fatalf("changing %s collides with %s", name, other)
 		}

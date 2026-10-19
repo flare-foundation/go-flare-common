@@ -428,10 +428,8 @@ func TestValidateRoundTripsToDerive(t *testing.T) {
 	}
 }
 
-// TestValidateRejectsAccountIndexInHardenedRange pins the BIP-32 bound:
-// the bare integer in a hardened path segment must be < 2^31, otherwise the
-// hardened encoding (n + 2^31) overflows uint32. Bound is the same one
-// derive.go ValidateDerivationPath applies to leaf indices.
+// TestValidateRejectsAccountIndexInHardenedRange pins the BIP-32 bound: the
+// account is a non-hardened child, so its index must be < 2^31.
 func TestValidateRejectsAccountIndexInHardenedRange(t *testing.T) {
 	// 2^31 is the smallest value already in the hardened range.
 	const reservedHardened = uint32(1) << 31

@@ -22,7 +22,7 @@ func confirmedSample() csp.ConfirmedAttempt {
 		SequencePosition:   7,
 		EligibleGeneration: 11,
 		Attempt:            2,
-		ConfirmedAttempt:   0,
+		Confirmed:          0,
 		Txid:               [32]byte{0xaa, 0xbb},
 		ProposerAddress:    common.HexToAddress("0x00000000000000000000000000000000000A11CE"),
 	}
@@ -68,7 +68,7 @@ func TestConfirmedAttemptEveryFieldChangesTheHash(t *testing.T) {
 		"sequencePosition":   func(c *csp.ConfirmedAttempt) { c.SequencePosition++ },
 		"eligibleGeneration": func(c *csp.ConfirmedAttempt) { c.EligibleGeneration++ },
 		"attempt":            func(c *csp.ConfirmedAttempt) { c.Attempt++ },
-		"confirmedAttempt":   func(c *csp.ConfirmedAttempt) { c.ConfirmedAttempt++ },
+		"confirmedAttempt":   func(c *csp.ConfirmedAttempt) { c.Confirmed++ },
 		"txid":               func(c *csp.ConfirmedAttempt) { c.Txid[0] ^= 1 },
 		"proposerAddress":    func(c *csp.ConfirmedAttempt) { c.ProposerAddress[0] ^= 1 },
 	}
@@ -86,9 +86,9 @@ func TestConfirmedAttemptEveryFieldChangesTheHash(t *testing.T) {
 
 func TestConfirmedAttemptValidate(t *testing.T) {
 	cases := map[string]func(*csp.ConfirmedAttempt){
-		"attempt 0 is never open behind a reissue": func(c *csp.ConfirmedAttempt) { c.Attempt, c.ConfirmedAttempt = 0, 0 },
-		"the open attempt itself":                  func(c *csp.ConfirmedAttempt) { c.ConfirmedAttempt = c.Attempt },
-		"an attempt after the open one":            func(c *csp.ConfirmedAttempt) { c.ConfirmedAttempt = c.Attempt + 1 },
+		"attempt 0 is never open behind a reissue": func(c *csp.ConfirmedAttempt) { c.Attempt, c.Confirmed = 0, 0 },
+		"the open attempt itself":                  func(c *csp.ConfirmedAttempt) { c.Confirmed = c.Attempt },
+		"an attempt after the open one":            func(c *csp.ConfirmedAttempt) { c.Confirmed = c.Attempt + 1 },
 		"a zero txid":                              func(c *csp.ConfirmedAttempt) { c.Txid = [32]byte{} },
 		"no proposer":                              func(c *csp.ConfirmedAttempt) { c.ProposerAddress = common.Address{} },
 		"position 0, which names no instruction":   func(c *csp.ConfirmedAttempt) { c.SequencePosition = 0 },
@@ -188,6 +188,6 @@ func TestConfirmedAttemptCommitmentPreimage(t *testing.T) {
 	pre := make([]byte, 64)
 	pre[31] = 5
 	pre[32] = 0xcc
-	assert.Equal(t, [32]byte(crypto.Keccak256Hash(pre)), c.CommitmentHash())
+	assert.Equal(t, [32]byte(crypto.Keccak256Hash(pre)), c.Hash())
 	assert.Equal(t, confirmedSample().Commitment(), csp.BtcConfirmedAttemptCommitment{Attempt: 0, Txid: [32]byte{0xaa, 0xbb}})
 }

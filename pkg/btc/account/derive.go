@@ -26,8 +26,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"sort"
-	"strconv"
-	"strings"
 
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
@@ -188,50 +186,6 @@ func DeriveXpubs(
 		out[i] = acct.String()
 	}
 	return out, nil
-}
-
-// ValidateDerivationPath verifies that path is `<prefix>/<chain>/<leafIndex>`
-// where chain is "0" (external) or "1" (internal/change) and leafIndex is a
-// canonical decimal in [0, 2^31). The prefix is the account-level shape
-// validated separately at attestation time (see Configured.Validate); this
-// helper only checks the per-UTXO leaf segment.
-//
-// If prefix is empty, ValidateDerivationPath accepts any path. Callers that
-// hold the wallet's BtcAccountConfigured binding pass its prefix.
-func ValidateDerivationPath(path, prefix string) error {
-	if prefix == "" {
-		return nil
-	}
-	// A trailing slash on the prefix is tolerated.
-	prefix = strings.TrimRight(prefix, "/")
-	if !strings.HasPrefix(path, prefix+"/") {
-		return fmt.Errorf("derivationPath %q does not start with prefix %q", path, prefix)
-	}
-	leafPart := path[len(prefix)+1:]
-	chain, leafIdx, found := strings.Cut(leafPart, "/")
-	if !found {
-		return fmt.Errorf("derivationPath %q missing leafIndex (expected %s/<0|1>/<leafIndex>)", path, prefix)
-	}
-	if strings.Contains(leafIdx, "/") {
-		return fmt.Errorf("derivationPath %q has extra components after leafIndex", path)
-	}
-	if chain != "0" && chain != "1" {
-		return fmt.Errorf("derivationPath %q has unexpected chain %q (expected 0 external or 1 internal)", path, chain)
-	}
-	if leafIdx == "" {
-		return fmt.Errorf("derivationPath %q has empty leafIndex", path)
-	}
-	n, err := strconv.ParseUint(leafIdx, 10, 32)
-	if err != nil {
-		return fmt.Errorf("derivationPath %q has unparseable leafIndex %q: %v", path, leafIdx, err)
-	}
-	if leafIdx != strconv.FormatUint(n, 10) {
-		return fmt.Errorf("derivationPath %q has non-canonical leafIndex %q (leading zero or other non-canonical decimal form)", path, leafIdx)
-	}
-	if n >= 1<<31 {
-		return fmt.Errorf("derivationPath %q leafIndex %d is in the hardened range (BIP-32 reserves 2^31+ for hardened keys)", path, n)
-	}
-	return nil
 }
 
 // P2WSH is the witness-v0 scriptPubKey committing to a witness script.

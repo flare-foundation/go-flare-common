@@ -17,7 +17,7 @@ type fakeChain struct {
 	byHash   map[string]string
 }
 
-func (c *fakeChain) GetBlockHash(_ context.Context, h uint32) (string, error) {
+func (c *fakeChain) FetchBlockHash(_ context.Context, h uint32) (string, error) {
 	hash, ok := c.byHeight[h]
 	if !ok {
 		return "", fmt.Errorf("Block height out of range")
@@ -25,7 +25,7 @@ func (c *fakeChain) GetBlockHash(_ context.Context, h uint32) (string, error) {
 	return hash, nil
 }
 
-func (c *fakeChain) GetBlockVerbose(_ context.Context, hash string) (json.RawMessage, error) {
+func (c *fakeChain) FetchBlock(_ context.Context, hash string) (json.RawMessage, error) {
 	raw, ok := c.byHash[hash]
 	if !ok {
 		return nil, fmt.Errorf("Block not found")
@@ -58,22 +58,22 @@ func newChain(fees [][]string) *fakeChain {
 
 func internalOf(t *testing.T, height uint32) [32]byte {
 	t.Helper()
-	h, err := InternalHash(displayOf(height))
+	h, err := internalHash(displayOf(height))
 	require.NoError(t, err)
 	return h
 }
 
 func TestHashOrder(t *testing.T) {
 	display := "00000000000000000001" + strings.Repeat("0", 42) + "ab"
-	h, err := InternalHash(display)
+	h, err := internalHash(display)
 	require.NoError(t, err)
 	assert.Equal(t, byte(0xab), h[0], "the display form is byte-reversed")
 	assert.Equal(t, byte(0x01), h[22])
-	assert.Equal(t, display, DisplayHash(h))
+	assert.Equal(t, display, displayHash(h))
 
-	_, err = InternalHash("abcd")
+	_, err = internalHash("abcd")
 	assert.Error(t, err)
-	_, err = InternalHash(strings.Repeat("zz", 32))
+	_, err = internalHash(strings.Repeat("zz", 32))
 	assert.Error(t, err)
 }
 
@@ -127,18 +127,18 @@ func TestParseBlock(t *testing.T) {
 		"a zero vsize":                    `[{"txid":"cb","vsize":1},{"txid":"01","fee":0.00000100,"vsize":0}]`,
 		"no coinbase":                     `[]`,
 	} {
-		_, _, err := ParseBlock(fmt.Appendf(nil, `{"hash":"%s","height":7,"tx":%s}`, hash, body))
+		_, _, err := parseBlock(fmt.Appendf(nil, `{"hash":"%s","height":7,"tx":%s}`, hash, body))
 		assert.Error(t, err, name)
 	}
 
-	_, _, err := ParseBlock(fmt.Appendf(nil, `{"hash":"%s","tx":[{"txid":"cb"}]}`, hash))
+	_, _, err := parseBlock(fmt.Appendf(nil, `{"hash":"%s","tx":[{"txid":"cb"}]}`, hash))
 	assert.Error(t, err, "no height")
 
-	b, prev, err := ParseBlock(fmt.Appendf(nil,
+	b, prev, err := parseBlock(fmt.Appendf(nil,
 		`{"hash":"%s","height":7,"previousblockhash":"%s","tx":[{"txid":"cb","vsize":1},{"txid":"AB","fee":0.00001410,"vsize":141}]}`,
 		hash, displayOf(6)))
 	require.NoError(t, err)
 	assert.Equal(t, displayOf(6), prev)
 	assert.Equal(t, uint32(7), b.Height)
-	assert.Equal(t, []TxSample{{Txid: "ab", Fee: 1410, Vsize: 141}}, b.Txs)
+	assert.Equal(t, []TxSample{{Fee: 1410, Vsize: 141}}, b.Txs)
 }
