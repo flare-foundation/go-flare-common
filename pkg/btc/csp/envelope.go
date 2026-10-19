@@ -60,11 +60,9 @@
 // consumer that sees an event compares a topic rather than looking an account
 // up.
 //
-// The escrow carries no timeout coordinates. The diamond fixes the escrow's
-// timeout branch at the wallet's k-of-n at (EscrowTimeoutChain,
-// EscrowTimeoutIndex), so a field for it could only ever hold that constant.
-// The remaining terms take the contract's names (counterpartyPubKey,
-// expiresAt).
+// The escrow terms (escrow.Terms) carry no timeout coordinates: an escrow's
+// timeout path is always the wallet's k-of-n at (escrow.TimeoutChain,
+// escrow.TimeoutIndex), so a field for them could only ever hold that constant.
 package csp
 
 import (
@@ -83,15 +81,9 @@ import (
 
 	"github.com/flare-foundation/go-flare-common/pkg/abicoder"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
 	"github.com/flare-foundation/go-flare-common/pkg/signing"
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/tee"
-)
-
-// The escrow's timeout branch is always the wallet's own k-of-n at this
-// derivation coordinate, as the diamond fixes it; an escrow input carries it.
-const (
-	EscrowTimeoutChain uint8  = 1
-	EscrowTimeoutIndex uint32 = 0
 )
 
 // MaxSigners is OP_CHECKMULTISIG's consensus limit on n.
@@ -123,35 +115,15 @@ const MaxInputs = 1024
 //   - Txid is the outpoint's transaction id in INTERNAL byte order — the same
 //     order the raw transaction uses, not the reversed display form.
 //   - Chain is 0 for external, 1 for internal (change), per BIP-32.
-//   - IsEscrow marks an input whose witness script is the envelope's ESCROW
+//   - IsEscrow marks an input whose witness script is the envelope's escrow
 //     script rather than the plain k-of-n multisig at (Chain, Index). The
 //     coordinates still name the KEY each signer uses — the escrow's timeout
-//     branch is the wallet's own k-of-n — so this changes which script is
+//     path is the wallet's own k-of-n — so this changes which script is
 //     committed to, not who may spend, and an escrow input's coordinates must
-//     be (EscrowTimeoutChain, EscrowTimeoutIndex). Without the flag a signer
+//     be (escrow.TimeoutChain, escrow.TimeoutIndex). Without the flag a signer
 //     would compute a sighash over the wrong script and produce a signature no
 //     one can use.
 type Input = tee.TeeStructsCspInput
-
-// Escrow is the HTLC an ESCROW_CREATE pays into or an ESCROW_RECLAIM spends:
-// TeeStructs.CspEscrow, as generated, whose fields are the diamond's
-// BtcEscrowTerms under the same names.
-//
-// Carried in the envelope, so it is covered by the proposal hash and therefore
-// by everything the chain finalized. A signer rebuilds the script from these
-// fields plus the envelope's signer set — never from a script the proposal
-// supplies. The multisig half is therefore the wallet's own: the verifier
-// required ParentXpubs to equal the registry's before the hash was finalized,
-// and a machine signs only if its own key is among them, so a proposal naming
-// keys the wallet does not hold is refused before any signature exists.
-//
-//   - PreimageHash is SHA256(preimage) for the hash path.
-//   - CounterpartyPubKey is the compressed key that can take the hash path.
-//   - ExpiresAt is the UNIX timestamp after which the wallet may reclaim: the
-//     script's CLTV locktime.
-//
-// The timeout branch's keys are at (EscrowTimeoutChain, EscrowTimeoutIndex).
-type Escrow = tee.TeeStructsCspEscrow
 
 // Envelope is the proposal object: TeeStructs.CspEnvelope, as generated from
 // the struct ABI. The layout is defined there and changes there first; this
@@ -173,9 +145,11 @@ type Escrow = tee.TeeStructsCspEscrow
 //     preimage — so committing to the envelope pins the txid directly rather
 //     than by derivation. This is a serialization choice, not a
 //     transaction-type choice: every transaction an envelope describes is SegWit.
-//   - Escrow is present only for the ESCROW instruction kinds. A zero value
-//     means the proposal creates or spends no HTLC, which is every payment and
-//     every consolidation.
+//   - Escrow holds the terms of the escrow an ESCROW_CREATE pays into or an
+//     ESCROW_RECLAIM spends, and is zero (escrow.IsZero) for every payment and
+//     every consolidation. A signer builds the escrow script from these terms
+//     and the envelope's signer set (escrow.Script), never from a script the
+//     proposal supplies.
 //   - ParentXpubs are the wallet's n published keys at m/87'/coin', raw
 //     XpubLen bytes each, in REGISTRY order. Order does not change any script —
 //     BIP-67 sorts the leaf keys — but it is committed, so it has one canonical
@@ -270,9 +244,9 @@ func (e Envelope) Validate() error {
 			if i == 0 {
 				return errors.New("input 0 is the anchor and can never be an escrow output")
 			}
-			if in.Chain != EscrowTimeoutChain || in.Index != EscrowTimeoutIndex {
-				return fmt.Errorf("escrow input %d is at (%d, %d); an escrow's timeout branch is at (%d, %d)",
-					i, in.Chain, in.Index, EscrowTimeoutChain, EscrowTimeoutIndex)
+			if account.Chain(in.Chain) != escrow.TimeoutChain || in.Index != escrow.TimeoutIndex {
+				return fmt.Errorf("escrow input %d is at (%d, %d); an escrow's timeout path is at (%d, %d)",
+					i, in.Chain, in.Index, escrow.TimeoutChain, escrow.TimeoutIndex)
 			}
 		}
 	}
@@ -281,7 +255,7 @@ func (e Envelope) Validate() error {
 	}
 	// Terms without an output to apply them to, or an input with no terms to
 	// rebuild its script from, are both unusable rather than merely odd.
-	hasTerms := e.Escrow.ExpiresAt != 0 || e.Escrow.PreimageHash != [32]byte{} || len(e.Escrow.CounterpartyPubKey) > 0
+	hasTerms := !escrow.IsZero(e.Escrow)
 	if escrowInputs == 1 && !hasTerms {
 		return errors.New("an escrow input needs the escrow terms to rebuild its witness script")
 	}
@@ -392,7 +366,7 @@ func (e Envelope) validateSigners() error {
 	// the chain code is public. P and -P differ only in the parity byte, and
 	// their private keys are d and -d, so whoever holds one holds the other.
 	// Comparing all 78 bytes, or all 33 of the point, would let one party fill
-	// two slots, and the leaf checks in pkg/btc/account and pkg/btc/htlc catch
+	// two slots, and the leaf checks in pkg/btc/account and pkg/btc/escrow catch
 	// neither, because both pairs derive different children. An X coordinate
 	// has one encoding, so equal keys are equal bytes here. One holder behind
 	// two unrelated keys is invisible to any comparison; that is the

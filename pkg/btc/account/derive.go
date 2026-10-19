@@ -233,3 +233,9 @@ func ValidateDerivationPath(path, prefix string) error {
 	}
 	return nil
 }
+
+// P2WSH is the witness-v0 scriptPubKey committing to a witness script.
+func P2WSH(witnessScript []byte) ([]byte, error) {
+	h := sha256.Sum256(witnessScript)
+	return txscript.NewScriptBuilder().AddOp(txscript.OP_0).AddData(h[:]).Script()
+}

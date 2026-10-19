@@ -434,7 +434,7 @@ func independentP2WSHAddress(t *testing.T, acctXpubs []string, k int, chain Chai
 // TestDerive_LargeN exercises the n=17..20 range that triggers the
 // AddInt64 minimal scriptNum push path (vs. OP_1..OP_16). A regression
 // to byte(OP_1-1+x) would emit OP_NOP (0x61) for n=17, OP_VER (0x62)
-// for n=18, etc., yielding an unspendable script. htlc.BuildScript encodes
+// for n=18, etc., yielding an unspendable script. escrow.Script encodes
 // k and n the same way.
 func TestDerive_LargeN(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
@@ -566,5 +566,26 @@ func TestValidateDerivationPath_Rejects(t *testing.T) {
 				t.Errorf("error %q does not contain %q", err.Error(), c.want)
 			}
 		})
+	}
+}
+
+// TestP2WSH: the scriptPubKey of a derived witness script is the one that pays
+// the derived address.
+func TestP2WSH(t *testing.T) {
+	params := &chaincfg.RegressionNetParams
+	addr, witnessScript, _, err := Derive(generateTestXpubs(t, params, 3), 2, External, 7, params)
+	if err != nil {
+		t.Fatalf("Derive: %v", err)
+	}
+	got, err := P2WSH(witnessScript)
+	if err != nil {
+		t.Fatalf("P2WSH: %v", err)
+	}
+	want, err := txscript.PayToAddrScript(addr)
+	if err != nil {
+		t.Fatalf("PayToAddrScript: %v", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("P2WSH = %x, want %x", got, want)
 	}
 }

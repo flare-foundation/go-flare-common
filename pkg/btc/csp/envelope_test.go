@@ -19,6 +19,7 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -298,8 +299,8 @@ func TestValidateRejectsUnusableEnvelopes(t *testing.T) {
 }
 
 // escrowTerms is a valid set of escrow terms.
-func escrowTerms() csp.Escrow {
-	return csp.Escrow{
+func escrowTerms() escrow.Terms {
+	return escrow.Terms{
 		PreimageHash:       [32]byte{0x33},
 		CounterpartyPubKey: append([]byte{0x02}, bytes.Repeat([]byte{0xcc}, 32)...),
 		ExpiresAt:          1_900_000_000,
@@ -312,7 +313,7 @@ func TestEscrowInputAtTheTimeoutCoordinates(t *testing.T) {
 	e := sample()
 	e.Escrow = escrowTerms()
 	e.Inputs[1] = csp.Input{Txid: [32]byte{0x22}, Vout: 1, ValueSat: 1_000,
-		Chain: csp.EscrowTimeoutChain, Index: csp.EscrowTimeoutIndex, IsEscrow: true}
+		Chain: uint8(escrow.TimeoutChain), Index: escrow.TimeoutIndex, IsEscrow: true}
 	require.NoError(t, e.Validate())
 }
 

@@ -75,9 +75,8 @@ const (
 	// FirstProtocolReservedIndex is the first derivation index in the
 	// [MaxAnchors, MaxReservedAddresses) band (indices 32..255) reserved for
 	// future protocol features. Non-anchor, non-user-deposit protocol
-	// addresses live here — e.g. the Core Vault / HTLC k-of-n multisig
-	// (timeout / refund) address — so they never collide with an anchor
-	// chain's address ([0, MaxAnchors)) nor a user deposit
+	// addresses live here, so they never collide with an anchor chain's
+	// address ([0, MaxAnchors)) nor a user deposit
 	// ([MaxReservedAddresses, ...)). It equals MaxAnchors by construction
 	// (the band starts exactly where the anchor band ends); referencing this
 	// name instead of a literal keeps the intent explicit and survives a
@@ -275,7 +274,7 @@ func validateXpubsAndThreshold(xpubs []string, threshold int, params *chaincfg.P
 		// number, chain code) would let one party fill two slots. A key and its
 		// negation differ only in the parity byte, and their private keys are d
 		// and -d, so whoever holds one holds the other. Derive's leaf check and
-		// pkg/btc/htlc's catch neither, because both pairs derive different
+		// pkg/btc/escrow's catch neither, because both pairs derive different
 		// children. One holder behind two unrelated keys is invisible to any
 		// comparison; that is the registry's to prevent.
 		pub, err := key.ECPubKey()

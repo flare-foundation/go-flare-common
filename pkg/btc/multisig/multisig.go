@@ -1,15 +1,14 @@
-// Package witness assembles k machines' partial signatures into a spendable
-// Bitcoin transaction.
+// Package multisig assembles the signatures of a wallet's k-of-n machines into
+// a spendable Bitcoin transaction.
 //
 // Assembly is keyless: it uses only the finalized envelope, the wallet's
 // published keys and the signatures the machines returned, so anyone may do it.
 // Bitcoin signs each input separately, so a batch can be assembled only when
 // every one of its inputs has k verified signatures.
-package witness
+package multisig
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -23,7 +22,7 @@ import (
 
 	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
-	"github.com/flare-foundation/go-flare-common/pkg/btc/htlc"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
 )
 
 // ErrNotEnoughSignatures means some input has fewer than k verified signatures.
@@ -123,7 +122,7 @@ func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, [32]byte, error)
 	// than from a lookup.
 	prevouts := txscript.NewMultiPrevOutFetcher(nil)
 	for i, in := range env.Inputs {
-		pk, perr := P2WSH(scripts[i])
+		pk, perr := account.P2WSH(scripts[i])
 		if perr != nil {
 			return nil, txid, fmt.Errorf("scriptPubKey for input %d: %w", i, perr)
 		}
@@ -157,36 +156,24 @@ func inputScripts(env csp.Envelope, w Wallet, accountXpubs []string) ([][]byte, 
 	sorted := make([][][]byte, len(env.Inputs))
 
 	for i, in := range env.Inputs {
+		// An escrow input is spent through the escrow's timeout path, whose
+		// keys are the wallet's k-of-n at the timeout coordinates. The keys,
+		// and so each signature's slot, come from the same derivation as a
+		// plain input's; only the script differs.
+		chain, index := account.Chain(in.Chain), in.Index
 		if in.IsEscrow {
-			// The escrow's TIMEOUT branch. Its quorum is this wallet's own
-			// k-of-n at the fixed timeout coordinates, so the key ORDER — which
-			// decides where each signature sits — comes from the same
-			// derivation an ordinary input uses. Only the script differs.
-			chain, index := account.Chain(csp.EscrowTimeoutChain), csp.EscrowTimeoutIndex
-			script, _, err := htlc.ForWallet(w.ParentXpubs, env.AccountIndex, w.Threshold, htlc.Terms{
-				PreimageHash:    env.Escrow.PreimageHash,
-				CustodianPubKey: env.Escrow.CounterpartyPubKey,
-				Timeout:         int64(env.Escrow.ExpiresAt),
-				Chain:           chain,
-				Index:           index,
-			}, w.Params)
-			if err != nil {
-				return nil, nil, fmt.Errorf("rebuilding the escrow script for input %d: %w", i, err)
-			}
-			_, _, pubs, err := account.Derive(accountXpubs, w.Threshold, chain, index, w.Params)
-			if err != nil {
-				return nil, nil, fmt.Errorf("deriving the escrow's keys for input %d: %w", i, err)
-			}
-			scripts[i], sorted[i] = script, pubs
-			continue
+			chain, index = escrow.TimeoutChain, escrow.TimeoutIndex
 		}
-
-		_, script, pubs, err := account.Derive(
-			accountXpubs, w.Threshold, account.Chain(in.Chain), in.Index, w.Params)
+		_, script, keys, err := account.Derive(accountXpubs, w.Threshold, chain, index, w.Params)
 		if err != nil {
-			return nil, nil, fmt.Errorf("deriving input %d (chain %d, index %d): %w", i, in.Chain, in.Index, err)
+			return nil, nil, fmt.Errorf("deriving input %d (chain %d, index %d): %w", i, chain, index, err)
 		}
-		scripts[i], sorted[i] = script, pubs
+		if in.IsEscrow {
+			if script, err = escrow.Script(env.Escrow, keys, w.Threshold); err != nil {
+				return nil, nil, fmt.Errorf("building the escrow script for input %d: %w", i, err)
+			}
+		}
+		scripts[i], sorted[i] = script, keys
 	}
 	return scripts, sorted, nil
 }
@@ -238,44 +225,24 @@ func verifiedSlots(i int, sighash []byte, keys [][]byte, answers []Answer) (map[
 	return bySlot, refused
 }
 
-// stack builds one input's witness: the CHECKMULTISIG dummy, exactly k
-// signatures in key order, an OP_ELSE selector for an escrow, then the script.
+// stack builds one input's witness from exactly k signatures in key order: a
+// plain k-of-n spend, or an escrow's timeout path.
 func stack(bySlot map[int][]byte, k int, script []byte, isEscrow bool) wire.TxWitness {
 	slots := make([]int, 0, len(bySlot))
 	for s := range bySlot {
 		slots = append(slots, s)
 	}
 	slices.Sort(slots)
-	slots = slots[:k] // exactly k: a witness with extras fails CHECKMULTISIG
+	sigs := make([][]byte, 0, k)
+	for _, s := range slots[:k] { // exactly k: a witness with extras fails CHECKMULTISIG
+		sigs = append(sigs, bySlot[s])
+	}
 
+	if isEscrow {
+		return escrow.TimeoutPathWitness(sigs, script)
+	}
 	// The leading empty item is CHECKMULTISIG's off-by-one, which consensus
 	// preserves.
-	w := wire.TxWitness{nil}
-	for _, s := range slots {
-		w = append(w, bySlot[s])
-	}
-	if isEscrow {
-		// The escrow script branches on OP_IF, so the witness must SELECT a
-		// branch: an empty item is false and takes OP_ELSE, the timeout path.
-		// Without it the interpreter runs the hash path, demands a preimage the
-		// wallet does not have, and the spend fails with signatures that were
-		// all perfectly valid.
-		w = append(w, nil)
-	}
+	w := append(wire.TxWitness{nil}, sigs...)
 	return append(w, script)
-}
-
-// P2WSH is the witness-v0 scriptPubKey committing to a witness script.
-func P2WSH(witnessScript []byte) ([]byte, error) {
-	h := sha256.Sum256(witnessScript)
-	return txscript.NewScriptBuilder().AddOp(txscript.OP_0).AddData(h[:]).Script()
-}
-
-// Serialize is the wire form to hand to sendrawtransaction.
-func Serialize(tx *wire.MsgTx) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := tx.Serialize(&buf); err != nil {
-		return nil, fmt.Errorf("serializing the signed transaction: %w", err)
-	}
-	return buf.Bytes(), nil
 }
