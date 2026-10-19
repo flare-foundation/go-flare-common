@@ -215,27 +215,6 @@ func (b *BtcAccountConfigured) Validate(params *chaincfg.Params) error {
 	return nil
 }
 
-// bip87CoinType returns the BIP-87 coin_type segment for params: 0 on
-// mainnet, 1 on signet / testnet3 / regtest. The verifier picks the
-// network from the FDC2 sourceId header; this helper centralises the
-// mapping so derivation has one place to update if a new test network
-// joins.
-func bip87CoinType(params *chaincfg.Params) (uint32, error) {
-	if params == nil {
-		return 0, errors.New("attestation: params required for coin_type derivation")
-	}
-	switch params.Net {
-	case chaincfg.MainNetParams.Net:
-		return 0, nil
-	case chaincfg.SigNetParams.Net,
-		chaincfg.TestNet3Params.Net,
-		chaincfg.RegressionNetParams.Net:
-		return 1, nil
-	default:
-		return 0, fmt.Errorf("attestation: unsupported network %q for coin_type derivation", params.Name)
-	}
-}
-
 // validateXpubsAndThreshold checks the multisig key set against the BIP-87
 // limits enforced by Derive (n ≤ 20, 1 ≤ k ≤ n) and BIP-32 well-formedness
 // of each xpub, including the version-byte network identity check that
@@ -259,9 +238,9 @@ func validateXpubsAndThreshold(xpubs []string, threshold int, params *chaincfg.P
 	if threshold < 1 || threshold > n {
 		return fmt.Errorf("attestation: threshold %d out of range for n=%d (must satisfy 1 ≤ k ≤ n)", threshold, n)
 	}
-	coin, err := bip87CoinType(params)
+	coin, err := CoinTypeFor(params)
 	if err != nil {
-		return err
+		return fmt.Errorf("attestation: %w", err)
 	}
 	seen := make(map[string]int, n)
 	for i, xs := range xpubs {

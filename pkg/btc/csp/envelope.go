@@ -82,6 +82,7 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 
 	"github.com/flare-foundation/go-flare-common/pkg/abicoder"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/address"
 	"github.com/flare-foundation/go-flare-common/pkg/signing"
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/tee"
 )
@@ -106,16 +107,8 @@ const XpubLen = 78
 // Only at this depth is a key's child number its coin type.
 const parentXpubDepth = 2
 
-// SLIP-44 coin types this package accepts, and the extended-public-key version
-// bytes each one requires. Every Bitcoin test network shares coin type 1 and
-// the tpub version bytes with it.
-const (
-	CoinTypeBitcoin   uint32 = 0
-	CoinTypeTestnet   uint32 = 1
-	hardenedKeyStart  uint32 = 0x80000000
-	mainnetPubVersion uint32 = 0x0488b21e // xpub
-	testnetPubVersion uint32 = 0x043587cf // tpub (testnet3, signet, regtest)
-)
+// hardenedKeyStart is the first hardened BIP-32 child number.
+const hardenedKeyStart uint32 = 0x80000000
 
 // MaxInputs bounds the input array so a malformed envelope cannot be used to
 // force unbounded work in a verifier. A TRUC batch is capped at 10,000 vB,
@@ -457,15 +450,11 @@ func walletKeyCoinType(x []byte) (uint32, error) {
 		return 0, fmt.Errorf("child number %d is not hardened; the wallet level is m/87'/coin'", child)
 	}
 	coin := child - hardenedKeyStart
-	var want uint32
-	switch coin {
-	case CoinTypeBitcoin:
-		want = mainnetPubVersion
-	case CoinTypeTestnet:
-		want = testnetPubVersion
-	default:
+	params, err := address.KeyParamsForCoinType(coin)
+	if err != nil {
 		return 0, fmt.Errorf("coin type %d (child number %#x) is not supported", coin, child)
 	}
+	want := binary.BigEndian.Uint32(params.HDPublicKeyID[:])
 	if v := binary.BigEndian.Uint32(x[0:4]); v != want {
 		return 0, fmt.Errorf("version bytes %#08x do not match coin type %d, which needs %#08x", v, coin, want)
 	}
@@ -510,36 +499,11 @@ func DecodeXpub(s string) ([]byte, error) {
 // the keys' coin (CoinType). It is for KEY handling — deriving, checking
 // version bytes — and not for address encoding: every test network shares coin
 // type 1 and tpub, but not the bech32 HRP, so anything that renders an address
-// needs its own network, not this.
+// needs its own network (address.NetworksForCoinType), not this.
 func (e Envelope) KeyParams() (*chaincfg.Params, error) {
 	coin, err := e.CoinType()
 	if err != nil {
 		return nil, err
 	}
-	return KeyParamsForCoinType(coin)
-}
-
-// KeyParamsForCoinType is KeyParams without an envelope.
-func KeyParamsForCoinType(coinType uint32) (*chaincfg.Params, error) {
-	switch coinType {
-	case CoinTypeBitcoin:
-		return &chaincfg.MainNetParams, nil
-	case CoinTypeTestnet:
-		return &chaincfg.TestNet3Params, nil
-	default:
-		return nil, fmt.Errorf("coin type %d is not supported", coinType)
-	}
-}
-
-// CoinTypeFor is the SLIP-44 coin type of a Bitcoin network: 0 on mainnet, 1 on
-// every test network.
-func CoinTypeFor(params *chaincfg.Params) (uint32, error) {
-	switch params.Net {
-	case chaincfg.MainNetParams.Net:
-		return CoinTypeBitcoin, nil
-	case chaincfg.TestNet3Params.Net, chaincfg.SigNetParams.Net, chaincfg.RegressionNetParams.Net:
-		return CoinTypeTestnet, nil
-	default:
-		return 0, fmt.Errorf("network %q has no coin type here", params.Name)
-	}
+	return address.KeyParamsForCoinType(coin)
 }

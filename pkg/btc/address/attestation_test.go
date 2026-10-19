@@ -139,7 +139,7 @@ func xpubAtDepth(t *testing.T, params *chaincfg.Params, hardened ...uint32) stri
 // depth-2 counterpart of derive_test.go's account-level generateTestXpubs.
 func generateTestParentXpubs(t *testing.T, params *chaincfg.Params, n int) []string {
 	t.Helper()
-	coin, err := bip87CoinType(params)
+	coin, err := CoinTypeFor(params)
 	if err != nil {
 		t.Fatalf("coin for %s: %v", params.Name, err)
 	}

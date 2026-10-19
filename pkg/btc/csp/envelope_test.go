@@ -13,6 +13,7 @@ import (
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/address"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,7 +67,7 @@ func sample() csp.Envelope {
 			{Txid: [32]byte{0x22}, Vout: 1, ValueSat: 1_000, Chain: 1, Index: 5},
 		},
 		ProposerAddress: common.HexToAddress("0xA11CE"),
-		ParentXpubs:     signerXpubs(3, csp.CoinTypeTestnet, &chaincfg.RegressionNetParams),
+		ParentXpubs:     signerXpubs(3, address.CoinTypeTestnet, &chaincfg.RegressionNetParams),
 		Threshold:       2,
 		WalletRegistry:  common.HexToAddress("0x7EE"),
 		AccountHash:     csp.AccountHashOf([32]byte([]byte("BTC\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")), "bcrt1qanchor"),
@@ -349,32 +350,32 @@ func TestXpubEncoding(t *testing.T) {
 func TestCoinTypeIsReadFromTheKeys(t *testing.T) {
 	e := sample()
 	for _, x := range e.ParentXpubs {
-		assert.Equal(t, 0x80000000+csp.CoinTypeTestnet, binary.BigEndian.Uint32(x[9:13]))
+		assert.Equal(t, 0x80000000+address.CoinTypeTestnet, binary.BigEndian.Uint32(x[9:13]))
 	}
 	ct, err := e.CoinType()
 	require.NoError(t, err)
-	assert.Equal(t, csp.CoinTypeTestnet, ct)
+	assert.Equal(t, address.CoinTypeTestnet, ct)
 	p, err := e.KeyParams()
 	require.NoError(t, err)
 	for _, net := range []*chaincfg.Params{&chaincfg.TestNet3Params, &chaincfg.SigNetParams, &chaincfg.RegressionNetParams} {
-		ct, err := csp.CoinTypeFor(net)
+		ct, err := address.CoinTypeFor(net)
 		require.NoError(t, err)
-		assert.Equal(t, csp.CoinTypeTestnet, ct, net.Name)
+		assert.Equal(t, address.CoinTypeTestnet, ct, net.Name)
 		assert.Equal(t, p.HDPublicKeyID, net.HDPublicKeyID, "%s shares the tpub version", net.Name)
 	}
 
 	mainnet := sample()
-	mainnet.ParentXpubs = signerXpubs(3, csp.CoinTypeBitcoin, &chaincfg.MainNetParams)
+	mainnet.ParentXpubs = signerXpubs(3, address.CoinTypeBitcoin, &chaincfg.MainNetParams)
 	require.NoError(t, mainnet.Validate())
 	ct, err = mainnet.CoinType()
 	require.NoError(t, err)
-	assert.Equal(t, csp.CoinTypeBitcoin, ct)
+	assert.Equal(t, address.CoinTypeBitcoin, ct)
 	p, err = mainnet.KeyParams()
 	require.NoError(t, err)
 	assert.Equal(t, chaincfg.MainNetParams.HDPublicKeyID, p.HDPublicKeyID)
-	ct, err = csp.CoinTypeFor(&chaincfg.MainNetParams)
+	ct, err = address.CoinTypeFor(&chaincfg.MainNetParams)
 	require.NoError(t, err)
-	assert.Equal(t, csp.CoinTypeBitcoin, ct)
+	assert.Equal(t, address.CoinTypeBitcoin, ct)
 }
 
 // withChildNumber returns copies of keys with their child number rewritten —
@@ -398,7 +399,7 @@ func TestCoinTypeRefusals(t *testing.T) {
 		// Every key individually valid, but not for one network.
 		"keys disagree on coin": {
 			func(e *csp.Envelope) {
-				e.ParentXpubs[1] = signerXpubs(1, csp.CoinTypeBitcoin, &chaincfg.MainNetParams)[0]
+				e.ParentXpubs[1] = signerXpubs(1, address.CoinTypeBitcoin, &chaincfg.MainNetParams)[0]
 			},
 			"disagree on the coin",
 		},
@@ -410,13 +411,15 @@ func TestCoinTypeRefusals(t *testing.T) {
 		// coin, and the version bytes must be that coin's.
 		"version bytes do not match the child number's coin": {
 			func(e *csp.Envelope) {
-				e.ParentXpubs = signerXpubs(3, csp.CoinTypeBitcoin, &chaincfg.RegressionNetParams)
+				e.ParentXpubs = signerXpubs(3, address.CoinTypeBitcoin, &chaincfg.RegressionNetParams)
 			},
 			"do not match coin type 0",
 		},
 		// And the converse: an xpub at m/87'/1'.
 		"mainnet version bytes on a coin-1 key": {
-			func(e *csp.Envelope) { e.ParentXpubs = signerXpubs(3, csp.CoinTypeTestnet, &chaincfg.MainNetParams) },
+			func(e *csp.Envelope) {
+				e.ParentXpubs = signerXpubs(3, address.CoinTypeTestnet, &chaincfg.MainNetParams)
+			},
 			"do not match coin type 1",
 		},
 		// m/87'/1 is not the wallet level: the coin step is hardened.
@@ -469,7 +472,7 @@ func layoutFixture() csp.Envelope {
 		},
 		ProposerAddress: common.HexToAddress("0x00000000000000000000000000000000000A11CE"),
 		Escrow:          escrowTerms(),
-		ParentXpubs:     signerXpubs(4, csp.CoinTypeTestnet, &chaincfg.RegressionNetParams),
+		ParentXpubs:     signerXpubs(4, address.CoinTypeTestnet, &chaincfg.RegressionNetParams),
 		Threshold:       3,
 		WalletRegistry:  common.HexToAddress("0x00000000000000000000000000000000000C0FFE"),
 		AccountHash:     [32]byte{0x44, 0x55},

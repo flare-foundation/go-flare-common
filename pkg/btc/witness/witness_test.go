@@ -46,7 +46,7 @@ func newWallet(t *testing.T, n, k int, salt byte) wallet {
 		// envelope's ParentXpubs carries.
 		purpose, err := root.Derive(hdkeychain.HardenedKeyStart + 87)
 		require.NoError(t, err)
-		m, err := purpose.Derive(hdkeychain.HardenedKeyStart + csp.CoinTypeTestnet)
+		m, err := purpose.Derive(hdkeychain.HardenedKeyStart + address.CoinTypeTestnet)
 		require.NoError(t, err)
 		pub, err := m.Neuter()
 		require.NoError(t, err)
