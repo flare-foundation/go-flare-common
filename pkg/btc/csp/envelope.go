@@ -282,7 +282,7 @@ func (e Envelope) Validate() error {
 // AccountHashOf is the diamond's account key for (sourceId, accountAddress):
 // keccak256(abi.encode(sourceId, accountAddress)), the value AccountHash must
 // carry.
-func AccountHashOf(sourceID [32]byte, accountAddress string) [32]byte {
+func AccountHashOf(sourceID [32]byte, accountAddress string) common.Hash {
 	packed, err := accountKeyArgs.Pack(sourceID, accountAddress)
 	if err != nil {
 		// A bytes32 and a string always pack.

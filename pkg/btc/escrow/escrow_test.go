@@ -17,6 +17,7 @@ import (
 
 	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
 var params = &chaincfg.RegressionNetParams
@@ -85,7 +86,7 @@ func TestForWalletUsesTheTimeoutKeys(t *testing.T) {
 	got, addr, err := escrow.ForWallet(parents, 3, 2, terms, params)
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
-	wantAddr, err := escrow.Address(want, params)
+	wantAddr, err := utils.P2WSHAddress(want, params)
 	require.NoError(t, err)
 	assert.Equal(t, wantAddr.EncodeAddress(), addr.EncodeAddress())
 }
@@ -157,7 +158,7 @@ func newFixture(t *testing.T) fixture {
 // escrow output, with the prevouts and that input's sighash.
 func (f fixture) spend(t *testing.T, lockTime uint32) (*wire.MsgTx, *txscript.MultiPrevOutFetcher, []byte) {
 	t.Helper()
-	addr, err := escrow.Address(f.script, params)
+	addr, err := utils.P2WSHAddress(f.script, params)
 	require.NoError(t, err)
 	pkScript, err := txscript.PayToAddrScript(addr)
 	require.NoError(t, err)

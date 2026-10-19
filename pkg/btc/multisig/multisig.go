@@ -15,14 +15,14 @@ import (
 
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcec/v2/ecdsa"
-	"github.com/btcsuite/btcd/chaincfg"
+	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 
-	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
 // ErrNotEnoughSignatures means some input has fewer than k verified signatures.
@@ -58,28 +58,6 @@ type Answer struct {
 	Signatures []InputSignature
 }
 
-// wallet is what assembly needs to know about the signer set. All of it is
-// public, and it is read out of the finalized envelope (walletOf).
-type wallet struct {
-	// parentXpubs are the wallet's published keys, at the wallet level.
-	parentXpubs []string
-	// threshold is k in the k-of-n.
-	threshold int
-	params    *chaincfg.Params
-}
-
-// walletOf reads the signer set out of the envelope: the keys and threshold the
-// data providers checked against the registry, which are also the ones the
-// machines signed under, and the key parameters of the coin the keys name
-// (csp.Envelope.CoinType).
-func walletOf(env csp.Envelope) (wallet, error) {
-	params, err := env.KeyParams()
-	if err != nil {
-		return wallet{}, err
-	}
-	return wallet{parentXpubs: env.XpubStrings(), threshold: int(env.Threshold), params: params}, nil
-}
-
 // Assemble builds the witness for every input and returns the signed
 // transaction and its txid. The signer set comes from the envelope.
 //
@@ -87,83 +65,35 @@ func walletOf(env csp.Envelope) (wallet, error) {
 // in the input's script, that does not parse or that does not verify is left
 // out, so a faulty machine cannot stop k correct ones. An input left with fewer
 // than k signatures fails with ErrNotEnoughSignatures.
-func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, [32]byte, error) {
-	var txid [32]byte
-
-	w, err := walletOf(env)
-	if err != nil {
-		return nil, txid, fmt.Errorf("reading the signer set: %w", err)
-	}
-
+func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, chainhash.Hash, error) {
 	tx, err := env.Tx()
 	if err != nil {
-		return nil, txid, fmt.Errorf("decoding the proposal's transaction: %w", err)
+		return nil, chainhash.Hash{}, fmt.Errorf("decoding the proposal's transaction: %w", err)
 	}
 	if len(tx.TxIn) != len(env.Inputs) {
-		return nil, txid, fmt.Errorf("transaction has %d inputs but the envelope describes %d",
+		return nil, chainhash.Hash{}, fmt.Errorf("transaction has %d inputs but the envelope describes %d",
 			len(tx.TxIn), len(env.Inputs))
 	}
-	if w.threshold < 1 || w.threshold > len(w.parentXpubs) {
-		return nil, txid, fmt.Errorf("threshold %d is not a k of %d", w.threshold, len(w.parentXpubs))
-	}
-
-	accountXpubs, err := account.DeriveXpubs(w.parentXpubs, env.AccountIndex, w.params)
+	ins, err := env.InputScripts()
 	if err != nil {
-		return nil, txid, fmt.Errorf("deriving account xpubs: %w", err)
+		return nil, chainhash.Hash{}, fmt.Errorf("deriving the input scripts: %w", err)
 	}
 
-	scripts, sorted, err := inputScripts(env, w, accountXpubs)
-	if err != nil {
-		return nil, txid, err
-	}
-
-	// Every input is one of this wallet's own P2WSH outputs, so each
-	// scriptPubKey comes from its own derivation rather than from a lookup.
-	sighashes, err := env.Sighashes(scripts)
-	if err != nil {
-		return nil, txid, err
-	}
-
+	h := utils.NewWitnessSigHasher(tx)
+	k := int(env.Threshold)
 	for i, in := range env.Inputs {
-		bySlot, refused := verifiedSlots(i, sighashes[i], sorted[i], answers)
-		if len(bySlot) < w.threshold {
-			short := fmt.Errorf("%w: input %d has %d, needs %d",
-				ErrNotEnoughSignatures, i, len(bySlot), w.threshold)
-			return nil, txid, errors.Join(append([]error{short}, refused...)...)
-		}
-
-		tx.TxIn[i].Witness = stack(bySlot, w.threshold, scripts[i], in.IsEscrow)
-	}
-
-	return tx, [32]byte(tx.TxHash()), nil
-}
-
-// inputScripts is the witness script and the BIP-67 key order for each input.
-func inputScripts(env csp.Envelope, w wallet, accountXpubs []string) ([][]byte, [][][]byte, error) {
-	scripts := make([][]byte, len(env.Inputs))
-	sorted := make([][][]byte, len(env.Inputs))
-
-	for i, in := range env.Inputs {
-		// An escrow input is spent through the escrow's timeout path, whose
-		// keys are the wallet's k-of-n at the timeout coordinates. The keys,
-		// and so each signature's slot, come from the same derivation as a
-		// plain input's; only the script differs.
-		chain, index := account.Chain(in.Chain), in.Index
-		if in.IsEscrow {
-			chain, index = escrow.TimeoutChain, escrow.TimeoutIndex
-		}
-		_, script, keys, err := account.Derive(accountXpubs, w.threshold, chain, index, w.params)
+		sigHash, err := h.SigHash(i, ins[i].WitnessScript, in.ValueSat)
 		if err != nil {
-			return nil, nil, fmt.Errorf("deriving input %d (chain %d, index %d): %w", i, chain, index, err)
+			return nil, chainhash.Hash{}, err
 		}
-		if in.IsEscrow {
-			if script, err = escrow.Script(env.Escrow, keys, w.threshold); err != nil {
-				return nil, nil, fmt.Errorf("building the escrow script for input %d: %w", i, err)
-			}
+		bySlot, refused := verifiedSlots(i, sigHash, ins[i].Keys, answers)
+		if len(bySlot) < k {
+			short := fmt.Errorf("%w: input %d has %d, needs %d", ErrNotEnoughSignatures, i, len(bySlot), k)
+			return nil, chainhash.Hash{}, errors.Join(append([]error{short}, refused...)...)
 		}
-		scripts[i], sorted[i] = script, keys
+		tx.TxIn[i].Witness = stack(bySlot, k, ins[i].WitnessScript, in.IsEscrow)
 	}
-	return scripts, sorted, nil
+	return tx, tx.TxHash(), nil
 }
 
 // verifiedSlots maps each verified signature over input i to the position of
@@ -172,7 +102,7 @@ func inputScripts(env csp.Envelope, w wallet, accountXpubs []string) ([][]byte, 
 //
 // OP_CHECKMULTISIG walks signatures and public keys in lockstep, so the witness
 // must order signatures by their key's slot, not by arrival.
-func verifiedSlots(i int, sighash []byte, keys [][]byte, answers []Answer) (map[int][]byte, []error) {
+func verifiedSlots(i int, sigHash []byte, keys [][]byte, answers []Answer) (map[int][]byte, []error) {
 	bySlot := map[int][]byte{}
 	var refused []error
 
@@ -198,7 +128,7 @@ func verifiedSlots(i int, sighash []byte, keys [][]byte, answers []Answer) (map[
 				refused = append(refused, fmt.Errorf("machine %d input %d: parsing the signature: %w", m.Machine, i, err))
 				continue
 			}
-			if !sig.Verify(sighash, pub) {
+			if !sig.Verify(sigHash, pub) {
 				refused = append(refused, fmt.Errorf("machine %d input %d: signature does not verify against the sighash",
 					m.Machine, i))
 				continue

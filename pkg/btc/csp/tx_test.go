@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -141,16 +140,4 @@ func TestOutputSumRefusesValuesOutsideTheSupply(t *testing.T) {
 func TestInputSum(t *testing.T) {
 	assert.Equal(t, uint64(3_500), csp.Envelope{Inputs: []csp.Input{{ValueSat: 1_000}, {ValueSat: 2_500}}}.InputSum())
 	assert.Zero(t, csp.Envelope{}.InputSum())
-}
-
-// Sighashes needs one witness script per input.
-func TestSighashesNeedsAScriptPerInput(t *testing.T) {
-	e := sample()
-	_, err := e.Sighashes([][]byte{{txscript.OP_TRUE}})
-	assert.ErrorContains(t, err, "1 witness scripts and 2 input descriptions for 2 inputs")
-
-	got, err := e.Sighashes([][]byte{{txscript.OP_TRUE}, {txscript.OP_TRUE}})
-	require.NoError(t, err)
-	require.Len(t, got, 2)
-	assert.NotEqual(t, got[0], got[1], "each input signs its own digest")
 }

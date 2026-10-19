@@ -5,9 +5,8 @@ import (
 	"fmt"
 
 	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/txscript"
+	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/btcsuite/btcd/wire"
-	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/batch"
 )
 
@@ -30,14 +29,15 @@ func (e Envelope) Tx() (*wire.MsgTx, error) {
 	return &tx, nil
 }
 
-// Txid is the transaction id the envelope commits to. The transaction of an
-// envelope that passes Validate always parses; for any other Txid is zero.
-func (e Envelope) Txid() [32]byte {
+// TxID is the id of the transaction the envelope commits to. The transaction
+// of an envelope that passes Validate always parses; for any other TxID is
+// zero.
+func (e Envelope) TxID() chainhash.Hash {
 	tx, err := e.Tx()
 	if err != nil {
-		return [32]byte{}
+		return chainhash.Hash{}
 	}
-	return [32]byte(tx.TxHash())
+	return tx.TxHash()
 }
 
 // OutputSum is the total value the transaction pays out; subtracted from
@@ -89,35 +89,4 @@ func (e Envelope) PaymentGroups() (uint32, error) {
 		return 0, fmt.Errorf("parsing the batch layout: %w", err)
 	}
 	return uint32(len(b.Groups)), nil
-}
-
-// Sighashes returns the BIP-143 SIGHASH_ALL digest of every input of the
-// envelope's transaction. witnessScripts[i] is input i's witness script: the
-// input spends a P2WSH output of it worth Inputs[i].ValueSat.
-func (e Envelope) Sighashes(witnessScripts [][]byte) ([][]byte, error) {
-	tx, err := e.Tx()
-	if err != nil {
-		return nil, err
-	}
-	if len(e.Inputs) != len(tx.TxIn) || len(witnessScripts) != len(tx.TxIn) {
-		return nil, fmt.Errorf("%d witness scripts and %d input descriptions for %d inputs",
-			len(witnessScripts), len(e.Inputs), len(tx.TxIn))
-	}
-	prevouts := txscript.NewMultiPrevOutFetcher(nil)
-	for i, in := range e.Inputs {
-		pkScript, err := account.P2WSH(witnessScripts[i])
-		if err != nil {
-			return nil, fmt.Errorf("building the scriptPubKey of input %d: %w", i, err)
-		}
-		prevouts.AddPrevOut(tx.TxIn[i].PreviousOutPoint, wire.NewTxOut(int64(in.ValueSat), pkScript))
-	}
-	hashes := txscript.NewTxSigHashes(tx, prevouts)
-	out := make([][]byte, len(e.Inputs))
-	for i, in := range e.Inputs {
-		out[i], err = txscript.CalcWitnessSigHash(witnessScripts[i], hashes, txscript.SigHashAll, tx, i, int64(in.ValueSat))
-		if err != nil {
-			return nil, fmt.Errorf("computing the sighash of input %d: %w", i, err)
-		}
-	}
-	return out, nil
 }

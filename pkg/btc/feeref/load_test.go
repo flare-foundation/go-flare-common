@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 	"strings"
 	"testing"
 
-	"github.com/flare-foundation/go-flare-common/pkg/btc/btctext"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -59,7 +59,7 @@ func newChain(fees [][]string) *fakeChain {
 
 func internalOf(t *testing.T, height uint32) [32]byte {
 	t.Helper()
-	h, err := btctext.ParseHash(displayOf(height))
+	h, err := utils.DisplayHexToInternal(displayOf(height))
 	require.NoError(t, err)
 	return h
 }

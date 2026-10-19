@@ -85,7 +85,7 @@ func boundPair(t *testing.T) ([]byte, csp.Instruction) {
 		// The COMMITMENT, not a txid. The instruction is chain-neutral and the
 		// facts it stands for — the lane, the nonce, the transaction — are the
 		// execution plane's, so the same helper the verifier uses builds it.
-		ChainCommitmentHash: common.Hash(e.Commitment().Hash()),
+		ChainCommitmentHash: e.Commitment().Hash(),
 		Proposer:            e.ProposerAddress,
 	}
 }

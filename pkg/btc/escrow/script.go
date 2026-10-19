@@ -7,8 +7,6 @@ import (
 	"math"
 
 	"github.com/btcsuite/btcd/btcec/v2"
-	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 )
@@ -113,12 +111,6 @@ func checkKey(key []byte) error {
 		return fmt.Errorf("parsing: %w", err)
 	}
 	return nil
-}
-
-// Address is the P2WSH address of a witness script.
-func Address(witnessScript []byte, params *chaincfg.Params) (btcutil.Address, error) {
-	h := sha256.Sum256(witnessScript)
-	return btcutil.NewAddressWitnessScriptHash(h[:], params)
 }
 
 // PreimageHash is SHA256(preimage), the Terms.PreimageHash that preimage

@@ -510,24 +510,3 @@ func TestDeriveRejectsNTooLarge(t *testing.T) {
 		t.Fatal("expected error for n=21 (exceeds OP_CHECKMULTISIG limit of 20)")
 	}
 }
-
-// TestP2WSH: the scriptPubKey of a derived witness script is the one that pays
-// the derived address.
-func TestP2WSH(t *testing.T) {
-	params := &chaincfg.RegressionNetParams
-	addr, witnessScript, _, err := Derive(generateTestXpubs(t, params, 3), 2, External, 7, params)
-	if err != nil {
-		t.Fatalf("Derive: %v", err)
-	}
-	got, err := P2WSH(witnessScript)
-	if err != nil {
-		t.Fatalf("P2WSH: %v", err)
-	}
-	want, err := txscript.PayToAddrScript(addr)
-	if err != nil {
-		t.Fatalf("PayToAddrScript: %v", err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Errorf("P2WSH = %x, want %x", got, want)
-	}
-}

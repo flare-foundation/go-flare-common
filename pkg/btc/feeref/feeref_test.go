@@ -2,12 +2,12 @@ package feeref
 
 import (
 	"encoding/json"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 	"math"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/flare-foundation/go-flare-common/pkg/btc/btctext"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -47,7 +47,7 @@ func TestReferenceVectors(t *testing.T) {
 			blocks := make([]Block, len(v.Blocks))
 			for i, txs := range v.Blocks {
 				for _, tx := range txs {
-					fee, err := btctext.ParseAmount(tx.Fee.String())
+					fee, err := utils.ParseBTCAmount(tx.Fee.String())
 					require.NoError(t, err)
 					blocks[i].Txs = append(blocks[i].Txs, TxSample{Fee: fee, Vsize: tx.Vsize})
 				}

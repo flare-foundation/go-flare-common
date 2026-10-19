@@ -227,8 +227,8 @@ func TestValidateHoldsTheTransactionToTheInputs(t *testing.T) {
 	require.NoError(t, e.Validate(), "inputs totalling exactly the money supply")
 	tx, err := e.Tx()
 	require.NoError(t, err)
-	assert.Equal(t, [32]byte(tx.TxHash()), e.Txid())
-	assert.NotEqual(t, [32]byte{}, e.Txid())
+	assert.Equal(t, tx.TxHash(), e.TxID())
+	assert.NotEqual(t, chainhash.Hash{}, e.TxID())
 }
 
 // A proposal for one network must not verify on another.
@@ -336,7 +336,7 @@ func TestAccountHashOf(t *testing.T) {
 	var source [32]byte
 	copy(source[:], "BTC")
 	got := csp.AccountHashOf(source, "bcrt1qanchor")
-	assert.Equal(t, accountHashVector, common.Hash(got).Hex())
+	assert.Equal(t, accountHashVector, got.Hex())
 }
 
 const accountHashVector = "0x310e3b504099b279d5502b9e89f0691ed9a56286e3e799185ca5d9a5c4b76524"

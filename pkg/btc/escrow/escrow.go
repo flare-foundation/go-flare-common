@@ -17,6 +17,7 @@ import (
 	"github.com/btcsuite/btcd/chaincfg"
 
 	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/tee"
 )
 
@@ -73,7 +74,7 @@ func ForWallet(
 	if err != nil {
 		return nil, nil, err
 	}
-	addr, err = Address(witnessScript, params)
+	addr, err = utils.P2WSHAddress(witnessScript, params)
 	if err != nil {
 		return nil, nil, err
 	}

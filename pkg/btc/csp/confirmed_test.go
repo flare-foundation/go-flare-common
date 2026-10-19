@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/ethereum/go-ethereum/accounts"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -23,7 +24,7 @@ func confirmedSample() csp.ConfirmedAttempt {
 		EligibleGeneration: 11,
 		Attempt:            2,
 		Confirmed:          0,
-		Txid:               [32]byte{0xaa, 0xbb},
+		TxID:               chainhash.Hash{0xaa, 0xbb},
 		ProposerAddress:    common.HexToAddress("0x00000000000000000000000000000000000A11CE"),
 	}
 }
@@ -54,7 +55,7 @@ func TestConfirmedAttemptLayout(t *testing.T) {
 	assert.Equal(t, uint64(11), binary.BigEndian.Uint64(w(5)[24:]))
 	assert.Equal(t, uint64(2), binary.BigEndian.Uint64(w(6)[24:]))
 	assert.Equal(t, uint64(0), binary.BigEndian.Uint64(w(7)[24:]))
-	assert.Equal(t, c.Txid[:], w(8))
+	assert.Equal(t, c.TxID[:], w(8))
 	assert.Equal(t, c.ProposerAddress.Bytes(), w(9)[12:])
 }
 
@@ -69,7 +70,7 @@ func TestConfirmedAttemptEveryFieldChangesTheHash(t *testing.T) {
 		"eligibleGeneration": func(c *csp.ConfirmedAttempt) { c.EligibleGeneration++ },
 		"attempt":            func(c *csp.ConfirmedAttempt) { c.Attempt++ },
 		"confirmedAttempt":   func(c *csp.ConfirmedAttempt) { c.Confirmed++ },
-		"txid":               func(c *csp.ConfirmedAttempt) { c.Txid[0] ^= 1 },
+		"txid":               func(c *csp.ConfirmedAttempt) { c.TxID[0] ^= 1 },
 		"proposerAddress":    func(c *csp.ConfirmedAttempt) { c.ProposerAddress[0] ^= 1 },
 	}
 	for name, mutate := range mutations {
@@ -89,7 +90,7 @@ func TestConfirmedAttemptValidate(t *testing.T) {
 		"attempt 0 is never open behind a reissue": func(c *csp.ConfirmedAttempt) { c.Attempt, c.Confirmed = 0, 0 },
 		"the open attempt itself":                  func(c *csp.ConfirmedAttempt) { c.Confirmed = c.Attempt },
 		"an attempt after the open one":            func(c *csp.ConfirmedAttempt) { c.Confirmed = c.Attempt + 1 },
-		"a zero txid":                              func(c *csp.ConfirmedAttempt) { c.Txid = [32]byte{} },
+		"a zero txid":                              func(c *csp.ConfirmedAttempt) { c.TxID = chainhash.Hash{} },
 		"no proposer":                              func(c *csp.ConfirmedAttempt) { c.ProposerAddress = common.Address{} },
 		"position 0, which names no instruction":   func(c *csp.ConfirmedAttempt) { c.SequencePosition = 0 },
 	}
@@ -188,6 +189,6 @@ func TestConfirmedAttemptCommitmentPreimage(t *testing.T) {
 	pre := make([]byte, 64)
 	pre[31] = 5
 	pre[32] = 0xcc
-	assert.Equal(t, [32]byte(crypto.Keccak256Hash(pre)), c.Hash())
+	assert.Equal(t, crypto.Keccak256Hash(pre), c.Hash())
 	assert.Equal(t, confirmedSample().Commitment(), csp.BtcConfirmedAttemptCommitment{Attempt: 0, Txid: [32]byte{0xaa, 0xbb}})
 }

@@ -23,8 +23,8 @@ package account
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"fmt"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 	"sort"
 
 	"github.com/btcsuite/btcd/btcutil"
@@ -140,9 +140,8 @@ func Derive(
 		return nil, nil, nil, fmt.Errorf("building the multisig script: %w", err)
 	}
 
-	// Step 4: SHA256 of script, encoded as P2WSH (witness v0).
-	scriptHash := sha256.Sum256(witnessScript)
-	addr, err := btcutil.NewAddressWitnessScriptHash(scriptHash[:], params)
+	// Step 4: the P2WSH (witness v0) address of the script.
+	addr, err := utils.P2WSHAddress(witnessScript, params)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("encoding the address: %w", err)
 	}
@@ -186,10 +185,4 @@ func DeriveXpubs(
 		out[i] = acct.String()
 	}
 	return out, nil
-}
-
-// P2WSH is the witness-v0 scriptPubKey committing to a witness script.
-func P2WSH(witnessScript []byte) ([]byte, error) {
-	h := sha256.Sum256(witnessScript)
-	return txscript.NewScriptBuilder().AddOp(txscript.OP_0).AddData(h[:]).Script()
 }

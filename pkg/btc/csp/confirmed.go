@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -26,7 +27,7 @@ import (
 // A ConfirmedAttempt is the proposal that releases such a position. It
 // proposes no transaction. It states that attempt Confirmed of the
 // instruction at SequencePosition — an attempt that settled before the reissue
-// — is on Bitcoin as Txid. The verifiers check that fact in CspProposalCheck,
+// — is on Bitcoin as TxID. The verifiers check that fact in CspProposalCheck,
 // the channel admits it only at a pending reset and for a settled attempt
 // other than the open one, and its settlement dispatches nothing to sign: the
 // reset clears and the pointer moves on.
@@ -81,9 +82,9 @@ type ConfirmedAttempt struct {
 	// Confirmed is the earlier, settled attempt whose transaction is on
 	// Bitcoin.
 	Confirmed uint32
-	// Txid is that attempt's transaction id as the channel recorded it at the
-	// attempt's settlement, in INTERNAL byte order.
-	Txid            [32]byte
+	// TxID is that attempt's transaction id as the channel recorded it at the
+	// attempt's settlement.
+	TxID            chainhash.Hash
 	ProposerAddress common.Address
 }
 
@@ -119,7 +120,7 @@ func (c ConfirmedAttempt) Validate() error {
 	if c.Confirmed >= c.Attempt {
 		return fmt.Errorf("confirmed attempt %d does not precede the open attempt %d", c.Confirmed, c.Attempt)
 	}
-	if c.Txid == ([32]byte{}) {
+	if c.TxID == (chainhash.Hash{}) {
 		return errors.New("txid is zero")
 	}
 	if c.ProposerAddress == (common.Address{}) {
@@ -136,7 +137,7 @@ func (c ConfirmedAttempt) Encode() ([]byte, error) {
 	}
 	packed, err := confirmedAttemptArgs.Pack(
 		[32]byte(ConfirmedAttemptTag), c.WalletID, c.SourceID, c.AccountIndex, c.SequencePosition,
-		c.EligibleGeneration, c.Attempt, c.Confirmed, c.Txid, c.ProposerAddress,
+		c.EligibleGeneration, c.Attempt, c.Confirmed, [32]byte(c.TxID), c.ProposerAddress,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("encoding confirmed attempt: %w", err)
@@ -168,7 +169,7 @@ func (c ConfirmedAttempt) Package(signature []byte) ([]byte, error) {
 
 // Commitment is what the proposal commits to on the channel.
 func (c ConfirmedAttempt) Commitment() BtcConfirmedAttemptCommitment {
-	return BtcConfirmedAttemptCommitment{Attempt: c.Confirmed, Txid: c.Txid}
+	return BtcConfirmedAttemptCommitment{Attempt: c.Confirmed, Txid: c.TxID}
 }
 
 // decodeConfirmedAttempt parses canonical bytes. Like Decode it validates and
@@ -197,7 +198,9 @@ func decodeConfirmedAttempt(b []byte) (ConfirmedAttempt, error) {
 	out.EligibleGeneration, ok[4] = vals[5].(uint64)
 	out.Attempt, ok[5] = vals[6].(uint32)
 	out.Confirmed, ok[6] = vals[7].(uint32)
-	out.Txid, ok[7] = vals[8].([32]byte)
+	var txID [32]byte
+	txID, ok[7] = vals[8].([32]byte)
+	out.TxID = txID
 	out.ProposerAddress, ok[8] = vals[9].(common.Address)
 	for i, fine := range ok {
 		if !fine {
@@ -260,11 +263,11 @@ type BtcConfirmedAttemptCommitment walletpayments.IBtcAccountsBtcConfirmedAttemp
 
 // Hash returns keccak256(abi.encode(commitment)), the value the attested
 // response carries as chainCommitmentHash.
-func (c BtcConfirmedAttemptCommitment) Hash() [32]byte {
+func (c BtcConfirmedAttemptCommitment) Hash() common.Hash {
 	packed, err := abicoder.Encode(walletpayments.BtcConfirmedAttemptCommitmentArgument, walletpayments.IBtcAccountsBtcConfirmedAttemptCommitment(c))
 	if err != nil {
 		// Both fields are static types, so encoding cannot fail on any value.
 		panic("encoding BtcConfirmedAttemptCommitment: " + err.Error())
 	}
-	return [32]byte(crypto.Keccak256Hash(packed))
+	return crypto.Keccak256Hash(packed)
 }

@@ -30,7 +30,7 @@ func TestCommitmentPreimageIsFiveStaticWords(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decoding the preimage: %v", err)
 	}
-	if got, want := c.Hash(), [32]byte(crypto.Keccak256Hash(preimage)); got != want {
+	if got, want := c.Hash(), crypto.Keccak256Hash(preimage); got != want {
 		t.Fatalf("commitment hash %x, want keccak256 of the five words %x", got, want)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
 // vectorTerms are the terms of the script vectors: the preimage all 0xAA, the
@@ -78,7 +79,7 @@ func TestScriptVectors(t *testing.T) {
 				&chaincfg.TestNet3Params:      tc.testnet,
 				&chaincfg.RegressionNetParams: tc.regtest,
 			} {
-				addr, err := escrow.Address(script, net)
+				addr, err := utils.P2WSHAddress(script, net)
 				require.NoError(t, err)
 				assert.Equal(t, want, addr.EncodeAddress(), net.Name)
 			}

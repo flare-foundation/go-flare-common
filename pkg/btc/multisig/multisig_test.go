@@ -19,6 +19,7 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/multisig"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
 var params = &chaincfg.RegressionNetParams
@@ -131,7 +132,7 @@ func signAll(t *testing.T, w wallet, env csp.Envelope, script []byte, machine in
 	tx, err := env.Tx()
 	require.NoError(t, err)
 
-	pk, err := account.P2WSH(script)
+	pk, err := utils.P2WSHScript(script)
 	require.NoError(t, err)
 	prevouts := txscript.NewMultiPrevOutFetcher(nil)
 	for i, in := range env.Inputs {
@@ -177,7 +178,7 @@ func TestAssembledWitnessSatisfiesTheScript(t *testing.T) {
 
 	tx, txid, err := multisig.Assemble(env, answers)
 	require.NoError(t, err)
-	assert.NotEqual(t, [32]byte{}, txid)
+	assert.NotEqual(t, chainhash.Hash{}, txid)
 	requireSpends(t, tx, script, 100_000)
 }
 
@@ -185,7 +186,7 @@ func TestAssembledWitnessSatisfiesTheScript(t *testing.T) {
 // input 0 of tx spending a P2WSH output of witnessScript worth valueSat.
 func requireSpends(t *testing.T, tx *wire.MsgTx, witnessScript []byte, valueSat int64) {
 	t.Helper()
-	pk, err := account.P2WSH(witnessScript)
+	pk, err := utils.P2WSHScript(witnessScript)
 	require.NoError(t, err)
 	prevouts := txscript.NewMultiPrevOutFetcher(nil)
 	prevouts.AddPrevOut(tx.TxIn[0].PreviousOutPoint, wire.NewTxOut(valueSat, pk))

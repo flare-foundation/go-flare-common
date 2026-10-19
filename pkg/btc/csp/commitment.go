@@ -1,6 +1,7 @@
 package csp
 
 import (
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
 
 	"github.com/flare-foundation/go-flare-common/pkg/abicoder"
@@ -29,21 +30,21 @@ type BtcProposalCommitment walletpayments.IBtcAccountsBtcProposalCommitment
 
 // Hash returns `keccak256(abi.encode(commitment))`, the value the attested
 // response carries as `chainCommitmentHash`.
-func (c BtcProposalCommitment) Hash() [32]byte {
+func (c BtcProposalCommitment) Hash() common.Hash {
 	packed, err := abicoder.Encode(walletpayments.BtcProposalCommitmentArgument, walletpayments.IBtcAccountsBtcProposalCommitment(c))
 	if err != nil {
 		// Every field is a static type, so encoding cannot fail on any value; a
 		// failure here is a programming error.
 		panic("encoding BtcProposalCommitment: " + err.Error())
 	}
-	return [32]byte(crypto.Keccak256Hash(packed))
+	return crypto.Keccak256Hash(packed)
 }
 
 // Commitment is the commitment the envelope proposes. The successor anchor is
 // the transaction's own output[0] — the batch grammar puts it there and every
 // consumer parses it there.
 func (e Envelope) Commitment() BtcProposalCommitment {
-	txid := e.Txid()
+	txid := e.TxID()
 	return BtcProposalCommitment{
 		AnchorIndex:    e.AnchorIndex,
 		Nonce:          e.Nonce,
