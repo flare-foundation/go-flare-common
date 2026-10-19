@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/flare-foundation/go-flare-common/pkg/btc/btctext"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -46,7 +47,7 @@ func TestReferenceVectors(t *testing.T) {
 			blocks := make([]Block, len(v.Blocks))
 			for i, txs := range v.Blocks {
 				for _, tx := range txs {
-					fee, err := ParseBTC(tx.Fee.String())
+					fee, err := btctext.ParseAmount(tx.Fee.String())
 					require.NoError(t, err)
 					blocks[i].Txs = append(blocks[i].Txs, TxSample{Fee: fee, Vsize: tx.Vsize})
 				}
@@ -116,23 +117,6 @@ func TestRateVectors(t *testing.T) {
 	}
 	for _, v := range loadVectors[vector](t, "rate.json") {
 		assert.Equal(t, v.Rate, Rate(v.Fee, v.Vsize), "fee %d vsize %d", v.Fee, v.Vsize)
-	}
-}
-
-func TestAmountVectors(t *testing.T) {
-	type vector struct {
-		In  string  `json:"in"`
-		Sat *uint64 `json:"sat"`
-	}
-	for _, v := range loadVectors[vector](t, "amount.json") {
-		got, err := ParseBTC(v.In)
-		if v.Sat == nil {
-			assert.Error(t, err, "%q must be refused", v.In)
-			continue
-		}
-		if assert.NoError(t, err, "%q", v.In) {
-			assert.Equal(t, *v.Sat, got, "%q", v.In)
-		}
 	}
 }
 

@@ -117,27 +117,15 @@ func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, [32]byte, error)
 		return nil, txid, err
 	}
 
-	// Prevouts for the BIP-143 sighash. Every input is one of this wallet's own
-	// P2WSH outputs, so each scriptPubKey comes from its own derivation rather
-	// than from a lookup.
-	prevouts := txscript.NewMultiPrevOutFetcher(nil)
-	for i, in := range env.Inputs {
-		pk, perr := account.P2WSH(scripts[i])
-		if perr != nil {
-			return nil, txid, fmt.Errorf("building the scriptPubKey of input %d: %w", i, perr)
-		}
-		prevouts.AddPrevOut(tx.TxIn[i].PreviousOutPoint, wire.NewTxOut(int64(in.ValueSat), pk))
+	// Every input is one of this wallet's own P2WSH outputs, so each
+	// scriptPubKey comes from its own derivation rather than from a lookup.
+	sighashes, err := env.Sighashes(scripts)
+	if err != nil {
+		return nil, txid, err
 	}
-	sigHashes := txscript.NewTxSigHashes(tx, prevouts)
 
 	for i, in := range env.Inputs {
-		sighash, herr := txscript.CalcWitnessSigHash(
-			scripts[i], sigHashes, txscript.SigHashAll, tx, i, int64(in.ValueSat))
-		if herr != nil {
-			return nil, txid, fmt.Errorf("computing the sighash of input %d: %w", i, herr)
-		}
-
-		bySlot, refused := verifiedSlots(i, sighash, sorted[i], answers)
+		bySlot, refused := verifiedSlots(i, sighashes[i], sorted[i], answers)
 		if len(bySlot) < w.threshold {
 			short := fmt.Errorf("%w: input %d has %d, needs %d",
 				ErrNotEnoughSignatures, i, len(bySlot), w.threshold)

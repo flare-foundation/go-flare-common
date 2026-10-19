@@ -220,3 +220,26 @@ func TestNonCanonicalOpReturnIsRefused(t *testing.T) {
 	_, err := ParseNonce(outs)
 	require.ErrorIs(t, err, ErrNonceOpReturn)
 }
+
+// The builders produce the scripts the parser reads: the canonical
+// NullDataScript forms, and BIP-433's P2A.
+func TestScriptBuilders(t *testing.T) {
+	require.Equal(t, []byte{0x51, 0x02, 0x4e, 0x73}, P2AScript(), "BIP-433's pay-to-anchor")
+	require.Equal(t, nonceScript(t, 42), NonceScript(42))
+
+	ref := [32]byte{0xaa, 0xbb}
+	require.Equal(t, opReturn(t, ref[:]), ReferenceScript(ref))
+
+	outs := []Output{
+		out(pkScript(0x01), 1000),
+		out(P2AScript(), P2AValueSat),
+		out(NonceScript(42), 0),
+		out(ReferenceScript(ref), 0),
+		out(pkScript(0xAA), 1000),
+	}
+	b, err := Parse(outs, nil)
+	require.NoError(t, err)
+	require.Equal(t, uint64(42), b.Nonce)
+	require.Len(t, b.Groups, 1)
+	require.Equal(t, ref[:], b.Groups[0].Reference)
+}

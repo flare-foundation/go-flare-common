@@ -106,16 +106,8 @@ func (i Instruction) BindPackage(raw []byte, chainID uint64) (Envelope, error) {
 }
 
 func (i Instruction) bindIdentity(e Envelope, sig []byte, chainID uint64) error {
-	h, err := e.Hash(chainID)
-	if err != nil {
+	if _, err := e.Signer(sig, chainID); err != nil {
 		return err
-	}
-	signer, err := signatureSigner(h[:], sig)
-	if err != nil {
-		return fmt.Errorf("recovering the proposer signature: %w", err)
-	}
-	if signer != e.ProposerAddress {
-		return fmt.Errorf("package signed by %s but names %s as its proposer", signer, e.ProposerAddress)
 	}
 	// The identity fields must agree too. A hash match already implies it, but
 	// a mismatch here means the two were built from different intentions and is

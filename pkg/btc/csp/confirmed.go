@@ -10,7 +10,6 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/flare-foundation/go-flare-common/pkg/abicoder"
-	"github.com/flare-foundation/go-flare-common/pkg/signing"
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/walletpayments"
 )
 
@@ -153,25 +152,18 @@ func (c ConfirmedAttempt) Hash(chainID uint64) (common.Hash, error) {
 	if err != nil {
 		return common.Hash{}, err
 	}
-	h, err := signing.NewPayload(signing.CSPProposal, chainID, [32]byte(crypto.Keccak256Hash(encoded))).Hash()
-	if err != nil {
-		return common.Hash{}, fmt.Errorf("hashing confirmed attempt: %w", err)
-	}
-	return h, nil
+	return proposalHash(encoded, chainID)
 }
 
 // Package is the proposal as the DAL stores it: the encoding followed by the
 // proposer's [R || S || V] signature over Hash. Its keccak256 is the
 // packageHash the request names.
 func (c ConfirmedAttempt) Package(signature []byte) ([]byte, error) {
-	if len(signature) != ProposerSigLen {
-		return nil, fmt.Errorf("signature must be %d bytes, got %d", ProposerSigLen, len(signature))
-	}
 	encoded, err := c.Encode()
 	if err != nil {
 		return nil, err
 	}
-	return append(encoded, signature...), nil
+	return pack(encoded, signature)
 }
 
 // Commitment is what the proposal commits to on the channel.
@@ -254,15 +246,7 @@ func (c ConfirmedAttempt) Signer(signature []byte, chainID uint64) (common.Addre
 	if err != nil {
 		return common.Address{}, err
 	}
-	signer, err := signatureSigner(h[:], signature)
-	if err != nil {
-		return common.Address{}, fmt.Errorf("recovering the proposer signature: %w", err)
-	}
-	if signer != c.ProposerAddress {
-		return common.Address{}, fmt.Errorf("confirmed attempt signed by %s but names %s as its proposer",
-			signer, c.ProposerAddress)
-	}
-	return signer, nil
+	return signedBy(h, signature, c.ProposerAddress)
 }
 
 // BtcConfirmedAttemptCommitment is what a confirmed-attempt proposal commits to

@@ -6,10 +6,12 @@ import (
 	"testing"
 
 	"github.com/btcsuite/btcd/btcutil"
+	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/flare-foundation/go-flare-common/pkg/btc/batch"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
 )
 
@@ -21,17 +23,17 @@ func envelopeOf(t *testing.T, tx *wire.MsgTx) csp.Envelope {
 	return csp.Envelope{RawUnsignedTx: buf.Bytes()}
 }
 
-// batch builds a transaction in the batch grammar: the three fixed outputs,
+// batchEnvelope builds a transaction in the batch grammar: the three fixed outputs,
 // then `groups` payment groups of `perGroup` value outputs each, then change.
-func batch(t *testing.T, groups, perGroup int, change bool) csp.Envelope {
+func batchEnvelope(t *testing.T, groups, perGroup int, change bool) csp.Envelope {
 	t.Helper()
 	tx := wire.NewMsgTx(3)
 	tx.AddTxIn(wire.NewTxIn(&wire.OutPoint{}, nil, nil))
 	tx.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20})) // anchor
-	tx.AddTxOut(wire.NewTxOut(330, []byte{0x51, 0x02}))    // P2A
-	tx.AddTxOut(wire.NewTxOut(0, []byte{0x6a, 0x0c}))      // nonce OP_RETURN
-	for range groups {
-		tx.AddTxOut(wire.NewTxOut(0, []byte{0x6a, 0x20})) // reference OP_RETURN opens the group
+	tx.AddTxOut(wire.NewTxOut(batch.P2AValueSat, batch.P2AScript()))
+	tx.AddTxOut(wire.NewTxOut(0, batch.NonceScript(42)))
+	for g := range groups {
+		tx.AddTxOut(wire.NewTxOut(0, batch.ReferenceScript([32]byte{byte(g + 1)}))) // opens the group
 		for range perGroup {
 			tx.AddTxOut(wire.NewTxOut(1000, []byte{0x00, 0x14}))
 		}
@@ -59,16 +61,16 @@ func TestPaymentGroupsCountsGroupsNotOutputs(t *testing.T) {
 	// A group may pay several outputs; the payment is the GROUP, so the number
 	// of outputs per group must not inflate the count.
 	for _, perGroup := range []int{1, 3} {
-		got, err := batch(t, 4, perGroup, true).PaymentGroups()
+		got, err := batchEnvelope(t, 4, perGroup, true).PaymentGroups()
 		require.NoError(t, err)
 		assert.Equal(t, uint32(4), got, "%d outputs per group", perGroup)
 	}
 }
 
 func TestPaymentGroupsIgnoresChange(t *testing.T) {
-	with, err := batch(t, 2, 1, true).PaymentGroups()
+	with, err := batchEnvelope(t, 2, 1, true).PaymentGroups()
 	require.NoError(t, err)
-	without, err := batch(t, 2, 1, false).PaymentGroups()
+	without, err := batchEnvelope(t, 2, 1, false).PaymentGroups()
 	require.NoError(t, err)
 	assert.Equal(t, uint32(2), with)
 	assert.Equal(t, with, without)
@@ -80,7 +82,28 @@ func TestPaymentGroupsRejectsATruncatedBatch(t *testing.T) {
 	tx := wire.NewMsgTx(3)
 	tx.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20}))
 	_, err := envelopeOf(t, tx).PaymentGroups()
-	assert.ErrorContains(t, err, "fewer than the three")
+	assert.ErrorIs(t, err, batch.ErrTooFewOutputs)
+}
+
+// The count is of a well-formed batch: an OP_RETURN that does not push one
+// minimal payload, or value before the first group, is refused rather than
+// counted.
+func TestPaymentGroupsRefusesAMalformedBatch(t *testing.T) {
+	split := wire.NewMsgTx(3)
+	split.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20}))
+	split.AddTxOut(wire.NewTxOut(batch.P2AValueSat, batch.P2AScript()))
+	split.AddTxOut(wire.NewTxOut(0, batch.NonceScript(42)))
+	split.AddTxOut(wire.NewTxOut(0, []byte{0x6a, 0x01, 0xaa, 0x01, 0xbb})) // two pushes
+	_, err := envelopeOf(t, split).PaymentGroups()
+	assert.ErrorIs(t, err, batch.ErrOpReturnNotCanonical)
+
+	early := wire.NewMsgTx(3)
+	early.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20}))
+	early.AddTxOut(wire.NewTxOut(batch.P2AValueSat, batch.P2AScript()))
+	early.AddTxOut(wire.NewTxOut(0, batch.NonceScript(42)))
+	early.AddTxOut(wire.NewTxOut(1000, []byte{0x00, 0x14}))
+	_, err = envelopeOf(t, early).PaymentGroups()
+	assert.ErrorIs(t, err, batch.ErrValueBeforeGroup)
 }
 
 func TestOutputSum(t *testing.T) {
@@ -118,4 +141,16 @@ func TestOutputSumRefusesValuesOutsideTheSupply(t *testing.T) {
 func TestInputSum(t *testing.T) {
 	assert.Equal(t, uint64(3_500), csp.Envelope{Inputs: []csp.Input{{ValueSat: 1_000}, {ValueSat: 2_500}}}.InputSum())
 	assert.Zero(t, csp.Envelope{}.InputSum())
+}
+
+// Sighashes needs one witness script per input.
+func TestSighashesNeedsAScriptPerInput(t *testing.T) {
+	e := sample()
+	_, err := e.Sighashes([][]byte{{txscript.OP_TRUE}})
+	assert.ErrorContains(t, err, "1 witness scripts and 2 input descriptions for 2 inputs")
+
+	got, err := e.Sighashes([][]byte{{txscript.OP_TRUE}, {txscript.OP_TRUE}})
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.NotEqual(t, got[0], got[1], "each input signs its own digest")
 }

@@ -375,7 +375,7 @@ func TestSignerIsThePublicKey(t *testing.T) {
 
 		twice := sample()
 		twice.ParentXpubs[2] = v
-		assert.ErrorContains(t, twice.Validate(), "repeats an earlier signer", "%s: Validate", name)
+		assert.ErrorContains(t, twice.Validate(), "key 2 duplicates key 0", "%s: Validate", name)
 		_, err = twice.Encode()
 		assert.Error(t, err, "%s: Encode accepted it - Validate must gate Encode", name)
 	}
@@ -727,4 +727,20 @@ func TestDecodeRefusesSharedVectors(t *testing.T) {
 		})
 	}
 	require.Equal(t, 6, n, "the refusal vectors in %s", refusalVectorDir)
+}
+
+// The kinds are the contract's ICspInstructions.InstructionKind, in order:
+// PAYMENT, CONSOLIDATION, ESCROW_CREATE, ESCROW_RECLAIM.
+func TestInstructionKinds(t *testing.T) {
+	assert.Equal(t, []uint8{0, 1, 2, 3},
+		[]uint8{csp.KindPayment, csp.KindConsolidation, csp.KindEscrowCreate, csp.KindEscrowReclaim})
+}
+
+// A signer key must be a point on the curve: one that is not can sign nothing,
+// so a wallet naming it has fewer signers than it claims.
+func TestValidateRefusesAKeyOffTheCurve(t *testing.T) {
+	e := sample()
+	e.ParentXpubs[0] = bytes.Clone(e.ParentXpubs[0])
+	copy(e.ParentXpubs[0][46:], bytes.Repeat([]byte{0xff}, 32)) // x above the field prime
+	assert.ErrorContains(t, e.Validate(), "checking parentXpubs: parsing key 0")
 }

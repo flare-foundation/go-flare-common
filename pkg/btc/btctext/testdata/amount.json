@@ -1,5 +1,5 @@
 {
-  "comment": "BTC decimal strings as getblock prints a fee, to satoshis. sat is null where the string must be refused.",
+  "comment": "BTC decimal strings as bitcoind prints an amount, to satoshis. sat is null where the string must be refused.",
   "cases": [
     {"in": "0", "sat": 0},
     {"in": "0.00000000", "sat": 0},
@@ -21,6 +21,11 @@
     {"in": "", "sat": null},
     {"in": "1 ", "sat": null},
     {"in": "0x10", "sat": null},
+    {"in": "0x1p-2", "sat": null},
+    {"in": "0b11", "sat": null},
+    {"in": "1/2", "sat": null},
+    {"in": "1_0", "sat": null},
+    {"in": "Inf", "sat": null},
     {"in": "1.2.3", "sat": null}
   ]
 }

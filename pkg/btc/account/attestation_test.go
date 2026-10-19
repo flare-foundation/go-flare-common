@@ -221,21 +221,21 @@ func TestValidateRejectsAnotherCoin(t *testing.T) {
 	}
 }
 
-// TestValidateKeysRejectsNonParentLevelDepth pins the per-key depth check
+// TestValidateSignersRejectsNonParentLevelDepth pins the per-key depth check
 // on BtcAccountConfigured: every published xpub must be at the WALLET
 // (parent) level (BIP-32 depth 2, m/87'/coin'). The account level is a
 // non-hardened child at accountIndex, so a depth-3 (account-level) xpub is
 // one level too deep and is rejected.
 // Called directly (rather than via Validate) so the depth assertion is
 // isolated.
-func TestValidateKeysRejectsNonParentLevelDepth(t *testing.T) {
+func TestValidateSignersRejectsNonParentLevelDepth(t *testing.T) {
 	params := &chaincfg.MainNetParams
 
 	// Depth-3 xpub: m/87'/0'/0' — the (old) account level, now one level too deep.
 	// Single key with threshold 1 so the depth check (not a count/duplicate check)
 	// is what rejects it.
 	deep := xpubAtDepth(t, params, 87, 0, 0)
-	err := validateKeysAndThreshold(publicKeys([]string{deep}), 1, params)
+	err := ValidateSigners([]string{deep}, 1, params)
 	if err == nil {
 		t.Fatal("expected rejection of a depth-3 xpub, got nil")
 	}
@@ -245,7 +245,7 @@ func TestValidateKeysRejectsNonParentLevelDepth(t *testing.T) {
 
 	// Distinct depth-2 xpubs: m/87'/0' — the wallet (parent) level — must pass.
 	good := validXpubs()
-	if err := validateKeysAndThreshold(publicKeys(good[:2]), 2, params); err != nil {
+	if err := ValidateSigners(good[:2], 2, params); err != nil {
 		t.Fatalf("wallet-level (depth-2) parent xpubs should validate: %v", err)
 	}
 }
@@ -269,17 +269,17 @@ func TestValidateRejectsKeysThreshold(t *testing.T) {
 		params    *chaincfg.Params
 		want      string
 	}{
-		{"empty xpubs", nil, 1, &chaincfg.MainNetParams, "at least one key"},
-		{"n=21 exceeds CHECKMULTISIG cap", manyXpubs, 11, &chaincfg.MainNetParams, "exceeds OP_CHECKMULTISIG limit"},
-		{"threshold 0", good, 0, &chaincfg.MainNetParams, "threshold 0 out of range"},
-		{"threshold > n", good, 4, &chaincfg.MainNetParams, "threshold 4 out of range"},
-		{"threshold beyond any int", good, 1<<63 + 2, &chaincfg.MainNetParams, "out of range for n=3"},
-		{"malformed xpub", []string{"not-an-xpub", testMainnetXpub, testMainnetXpub}, 2, &chaincfg.MainNetParams, "parsing publicKeys[0]"},
-		{"raw serialization instead of base58", []string{rawXpub(t, good[0]), good[1], good[2]}, 2, &chaincfg.MainNetParams, "parsing publicKeys[0] as a base58 extended key"},
-		{"duplicate signer", []string{good[0], good[0], good[1]}, 2, &chaincfg.MainNetParams, "duplicates publicKeys"},
+		{"empty xpubs", nil, 1, &chaincfg.MainNetParams, "no keys"},
+		{"n=21 exceeds CHECKMULTISIG cap", manyXpubs, 11, &chaincfg.MainNetParams, "exceed the OP_CHECKMULTISIG limit"},
+		{"threshold 0", good, 0, &chaincfg.MainNetParams, "threshold 0 is not a k of 3"},
+		{"threshold > n", good, 4, &chaincfg.MainNetParams, "threshold 4 is not a k of 3"},
+		{"threshold beyond any int", good, 1<<63 + 2, &chaincfg.MainNetParams, "is not a k of 3"},
+		{"malformed xpub", []string{"not-an-xpub", testMainnetXpub, testMainnetXpub}, 2, &chaincfg.MainNetParams, "parsing key 0"},
+		{"raw serialization instead of base58", []string{rawXpub(t, good[0]), good[1], good[2]}, 2, &chaincfg.MainNetParams, "parsing key 0 as a base58 extended key"},
+		{"duplicate signer", []string{good[0], good[0], good[1]}, 2, &chaincfg.MainNetParams, "duplicates key 0"},
 		// Mainnet xpub bound to a testnet wallet — the version-byte check
 		// must catch this even though every other field is well-formed.
-		{"network mismatch", good, 2, &chaincfg.TestNet3Params, "does not match network"},
+		{"network mismatch", good, 2, &chaincfg.TestNet3Params, "do not match network"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -368,9 +368,9 @@ func TestValidateSignerIsThePublicKey(t *testing.T) {
 			}
 			err := twice.Validate(&chaincfg.MainNetParams)
 			if err == nil {
-				t.Fatal("expected reject: publicKeys[2] carries publicKeys[0]'s X coordinate")
+				t.Fatal("expected reject: key 2 carries key 0's X coordinate")
 			}
-			if !strings.Contains(err.Error(), "publicKeys[2] duplicates publicKeys[0]") {
+			if !strings.Contains(err.Error(), "key 2 duplicates key 0") {
 				t.Errorf("error %q does not name the repeated signer", err)
 			}
 		})

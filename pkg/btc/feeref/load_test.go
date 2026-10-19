@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/flare-foundation/go-flare-common/pkg/btc/btctext"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -58,23 +59,9 @@ func newChain(fees [][]string) *fakeChain {
 
 func internalOf(t *testing.T, height uint32) [32]byte {
 	t.Helper()
-	h, err := internalHash(displayOf(height))
+	h, err := btctext.ParseHash(displayOf(height))
 	require.NoError(t, err)
 	return h
-}
-
-func TestHashOrder(t *testing.T) {
-	display := "00000000000000000001" + strings.Repeat("0", 42) + "ab"
-	h, err := internalHash(display)
-	require.NoError(t, err)
-	assert.Equal(t, byte(0xab), h[0], "the display form is byte-reversed")
-	assert.Equal(t, byte(0x01), h[22])
-	assert.Equal(t, display, displayHash(h))
-
-	_, err = internalHash("abcd")
-	assert.Error(t, err)
-	_, err = internalHash(strings.Repeat("zz", 32))
-	assert.Error(t, err)
 }
 
 func TestLoadReference(t *testing.T) {

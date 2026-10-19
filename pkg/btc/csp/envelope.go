@@ -75,6 +75,7 @@ import (
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
+	"github.com/btcsuite/btcd/txscript"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -82,12 +83,17 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/abicoder"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
-	"github.com/flare-foundation/go-flare-common/pkg/signing"
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/tee"
 )
 
-// MaxSigners is OP_CHECKMULTISIG's consensus limit on n.
-const MaxSigners = 20
+// The kinds of a CSP instruction, numbered as the contract's
+// ICspInstructions.InstructionKind. An envelope's InstructionType is one.
+const (
+	KindPayment uint8 = iota
+	KindConsolidation
+	KindEscrowCreate
+	KindEscrowReclaim
+)
 
 // XpubLen is the BIP-32 serialization of an extended key: version(4) ‖
 // depth(1) ‖ parent fingerprint(4) ‖ child number(4) ‖ chain code(32) ‖
@@ -98,9 +104,6 @@ const XpubLen = 78
 // parentXpubDepth is the depth of the published wallet-level key m/87'/coin'.
 // Only at this depth is a key's child number its coin type.
 const parentXpubDepth = 2
-
-// hardenedKeyStart is the first hardened BIP-32 child number.
-const hardenedKeyStart uint32 = 0x80000000
 
 // MaxInputs bounds the input array so a malformed envelope cannot be used to
 // force unbounded work in a verifier. A TRUC batch is capped at 10,000 vB,
@@ -135,6 +138,8 @@ type Input = tee.TeeStructsCspInput
 // the re-encoding does not reproduce, and a changed or reordered field fails to
 // decode or to re-encode.
 //
+//   - InstructionType is the kind of the instruction the proposal fills, one
+//     of KindPayment, KindConsolidation, KindEscrowCreate and KindEscrowReclaim.
 //   - FeeReferenceBlockHash and FeeReferenceHeight name the fee reference
 //     block — the newest block of the window the reference rate is computed
 //     over — with the hash in INTERNAL byte order, as a txid, not the reversed
@@ -306,11 +311,28 @@ func (e Envelope) Hash(chainID uint64) (common.Hash, error) {
 	if err != nil {
 		return common.Hash{}, err
 	}
-	h, err := signing.NewPayload(signing.CSPProposal, chainID, [32]byte(crypto.Keccak256Hash(encoded))).Hash()
+	return proposalHash(encoded, chainID)
+}
+
+// Package is the proposal as the DAL stores it: the encoding followed by the
+// proposer's [R || S || V] signature over Hash. Its keccak256 is the
+// packageHash the instruction names.
+func (e Envelope) Package(signature []byte) ([]byte, error) {
+	encoded, err := e.Encode()
 	if err != nil {
-		return common.Hash{}, fmt.Errorf("hashing envelope: %w", err)
+		return nil, err
 	}
-	return h, nil
+	return pack(encoded, signature)
+}
+
+// Signer recovers who signed the envelope, and requires it to be the proposer
+// the envelope names.
+func (e Envelope) Signer(signature []byte, chainID uint64) (common.Address, error) {
+	h, err := e.Hash(chainID)
+	if err != nil {
+		return common.Address{}, err
+	}
+	return signedBy(h, signature, e.ProposerAddress)
 }
 
 // Decode parses canonical bytes back into an Envelope.
@@ -340,45 +362,21 @@ func Decode(b []byte) (Envelope, error) {
 	return out, nil
 }
 
-// validateSigners checks the wallet's shape is one a k-of-n P2WSH can have, and
-// that every key is a PUBLIC wallet-level key of one agreed coin (CoinType).
+// validateSigners checks the signer set: the keys agree on one supported coin
+// (CoinType) and pass account.ValidateSigners under that coin's key
+// parameters.
 func (e Envelope) validateSigners() error {
-	n := len(e.ParentXpubs)
-	if n == 0 {
-		return errors.New("envelope names no signers")
+	// Bounded before the keys are encoded, so an envelope naming many keys
+	// costs no work.
+	if n := len(e.ParentXpubs); n > txscript.MaxPubKeysPerMultiSig {
+		return fmt.Errorf("%d signers exceed the OP_CHECKMULTISIG limit of %d", n, txscript.MaxPubKeysPerMultiSig)
 	}
-	if n > MaxSigners {
-		return fmt.Errorf("%d signers exceeds the OP_CHECKMULTISIG limit of %d", n, MaxSigners)
-	}
-	if e.Threshold < 1 || e.Threshold > uint32(n) { // n <= MaxSigners, so the conversion is exact
-		return fmt.Errorf("threshold %d is not a k of %d", e.Threshold, n)
-	}
-	if _, err := e.CoinType(); err != nil {
+	params, err := e.KeyParams()
+	if err != nil {
 		return err
 	}
-	// A signer is its public key up to sign — the X coordinate, bytes 46–78 —
-	// and not the whole serialization. A k-of-n is genuine only if its n
-	// signers are n key holders, and two entries sharing an X coordinate are
-	// one holder whatever else differs. With one point under a different chain
-	// code, whoever holds the private key derives the children of both, since
-	// the chain code is public. P and -P differ only in the parity byte, and
-	// their private keys are d and -d, so whoever holds one holds the other.
-	// Comparing all 78 bytes, or all 33 of the point, would let one party fill
-	// two slots, and the leaf checks in pkg/btc/account and pkg/btc/escrow catch
-	// neither, because both pairs derive different children. An X coordinate
-	// has one encoding, so equal keys are equal bytes here. One holder behind
-	// two unrelated keys is invisible to any comparison; that is the
-	// registry's to prevent.
-	seen := make(map[string]struct{}, n)
-	for i, x := range e.ParentXpubs {
-		if x[45] != 0x02 && x[45] != 0x03 {
-			return fmt.Errorf("parentXpubs[%d] does not carry a compressed public key", i)
-		}
-		pub := string(x[46:])
-		if _, dup := seen[pub]; dup {
-			return fmt.Errorf("parentXpubs[%d] repeats an earlier signer", i)
-		}
-		seen[pub] = struct{}{}
+	if err := account.ValidateSigners(e.XpubStrings(), uint64(e.Threshold), params); err != nil {
+		return fmt.Errorf("checking parentXpubs: %w", err)
 	}
 	return nil
 }
@@ -430,10 +428,10 @@ func walletKeyCoinType(x []byte) (uint32, error) {
 		return 0, fmt.Errorf("at depth %d, want %d (m/87'/coin')", x[4], parentXpubDepth)
 	}
 	child := binary.BigEndian.Uint32(x[9:13])
-	if child < hardenedKeyStart {
+	if child < hdkeychain.HardenedKeyStart {
 		return 0, fmt.Errorf("child number %d is not hardened; the wallet level is m/87'/coin'", child)
 	}
-	coin := child - hardenedKeyStart
+	coin := child - hdkeychain.HardenedKeyStart
 	params, err := account.KeyParamsForCoinType(coin)
 	if err != nil {
 		return 0, fmt.Errorf("coin type %d (child number %#x) is not supported", coin, child)

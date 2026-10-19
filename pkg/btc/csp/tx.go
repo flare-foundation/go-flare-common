@@ -5,7 +5,10 @@ import (
 	"fmt"
 
 	"github.com/btcsuite/btcd/btcutil"
+	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/batch"
 )
 
 // maxSatoshi is the most any amount, or any sum of amounts, can be.
@@ -67,18 +70,10 @@ func (e Envelope) InputSum() uint64 {
 	return sum
 }
 
-// opReturn is OP_RETURN. Spelled out rather than imported so this file keeps
-// depending only on wire.
-const opReturn = 0x6a
-
-// PaymentGroups counts the payments the transaction actually makes.
-//
-// The batch grammar fixes outputs [0..2] as the anchor, the P2A and the nonce
-// OP_RETURN. Everything after is a sequence of payment groups, each OPENED by a
-// reference OP_RETURN, with up to MaxChangeOutputs change outputs closing the
-// transaction. So the number of OP_RETURNs past index 2 is the number of
-// payments — and change, never an OP_RETURN, cannot be miscounted as one,
-// however many change outputs there are.
+// PaymentGroups counts the payments the transaction makes: the payment groups
+// of its batch layout (batch.Parse), each opened by a reference OP_RETURN.
+// Change is never an OP_RETURN, so it cannot be counted as a payment however
+// many change outputs there are.
 //
 // This is what binds the envelope's declared PaymentCount to the transaction.
 // The count decides the range the chain marks settled, so without this check a
@@ -89,14 +84,40 @@ func (e Envelope) PaymentGroups() (uint32, error) {
 	if err != nil {
 		return 0, err
 	}
-	if len(tx.TxOut) < 3 {
-		return 0, fmt.Errorf("batch has %d outputs, fewer than the three the grammar fixes", len(tx.TxOut))
+	b, err := batch.Parse(batch.FromMsgTx(tx), nil)
+	if err != nil {
+		return 0, fmt.Errorf("parsing the batch layout: %w", err)
 	}
-	var n uint32
-	for _, o := range tx.TxOut[3:] {
-		if len(o.PkScript) > 0 && o.PkScript[0] == opReturn {
-			n++
+	return uint32(len(b.Groups)), nil
+}
+
+// Sighashes returns the BIP-143 SIGHASH_ALL digest of every input of the
+// envelope's transaction. witnessScripts[i] is input i's witness script: the
+// input spends a P2WSH output of it worth Inputs[i].ValueSat.
+func (e Envelope) Sighashes(witnessScripts [][]byte) ([][]byte, error) {
+	tx, err := e.Tx()
+	if err != nil {
+		return nil, err
+	}
+	if len(e.Inputs) != len(tx.TxIn) || len(witnessScripts) != len(tx.TxIn) {
+		return nil, fmt.Errorf("%d witness scripts and %d input descriptions for %d inputs",
+			len(witnessScripts), len(e.Inputs), len(tx.TxIn))
+	}
+	prevouts := txscript.NewMultiPrevOutFetcher(nil)
+	for i, in := range e.Inputs {
+		pkScript, err := account.P2WSH(witnessScripts[i])
+		if err != nil {
+			return nil, fmt.Errorf("building the scriptPubKey of input %d: %w", i, err)
+		}
+		prevouts.AddPrevOut(tx.TxIn[i].PreviousOutPoint, wire.NewTxOut(int64(in.ValueSat), pkScript))
+	}
+	hashes := txscript.NewTxSigHashes(tx, prevouts)
+	out := make([][]byte, len(e.Inputs))
+	for i, in := range e.Inputs {
+		out[i], err = txscript.CalcWitnessSigHash(witnessScripts[i], hashes, txscript.SigHashAll, tx, i, int64(in.ValueSat))
+		if err != nil {
+			return nil, fmt.Errorf("computing the sighash of input %d: %w", i, err)
 		}
 	}
-	return n, nil
+	return out, nil
 }

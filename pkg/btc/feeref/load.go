@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/btcsuite/btcd/chaincfg/chainhash"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/btctext"
 )
 
 // BlockReader is the part of a bitcoind client the window needs. Hashes are in
@@ -24,24 +24,6 @@ type BlockReader interface {
 // ErrNotOnChain is returned when the reader's block at the reference height is
 // not the reference block.
 var ErrNotOnChain = errors.New("reference block is not on the best chain")
-
-// displayHash is the RPC (display, byte-reversed) form of a hash in internal
-// byte order — the order an envelope and a txid's bytes use.
-func displayHash(internal [32]byte) string {
-	return chainhash.Hash(internal).String()
-}
-
-// internalHash is the internal byte order of a hash the RPC printed.
-func internalHash(display string) ([32]byte, error) {
-	if len(display) != 2*chainhash.HashSize {
-		return [32]byte{}, fmt.Errorf("block hash %q is not 32 bytes", display)
-	}
-	h, err := chainhash.NewHashFromStr(display)
-	if err != nil {
-		return [32]byte{}, fmt.Errorf("decoding block hash %q: %w", display, err)
-	}
-	return *h, nil
-}
 
 // rpcBlock is the subset of `getblock hash 2` the window reads.
 type rpcBlock struct {
@@ -66,7 +48,7 @@ func parseBlock(raw []byte) (Block, string, error) {
 	if err := dec.Decode(&rb); err != nil {
 		return Block{}, "", fmt.Errorf("decoding block: %w", err)
 	}
-	hash, err := internalHash(rb.Hash)
+	hash, err := btctext.ParseHash(rb.Hash)
 	if err != nil {
 		return Block{}, "", err
 	}
@@ -81,7 +63,7 @@ func parseBlock(raw []byte) (Block, string, error) {
 		if tx.Fee == nil {
 			return Block{}, "", fmt.Errorf("block %s: transaction %s has no fee", rb.Hash, tx.Txid)
 		}
-		fee, err := ParseBTC(tx.Fee.String())
+		fee, err := btctext.ParseAmount(tx.Fee.String())
 		if err != nil {
 			return Block{}, "", fmt.Errorf("block %s: transaction %s: %w", rb.Hash, tx.Txid, err)
 		}
@@ -104,7 +86,7 @@ func LoadWindow(ctx context.Context, r BlockReader, height uint32, hash [32]byte
 	if window == 0 {
 		return nil, errors.New("empty window")
 	}
-	want := displayHash(hash)
+	want := btctext.DisplayHash(hash)
 	got, err := r.FetchBlockHash(ctx, height)
 	if err != nil {
 		return nil, fmt.Errorf("fetching the hash of block %d: %w", height, err)
@@ -124,9 +106,9 @@ func LoadWindow(ctx context.Context, r BlockReader, height uint32, hash [32]byte
 		if err != nil {
 			return nil, err
 		}
-		if !strings.EqualFold(displayHash(b.Hash), next) || b.Height != height-i {
+		if !strings.EqualFold(btctext.DisplayHash(b.Hash), next) || b.Height != height-i {
 			return nil, fmt.Errorf("getblock %s returned block %s at height %d, want height %d",
-				next, displayHash(b.Hash), b.Height, height-i)
+				next, btctext.DisplayHash(b.Hash), b.Height, height-i)
 		}
 		blocks = append(blocks, b)
 		next = prev

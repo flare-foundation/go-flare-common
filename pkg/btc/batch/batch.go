@@ -32,9 +32,13 @@ import (
 )
 
 const (
-	// prefixOutputs is the fixed output prefix before payment groups:
-	// [0] anchor, [1] P2A fee-bump, [2] nonce OP_RETURN.
-	prefixOutputs = 3
+	// PrefixOutputs is the number of outputs every batch opens with, before
+	// its payment groups: [0] the next anchor, [1] the P2A fee-bump output,
+	// [2] the nonce OP_RETURN.
+	PrefixOutputs = 3
+	// P2AValueSat is the value of the P2A fee-bump output: BIP-433's anchor
+	// value, the least a P2A output can hold and stay standard.
+	P2AValueSat = 330
 	// nonceOutputIndex is the index of the nonce OP_RETURN.
 	nonceOutputIndex = 2
 	// noncePayloadLen is the nonce OP_RETURN payload: FLR\0 (4) + uint64 (8).
@@ -44,6 +48,25 @@ const (
 // flrPrefix is the 4-byte "FLR\0" marker distinguishing the Flare nonce OP_RETURN
 // from a payment-reference OP_RETURN.
 var flrPrefix = []byte{0x46, 0x4C, 0x52, 0x00}
+
+// P2AScript is the pay-to-anchor scriptPubKey of output [1], OP_1 <0x4e73>
+// (BIP-433): a keyless output anyone can spend to fee-bump the batch.
+func P2AScript() []byte {
+	return []byte{txscript.OP_1, txscript.OP_DATA_2, 0x4e, 0x73}
+}
+
+// NonceScript is the nonce OP_RETURN of output [2]: OP_RETURN <FLR\0 ‖ nonce>,
+// the nonce big-endian.
+func NonceScript(nonce uint64) []byte {
+	payload := binary.BigEndian.AppendUint64(append([]byte{}, flrPrefix...), nonce)
+	return append([]byte{txscript.OP_RETURN, txscript.OP_DATA_12}, payload...)
+}
+
+// ReferenceScript is the OP_RETURN that opens a payment group: OP_RETURN
+// <reference>.
+func ReferenceScript(reference [32]byte) []byte {
+	return append([]byte{txscript.OP_RETURN, txscript.OP_DATA_32}, reference[:]...)
+}
 
 // Errors returned by the parser. All indicate a transaction that does not match
 // the PMW batch layout.
@@ -121,7 +144,7 @@ func Parse(outputs []Output, changeScript []byte) (*Batch, error) {
 
 	b := &Batch{Nonce: nonce}
 	curIdx := -1 // index in b.Groups of the group currently taking value outputs
-	for i := prefixOutputs; i < len(outputs); i++ {
+	for i := PrefixOutputs; i < len(outputs); i++ {
 		out := outputs[i]
 		ref, ok, err := opReturnData(out.PkScript)
 		if err != nil {

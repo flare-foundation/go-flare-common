@@ -68,8 +68,8 @@ func Derive(
 	if threshold < 1 || threshold > len(xpubs) {
 		return nil, nil, nil, fmt.Errorf("threshold %d out of range for n=%d", threshold, len(xpubs))
 	}
-	if len(xpubs) > 20 {
-		return nil, nil, nil, fmt.Errorf("n=%d exceeds OP_CHECKMULTISIG limit of 20", len(xpubs))
+	if len(xpubs) > txscript.MaxPubKeysPerMultiSig {
+		return nil, nil, nil, fmt.Errorf("n=%d exceeds OP_CHECKMULTISIG limit of %d", len(xpubs), txscript.MaxPubKeysPerMultiSig)
 	}
 
 	// Step 1: derive each leaf pubkey via two CKDpub steps.

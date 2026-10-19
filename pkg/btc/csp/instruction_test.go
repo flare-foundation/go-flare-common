@@ -24,13 +24,43 @@ var proposerKey, _ = crypto.HexToECDSA("4c0883a69102937d6231471b5dbb6204fe512961
 // signature over the envelope's own hash.
 func packageOf(t *testing.T, e csp.Envelope, chainID uint64) []byte {
 	t.Helper()
-	encoded, err := e.Encode()
-	require.NoError(t, err)
 	h, err := e.Hash(chainID)
 	require.NoError(t, err)
 	sig, err := crypto.Sign(accounts.TextHash(h[:]), proposerKey)
 	require.NoError(t, err)
-	return append(append([]byte{}, encoded...), sig...)
+	raw, err := e.Package(sig)
+	require.NoError(t, err)
+	return raw
+}
+
+// An envelope's package is its encoding followed by the signature, and its
+// signer is the proposer it names, on the chain it was signed for.
+func TestEnvelopePackageAndSigner(t *testing.T) {
+	e := sample()
+	e.ProposerAddress = crypto.PubkeyToAddress(proposerKey.PublicKey)
+	h, err := e.Hash(testChainID)
+	require.NoError(t, err)
+	sig, err := crypto.Sign(accounts.TextHash(h[:]), proposerKey)
+	require.NoError(t, err)
+
+	raw, err := e.Package(sig)
+	require.NoError(t, err)
+	encoded, err := e.Encode()
+	require.NoError(t, err)
+	assert.Equal(t, append(encoded, sig...), raw)
+
+	signer, err := e.Signer(sig, testChainID)
+	require.NoError(t, err)
+	assert.Equal(t, e.ProposerAddress, signer)
+
+	_, err = e.Signer(sig, testChainID+1)
+	assert.ErrorContains(t, err, "as its proposer", "a signature for another chain")
+	other := e
+	other.ProposerAddress = common.HexToAddress("0xB0B")
+	_, err = other.Signer(sig, testChainID)
+	assert.ErrorContains(t, err, "as its proposer", "an envelope naming another proposer")
+	_, err = e.Package(sig[:csp.ProposerSigLen-1])
+	assert.ErrorContains(t, err, "signature must be 65 bytes")
 }
 
 // boundPair returns a published package and the instruction that decided on it.

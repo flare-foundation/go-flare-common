@@ -1,12 +1,10 @@
 package account
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/fdc2"
@@ -201,86 +199,10 @@ func (c Configured) Validate(params *chaincfg.Params) error {
 	if c.AccountIndex >= hdkeychain.HardenedKeyStart {
 		return fmt.Errorf("accountIndex %d is in the BIP-32 hardened range (must be < 2^31; the account level is a non-hardened CKDpub child of the parent xpub)", c.AccountIndex)
 	}
-	if err := validateKeysAndThreshold(c.PublicKeys, c.Threshold, params); err != nil {
-		return err
+	if err := ValidateSigners(c.XpubStrings(), c.Threshold, params); err != nil {
+		return fmt.Errorf("checking publicKeys: %w", err)
 	}
 	// Every wallet declares N funded anchor chains at registration, so no
 	// legitimate attestation omits them.
 	return ValidateAnchors(c.Anchors)
-}
-
-// validateKeysAndThreshold checks the multisig key set against the BIP-87
-// limits enforced by Derive (n ≤ 20, 1 ≤ k ≤ n) and BIP-32 well-formedness
-// of each xpub, including the version-byte network identity check that
-// Derive also enforces. Each xpub must be published at the WALLET (parent)
-// level, i.e. BIP-32 depth 2 (m/purpose'/coin'): the account level is a
-// NON-HARDENED child at accountIndex (IBtcAccountConfigured publishes
-// wallet-level parent xpubs). Depth 2 is required so DeriveXpubs
-// produces a coherent derivation chain. Validating here catches mis-bound attestations before any
-// tx-construction code touches the wallet.
-func validateKeysAndThreshold(keys [][]byte, threshold uint64, params *chaincfg.Params) error {
-	if params == nil {
-		return errors.New("params required for xpub network validation")
-	}
-	n := len(keys)
-	if n == 0 {
-		return errors.New("publicKeys must contain at least one key")
-	}
-	if n > txscript.MaxPubKeysPerMultiSig {
-		return fmt.Errorf("n=%d exceeds OP_CHECKMULTISIG limit of %d", n, txscript.MaxPubKeysPerMultiSig)
-	}
-	if threshold < 1 || threshold > uint64(n) {
-		return fmt.Errorf("threshold %d out of range for n=%d (must satisfy 1 ≤ k ≤ n)", threshold, n)
-	}
-	coin, err := CoinTypeFor(params)
-	if err != nil {
-		return err
-	}
-	seen := make(map[string]int, n)
-	for i, k := range keys {
-		key, err := hdkeychain.NewKeyFromString(string(k))
-		if err != nil {
-			return fmt.Errorf("parsing publicKeys[%d] as a base58 extended key: %w", i, err)
-		}
-		if !key.IsForNet(params) {
-			return fmt.Errorf("publicKeys[%d] version byte does not match network %q", i, params.Name)
-		}
-		if key.IsPrivate() {
-			return fmt.Errorf("publicKeys[%d] is a private extended key; publicKeys must carry public (xpub/tpub) keys only", i)
-		}
-		if d := key.Depth(); d != 2 {
-			return fmt.Errorf("publicKeys[%d] is at BIP-32 depth %d, expected wallet-level (parent) depth 2 (m/purpose'/coin'); the account level is a non-hardened child at accountIndex", i, d)
-		}
-		// The depth says the level; the child number says WHICH coin. A key at
-		// m/87'/0' re-serialized as a tpub passes the version check on a test
-		// network and is still a mainnet key: the coin level is hardened, so it is
-		// the child number, not the version bytes, that separates one network's
-		// keys from another's. The chain holds a wallet's key type to the
-		// deployment's network, and the key type names this coin.
-		if ci, want := key.ChildIndex(), hdkeychain.HardenedKeyStart+coin; ci != want {
-			return fmt.Errorf("publicKeys[%d] is published under child number %d, not coin %d' (%d): the wallet-level key on %s is m/87'/%d'", i, ci, coin, want, params.Name, coin)
-		}
-		// Reject duplicate signers, comparing the PUBLIC KEY UP TO SIGN — its X
-		// coordinate — alone. A k-of-n is genuine only if its n signers are n
-		// key holders, and two xpubs sharing an X coordinate are one holder
-		// whatever else differs. With one public key, whoever holds the private
-		// key derives the children of both, since the chain code is public, so
-		// comparing the whole serialization (version, depth, fingerprint, child
-		// number, chain code) would let one party fill two slots. A key and its
-		// negation differ only in the parity byte, and their private keys are d
-		// and -d, so whoever holds one holds the other. Derive's leaf check and
-		// pkg/btc/escrow's catch neither, because both pairs derive different
-		// children. One holder behind two unrelated keys is invisible to any
-		// comparison; that is the registry's to prevent.
-		pub, err := key.ECPubKey()
-		if err != nil {
-			return fmt.Errorf("reading the public key of publicKeys[%d]: %w", i, err)
-		}
-		norm := string(pub.SerializeCompressed()[1:])
-		if j, dup := seen[norm]; dup {
-			return fmt.Errorf("publicKeys[%d] duplicates publicKeys[%d]; every signer must be a distinct key", i, j)
-		}
-		seen[norm] = i
-	}
-	return nil
 }
