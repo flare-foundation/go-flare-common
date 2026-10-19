@@ -1,10 +1,12 @@
 package witness_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 
 	"github.com/btcsuite/btcd/btcec/v2"
+	"github.com/btcsuite/btcd/btcec/v2/ecdsa"
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
@@ -13,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/flare-foundation/go-flare-common/pkg/btc/address"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/witness"
 )
@@ -46,7 +48,7 @@ func newWallet(t *testing.T, n, k int, salt byte) wallet {
 		// envelope's ParentXpubs carries.
 		purpose, err := root.Derive(hdkeychain.HardenedKeyStart + 87)
 		require.NoError(t, err)
-		m, err := purpose.Derive(hdkeychain.HardenedKeyStart + address.CoinTypeTestnet)
+		m, err := purpose.Derive(hdkeychain.HardenedKeyStart + account.CoinTypeTestnet)
 		require.NoError(t, err)
 		pub, err := m.Neuter()
 		require.NoError(t, err)
@@ -57,7 +59,7 @@ func newWallet(t *testing.T, n, k int, salt byte) wallet {
 }
 
 // signer derives machine i's private key for one address.
-func (w wallet) signer(t *testing.T, machine int, accountIndex uint32, chain address.Chain, index uint32) *btcec.PrivateKey {
+func (w wallet) signer(t *testing.T, machine int, accountIndex uint32, chain account.Chain, index uint32) *btcec.PrivateKey {
 	t.Helper()
 	acct, err := w.masters[machine].Derive(accountIndex)
 	require.NoError(t, err)
@@ -74,9 +76,9 @@ func (w wallet) signer(t *testing.T, machine int, accountIndex uint32, chain add
 // address at (chain, index), and the envelope that describes it.
 func spendable(t *testing.T, w wallet, valueSat int64) (csp.Envelope, []byte) {
 	t.Helper()
-	acct, err := address.DeriveAccountXpubs(w.parents, 0, params)
+	acct, err := account.DeriveXpubs(w.parents, 0, params)
 	require.NoError(t, err)
-	_, script, _, err := address.Derive(acct, w.k, address.External, 0, params)
+	_, script, _, err := account.Derive(acct, w.k, account.External, 0, params)
 	require.NoError(t, err)
 
 	prev := chainhash.Hash{0x11}
@@ -93,7 +95,7 @@ func spendable(t *testing.T, w wallet, valueSat int64) (csp.Envelope, []byte) {
 		AccountIndex: 0, RawUnsignedTx: buf,
 		Inputs: []csp.Input{{
 			Txid: [32]byte(prev), Vout: 0, ValueSat: uint64(valueSat),
-			Chain: uint8(address.External), Index: 0,
+			Chain: uint8(account.External), Index: 0,
 		}},
 	}, script
 }
@@ -140,7 +142,7 @@ func signAll(t *testing.T, w wallet, env csp.Envelope, script []byte, machine in
 	for i, in := range env.Inputs {
 		sighash, herr := txscript.CalcWitnessSigHash(script, hashes, txscript.SigHashAll, tx, i, int64(in.ValueSat))
 		require.NoError(t, herr)
-		priv := w.signer(t, machine, env.AccountIndex, address.Chain(in.Chain), in.Index)
+		priv := w.signer(t, machine, env.AccountIndex, account.Chain(in.Chain), in.Index)
 		sig := ecdsaSign(t, priv, sighash)
 		ans.Signatures = append(ans.Signatures, witness.InputSignature{
 			Index: i, Signature: sig, PubKey: priv.PubKey().SerializeCompressed(),
@@ -176,14 +178,19 @@ func TestAssembledWitnessSatisfiesTheScript(t *testing.T) {
 	tx, txid, err := witness.Assemble(env, answers)
 	require.NoError(t, err)
 	assert.NotEqual(t, [32]byte{}, txid)
+	requireSpends(t, tx, script, 100_000)
+}
 
-	pk, err := witness.P2WSH(script)
+// requireSpends runs the script interpreter, with standard relay's flags, over
+// input 0 of tx spending a P2WSH output of witnessScript worth valueSat.
+func requireSpends(t *testing.T, tx *wire.MsgTx, witnessScript []byte, valueSat int64) {
+	t.Helper()
+	pk, err := witness.P2WSH(witnessScript)
 	require.NoError(t, err)
 	prevouts := txscript.NewMultiPrevOutFetcher(nil)
-	prevouts.AddPrevOut(tx.TxIn[0].PreviousOutPoint, wire.NewTxOut(100_000, pk))
-
+	prevouts.AddPrevOut(tx.TxIn[0].PreviousOutPoint, wire.NewTxOut(valueSat, pk))
 	vm, err := txscript.NewEngine(pk, tx, 0,
-		txscript.StandardVerifyFlags, nil, txscript.NewTxSigHashes(tx, prevouts), 100_000, prevouts)
+		txscript.StandardVerifyFlags, nil, txscript.NewTxSigHashes(tx, prevouts), valueSat, prevouts)
 	require.NoError(t, err)
 	require.NoError(t, vm.Execute(), "the script interpreter must accept the assembled witness")
 }
@@ -214,21 +221,13 @@ func TestExtraSignaturesAreTrimmed(t *testing.T) {
 
 	// dummy + 2 signatures + script.
 	assert.Len(t, tx.TxIn[0].Witness, 4)
-
-	pk, err := witness.P2WSH(script)
-	require.NoError(t, err)
-	prevouts := txscript.NewMultiPrevOutFetcher(nil)
-	prevouts.AddPrevOut(tx.TxIn[0].PreviousOutPoint, wire.NewTxOut(100_000, pk))
-	vm, err := txscript.NewEngine(pk, tx, 0,
-		txscript.StandardVerifyFlags, nil, txscript.NewTxSigHashes(tx, prevouts), 100_000, prevouts)
-	require.NoError(t, err)
-	require.NoError(t, vm.Execute())
+	requireSpends(t, tx, script, 100_000)
 }
 
-// TestForeignSignatureIsRejected: a signature from a key outside the wallet's
-// script has no slot to sit in, and assembly must say so rather than drop it
-// silently — a dropped signature reads later as a machine that never answered.
-func TestForeignSignatureIsRejected(t *testing.T) {
+// TestForeignSignatureIsLeftOut: a signature from a key outside the wallet's
+// script has no slot to sit in. It is left out, and named when the input falls
+// short of k.
+func TestForeignSignatureIsLeftOut(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
 	other := newWallet(t, 3, 2, 0xA5)
 	env, script := spendable(t, w, 100_000)
@@ -238,25 +237,84 @@ func TestForeignSignatureIsRejected(t *testing.T) {
 		signAll(t, other, env, script, 0),
 	}
 	_, _, err := witness.Assemble(env, answers)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "not in the wallet's script")
+	require.ErrorIs(t, err, witness.ErrNotEnoughSignatures)
+	assert.ErrorContains(t, err, "not in the wallet's script")
 }
 
-// TestCorruptSignatureIsRejected: assembly verifies before it assembles, so a
-// signature that does not match the sighash is refused here rather than by the
-// mempool, whose message would be about the script and send the reader to
-// entirely the wrong place.
-func TestCorruptSignatureIsRejected(t *testing.T) {
+// corrupted returns machine's answer with its first signature altered so that
+// it still parses but no longer verifies.
+func corrupted(t *testing.T, w wallet, env csp.Envelope, script []byte, machine int) witness.Answer {
+	t.Helper()
+	a := signAll(t, w, env, script, machine)
+	a.Signatures[0].Signature[len(a.Signatures[0].Signature)-1] ^= 0x01
+	return a
+}
+
+// TestCorruptSignatureIsLeftOut: a signature that does not verify against the
+// sighash is left out rather than placed in a witness the mempool would refuse,
+// and named when the input falls short of k.
+func TestCorruptSignatureIsLeftOut(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
 	env, script := spendable(t, w, 100_000)
 
-	bad := signAll(t, w, env, script, 1)
-	// Flip a byte inside the DER body, keeping it parseable.
-	bad.Signatures[0].Signature[len(bad.Signatures[0].Signature)-1] ^= 0x01
+	_, _, err := witness.Assemble(env, []witness.Answer{signAll(t, w, env, script, 0), corrupted(t, w, env, script, 1)})
+	require.ErrorIs(t, err, witness.ErrNotEnoughSignatures)
+	assert.ErrorContains(t, err, "does not verify")
+}
 
-	_, _, err := witness.Assemble(env, []witness.Answer{signAll(t, w, env, script, 0), bad})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "does not verify")
+// TestBadSignatureDoesNotBlockAssembly: k verified signatures assemble even
+// when another machine's signature is bad.
+func TestBadSignatureDoesNotBlockAssembly(t *testing.T) {
+	w := newWallet(t, 3, 2, 0x00)
+	env, script := spendable(t, w, 100_000)
+
+	tx, _, err := witness.Assemble(env, []witness.Answer{
+		signAll(t, w, env, script, 0),
+		corrupted(t, w, env, script, 1),
+		signAll(t, w, env, script, 2),
+	})
+	require.NoError(t, err)
+	requireSpends(t, tx, script, 100_000)
+}
+
+// TestHighSSignatureIsNormalised: a high-S signature verifies, but standard
+// relay refuses it, so assembly places its low-S form in the witness.
+func TestHighSSignatureIsNormalised(t *testing.T) {
+	w := newWallet(t, 3, 2, 0x00)
+	env, script := spendable(t, w, 100_000)
+
+	high := signAll(t, w, env, script, 0)
+	high.Signatures[0].Signature = highS(t, high.Signatures[0].Signature)
+
+	tx, _, err := witness.Assemble(env, []witness.Answer{high, signAll(t, w, env, script, 2)})
+	require.NoError(t, err)
+	requireSpends(t, tx, script, 100_000)
+}
+
+// highS returns the DER signature with S replaced by N-S: the same signature
+// in its high-S form.
+func highS(t *testing.T, der []byte) []byte {
+	t.Helper()
+	sig, err := ecdsa.ParseDERSignature(der)
+	require.NoError(t, err)
+	r, s := sig.R(), sig.S()
+	s.Negate()
+	require.True(t, s.IsOverHalfOrder(), "the negated S is not high")
+	rb, sb := derInteger(r.Bytes()), derInteger(s.Bytes())
+	out := []byte{0x30, byte(4 + len(rb) + len(sb)), 0x02, byte(len(rb))}
+	out = append(out, rb...)
+	out = append(out, 0x02, byte(len(sb)))
+	return append(out, sb...)
+}
+
+// derInteger is the DER content of a non-negative big-endian integer: leading
+// zero bytes dropped, and one added back when the top bit is set.
+func derInteger(b [32]byte) []byte {
+	v := bytes.TrimLeft(b[:], "\x00")
+	if len(v) == 0 || v[0]&0x80 != 0 {
+		v = append([]byte{0x00}, v...)
+	}
+	return v
 }
 
 // The envelope is the facilitator's only source of keys, so a package naming a

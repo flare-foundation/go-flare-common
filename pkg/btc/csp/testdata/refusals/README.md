@@ -15,9 +15,9 @@ Each file is a variant of `../envelope_layout.hex`, which every decoder must
 | `trailing_byte.hex` | the layout vector plus one `0x00` byte | two byte strings would decode to one message |
 | `trailing_bytes.hex` | the layout vector plus 31 `0x00` bytes (not a whole word) | as above |
 | `appended_word.hex` | the layout vector plus one zero 32-byte word | as above; a lenient decoder ignores a whole trailing word |
-| `appended_field.hex` | the fixture encoded as the tuple with one more `bytes32` (`0x…ff`) after `accountHash` (`cast abi-encode`) | a layout with an appended field: an old decoder reads the head and ignores the tail, and only the re-encoding (whose offsets are 32 lower) shows it |
+| `appended_field.hex` | the fixture encoded as the tuple with one more `bytes32` (`0x…ff`) after `accountHash` (`cast abi-encode`) | a layout with an appended field: a lenient decoder reads the head and ignores the tail, and only the re-encoding (whose offsets are 32 lower) shows it |
 | `zero_fee_reference.hex` | the fixture with `feeReferenceBlockHash`, `feeReferenceHeight` and `feeReferenceRate` all zero (`cast abi-encode`) | canonical, but it carries a transaction and names no fee reference to judge it against |
-| `with_version.hex` | the fixture encoded with a leading `uint16 version = 3` (the earlier layout; `cast abi-encode`) | the version word is gone; the old layout must not be read as the new one |
+| `with_version.hex` | the fixture encoded with a leading `uint16 version = 3` (`cast abi-encode`) | a layout that leads with a version word must not be read as this one |
 
 The layout vector and the three `cast`-encoded refusals were produced by
 Foundry's `cast abi-encode`, independently of go-ethereum. `TestDecodeRefusesSharedVectors`

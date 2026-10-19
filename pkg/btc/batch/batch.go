@@ -1,35 +1,31 @@
-// Package batch parses a Flare PMW batch Bitcoin transaction into its batch nonce
-// and ordered payment groups. The batch layout is a protocol invariant shared by
-// the proposer (which builds batches), the relay client, and the FDC verifiers
-// (which read them), so the grammar lives here as a single source of truth.
+// Package batch parses a batch Bitcoin transaction into its nonce and ordered
+// payment groups, and matches a group against the payment it should make.
 //
 // Transaction output layout:
 //
-//	[0]   next anchor UTXO (chain continuation)
+//	[0]   next anchor UTXO
 //	[1]   P2A fee-bump output (BIP-433)
 //	[2]   nonce OP_RETURN: OP_RETURN <FLR\0><uint64 big-endian nonce>
-//	[3…]  payment groups, in instruction order, then the change outputs (0, 1 or
-//	      several — see ParseBatchWithChange)
+//	[3…]  payment groups, in instruction order, then the change outputs
 //
-// Payment-group grammar (parsed left-to-right from index 3): an OP_RETURN opens a
-// new group (its payload is that payment's reference); the value outputs that
-// follow attach to the current group until the next OP_RETURN. Trailing change
-// outputs land in the last group unless the caller supplies the change script
-// (ParseBatchWithChange) — the matcher (Match) filters a group's outputs by the
-// expected recipient, and the grammar guarantees a recipient script is never the
-// change script, so change is excluded either way. Keeping the change script
-// optional keeps the parser usable by callers that cannot derive it.
+// An OP_RETURN opens a payment group, its payload being the payment's
+// reference, and the value outputs that follow belong to that group until the
+// next OP_RETURN. Every OP_RETURN must push exactly one payload, minimally
+// encoded. Change outputs land in the last group unless the caller supplies the
+// change script (ParseBatchWithChange). Match counts only outputs paying the
+// expected recipient, so change stays out of a match as long as no recipient
+// is the change script, which the caller must ensure.
 //
-// The parser operates on a neutral []Output slice so callers can feed it either a
-// live transaction (via FromMsgTx) or reconstructed outputs (e.g. from an indexer
-// database). It validates layout only; matching a group against the on-chain
-// instruction is Match's / the caller's job.
+// The parser takes a neutral []Output slice, so callers can feed it a live
+// transaction (FromMsgTx) or outputs reconstructed from an index. It checks the
+// layout only.
 package batch
 
 import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
@@ -52,9 +48,12 @@ var flrPrefix = []byte{0x46, 0x4C, 0x52, 0x00}
 // Errors returned by the parser. All indicate a transaction that does not match
 // the PMW batch layout.
 var (
-	ErrTooFewOutputs    = errors.New("btcbatch: transaction has fewer than the 3 prefix outputs")
-	ErrNonceOpReturn    = errors.New("btcbatch: output[2] is not a valid Flare nonce OP_RETURN")
-	ErrValueBeforeGroup = errors.New("btcbatch: value output before the first payment group")
+	ErrTooFewOutputs    = errors.New("transaction has fewer than the 3 prefix outputs")
+	ErrNonceOpReturn    = errors.New("output[2] is not a valid Flare nonce OP_RETURN")
+	ErrValueBeforeGroup = errors.New("value output before the first payment group")
+	// ErrOpReturnNotCanonical is an OP_RETURN that does not push exactly one
+	// payload in its minimal encoding.
+	ErrOpReturnNotCanonical = errors.New("OP_RETURN does not push exactly one minimally encoded payload")
 )
 
 // Output is one transaction output: its locking script and value in satoshis.
@@ -98,8 +97,8 @@ func ParseNonce(outputs []Output) (uint64, error) {
 	if len(outputs) <= nonceOutputIndex {
 		return 0, ErrTooFewOutputs
 	}
-	data, ok := opReturnData(outputs[nonceOutputIndex].PkScript)
-	if !ok || len(data) != noncePayloadLen || !bytes.Equal(data[:len(flrPrefix)], flrPrefix) {
+	data, ok, err := opReturnData(outputs[nonceOutputIndex].PkScript)
+	if err != nil || !ok || len(data) != noncePayloadLen || !bytes.Equal(data[:len(flrPrefix)], flrPrefix) {
 		return 0, ErrNonceOpReturn
 	}
 	return binary.BigEndian.Uint64(data[len(flrPrefix):]), nil
@@ -112,22 +111,14 @@ func ParseBatch(outputs []Output) (*Batch, error) {
 	return ParseBatchWithChange(outputs, nil)
 }
 
-// ParseBatchWithChange parses outputs the same way, but routes every output
+// ParseBatchWithChange parses outputs like ParseBatch, but routes every output
 // paying changeScript into Batch.Change instead of the current group.
 //
-// WHY A CALLER WOULD WANT THAT. Change is identified by its SCRIPT, never by its
-// position or by how many outputs there are. A batch may emit SEVERAL change
-// outputs — sized on the denomination ladder — so that the confirmed pool it
-// leaves behind is wide enough for the next batch to fund itself without
-// spending an unconfirmed coin (which BIP-431 forbids for a batch that must stay
-// fee-bumpable). Change-blind parsing folds those outputs into the last group,
-// where they are merely ignored by Match; that is fine for reading a payment,
-// and not fine for judging a proposal, because "this group carries value that
-// does not pay its recipient" is exactly the check that catches a batch paying
-// someone else.
-//
-// changeScript nil parses exactly as before, so callers that do not know the
-// wallet's change address are unaffected.
+// A batch may pay change to several outputs, so change is recognised by its
+// script, not its position. Judging a proposal needs the change separated: a
+// group carrying value that does not pay its recipient is how a batch paying
+// someone else shows. A nil changeScript leaves change in the last group, as
+// ParseBatch does.
 func ParseBatchWithChange(outputs []Output, changeScript []byte) (*Batch, error) {
 	nonce, err := ParseNonce(outputs)
 	if err != nil {
@@ -138,7 +129,11 @@ func ParseBatchWithChange(outputs []Output, changeScript []byte) (*Batch, error)
 	curIdx := -1 // index in b.Groups of the group currently taking value outputs
 	for i := prefixOutputs; i < len(outputs); i++ {
 		out := outputs[i]
-		if ref, ok := opReturnData(out.PkScript); ok {
+		ref, ok, err := opReturnData(out.PkScript)
+		if err != nil {
+			return nil, fmt.Errorf("output %d: %w", i, err)
+		}
+		if ok {
 			b.Groups = append(b.Groups, Group{Reference: ref})
 			curIdx = len(b.Groups) - 1
 			continue
@@ -155,16 +150,21 @@ func ParseBatchWithChange(outputs []Output, changeScript []byte) (*Batch, error)
 	return b, nil
 }
 
-// opReturnData returns the concatenated pushed data of an OP_RETURN script and
-// true, or (nil, false) if the script is not an OP_RETURN. An OP_RETURN whose
-// pushes cannot be parsed yields empty data (still reported as an OP_RETURN).
-func opReturnData(pkScript []byte) ([]byte, bool) {
+// opReturnData returns the payload of an OP_RETURN script and true, or false
+// for any other script. An OP_RETURN that does not push exactly one payload in
+// its minimal encoding is ErrOpReturnNotCanonical, so no two scripts carry the
+// same payload.
+func opReturnData(pkScript []byte) ([]byte, bool, error) {
 	if len(pkScript) == 0 || pkScript[0] != txscript.OP_RETURN {
-		return nil, false
+		return nil, false, nil
 	}
 	pushes, err := txscript.PushedData(pkScript)
-	if err != nil {
-		return nil, true
+	if err != nil || len(pushes) != 1 {
+		return nil, true, ErrOpReturnNotCanonical
 	}
-	return bytes.Join(pushes, nil), true
+	canonical, err := txscript.NewScriptBuilder().AddOp(txscript.OP_RETURN).AddData(pushes[0]).Script()
+	if err != nil || !bytes.Equal(canonical, pkScript) {
+		return nil, true, ErrOpReturnNotCanonical
+	}
+	return pushes[0], true, nil
 }

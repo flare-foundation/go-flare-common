@@ -82,7 +82,7 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 
 	"github.com/flare-foundation/go-flare-common/pkg/abicoder"
-	"github.com/flare-foundation/go-flare-common/pkg/btc/address"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/signing"
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/tee"
 )
@@ -172,7 +172,7 @@ type Escrow = tee.TeeStructsCspEscrow
 //   - RawUnsignedTx is the NON-WITNESS serialization, which is also the txid
 //     preimage — so committing to the envelope pins the txid directly rather
 //     than by derivation. This is a serialization choice, not a
-//     transaction-type choice: every transaction in this design is SegWit.
+//     transaction-type choice: every transaction an envelope describes is SegWit.
 //   - Escrow is present only for the ESCROW instruction kinds. A zero value
 //     means the proposal creates or spends no HTLC, which is every payment and
 //     every consolidation.
@@ -243,8 +243,25 @@ func (e Envelope) Validate() error {
 	if len(e.Inputs) > MaxInputs {
 		return fmt.Errorf("%d inputs exceeds the %d cap", len(e.Inputs), MaxInputs)
 	}
+	// The transaction must parse and spend exactly the inputs the envelope
+	// describes, so TxidOf, the commitment and every sighash are defined.
+	tx, err := Tx(e)
+	if err != nil {
+		return err
+	}
+	if len(tx.TxIn) != len(e.Inputs) {
+		return fmt.Errorf("transaction spends %d inputs but the envelope describes %d", len(tx.TxIn), len(e.Inputs))
+	}
 	escrowInputs := 0
+	var inputTotal uint64
 	for i, in := range e.Inputs {
+		if op := tx.TxIn[i].PreviousOutPoint; [32]byte(op.Hash) != in.Txid || op.Index != in.Vout {
+			return fmt.Errorf("input %d: the transaction spends %s, the envelope describes %x:%d", i, op, in.Txid, in.Vout)
+		}
+		if in.ValueSat > maxSatoshi-inputTotal {
+			return fmt.Errorf("input values up to input %d total more than %d", i, maxSatoshi)
+		}
+		inputTotal += in.ValueSat
 		if in.Chain > 1 {
 			return fmt.Errorf("input %d has chain %d, want 0 (external) or 1 (internal)", i, in.Chain)
 		}
@@ -328,19 +345,14 @@ func (e Envelope) Hash(chainID uint64) (common.Hash, error) {
 //
 // Only the canonical encoding is accepted: the bytes are decoded, encoded
 // again, and must come back identical. This is the envelope's only format
-// guard — there is no version. Trailing bytes, an appended word (the shape of
-// an envelope with a field this layout does not have), non-minimal padding and
-// aliased offsets all re-encode to something else and are refused. If two byte
-// strings could decode to one message, the hash would no longer identify the
-// message.
-// errNotAnEnvelope marks bytes that are not an ABI encoding of the envelope at
-// all, as opposed to an encoding of one this package refuses.
-var errNotAnEnvelope = errors.New("decoding envelope")
-
+// guard. Trailing bytes, an appended word (the shape of an envelope with a
+// field this layout does not have), non-minimal padding and aliased offsets all
+// re-encode to something else and are refused. If two byte strings could
+// decode to one message, the hash would no longer identify the message.
 func Decode(b []byte) (Envelope, error) {
 	raw, err := abicoder.Decode[tee.TeeStructsCspEnvelope](envelopeArgument, b)
 	if err != nil {
-		return Envelope{}, fmt.Errorf("%w: %w", errNotAnEnvelope, err)
+		return Envelope{}, fmt.Errorf("decoding envelope: %w", err)
 	}
 	out := Envelope(raw)
 	// Encode validates, so nothing this package would refuse to encode
@@ -380,7 +392,7 @@ func (e Envelope) validateSigners() error {
 	// the chain code is public. P and -P differ only in the parity byte, and
 	// their private keys are d and -d, so whoever holds one holds the other.
 	// Comparing all 78 bytes, or all 33 of the point, would let one party fill
-	// two slots, and the leaf checks in pkg/btc/address and pkg/btc/htlc catch
+	// two slots, and the leaf checks in pkg/btc/account and pkg/btc/htlc catch
 	// neither, because both pairs derive different children. An X coordinate
 	// has one encoding, so equal keys are equal bytes here. One holder behind
 	// two unrelated keys is invisible to any comparison; that is the
@@ -450,7 +462,7 @@ func walletKeyCoinType(x []byte) (uint32, error) {
 		return 0, fmt.Errorf("child number %d is not hardened; the wallet level is m/87'/coin'", child)
 	}
 	coin := child - hardenedKeyStart
-	params, err := address.KeyParamsForCoinType(coin)
+	params, err := account.KeyParamsForCoinType(coin)
 	if err != nil {
 		return 0, fmt.Errorf("coin type %d (child number %#x) is not supported", coin, child)
 	}
@@ -462,7 +474,7 @@ func walletKeyCoinType(x []byte) (uint32, error) {
 }
 
 // XpubStrings returns ParentXpubs in their base58check form, in the same
-// order — the form pkg/btc/address derives from.
+// order — the form pkg/btc/account derives from.
 func (e Envelope) XpubStrings() []string {
 	out := make([]string, len(e.ParentXpubs))
 	for i, x := range e.ParentXpubs {
@@ -499,11 +511,11 @@ func DecodeXpub(s string) ([]byte, error) {
 // the keys' coin (CoinType). It is for KEY handling — deriving, checking
 // version bytes — and not for address encoding: every test network shares coin
 // type 1 and tpub, but not the bech32 HRP, so anything that renders an address
-// needs its own network (address.NetworksForCoinType), not this.
+// needs its own network (account.NetworksForCoinType), not this.
 func (e Envelope) KeyParams() (*chaincfg.Params, error) {
 	coin, err := e.CoinType()
 	if err != nil {
 		return nil, err
 	}
-	return address.KeyParamsForCoinType(coin)
+	return account.KeyParamsForCoinType(coin)
 }

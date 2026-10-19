@@ -50,22 +50,13 @@ const minTimeout int64 = 500_000_000
 //	    OP_k <sortedMultisigKeys...> OP_n OP_CHECKMULTISIG
 //	OP_ENDIF
 //
-// The OP_SIZE preimage-length check (which aligns the script with the
-// miniscript form) prevents non-32-byte preimage forgeries; escrows
-// always use 32-byte SHA256 preimages, so this is a tightening of
-// invariants, not a behavior change.
+// OP_SIZE requires the preimage to be exactly 32 bytes, as miniscript's
+// sha256 fragment does. The bytes are emitted by hand rather than through a
+// miniscript compiler; TestHTLCTestVectors pins them.
 //
-// The miniscript form gives static-analysis guarantees (type-checking,
-// satisfaction-weight bounds, no malleability). We emit the bytes by hand
-// to avoid depending on an unaudited miniscript compiler in the critical
-// path; equivalence to the miniscript-compiled output is asserted by
-// TestHTLCMatchesMiniscript in this package.
-//
-// BIP-110/444 note: this script is consumed as a P2WSH **witness script**.
-// BIP-110's `OP_IF`/`OP_NOTIF` ban applies only to Tapscript, so the
-// OP_IF/OP_ELSE branching used here is exempt. If this HTLC is ever
-// migrated to Tapscript, split the two spend paths into separate
-// tapleaves instead of branching with OP_IF inside one leaf.
+// The script is a P2WSH witness script. BIP-110's OP_IF/OP_NOTIF ban applies
+// only to Tapscript, so the OP_IF/OP_ELSE branching here is unaffected; a
+// Tapscript version would put the two spend paths in separate leaves.
 //
 // preimageHash is SHA256(preimage), 32 bytes.
 // custodianPubKey is the compressed public key of the custodian (33 bytes).

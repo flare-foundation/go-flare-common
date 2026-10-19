@@ -1,4 +1,4 @@
-package address
+package account
 
 import (
 	"bytes"
@@ -15,7 +15,7 @@ import (
 // generateTestXpubs produces n deterministic account-level xpubs at the
 // non-hardened account m/87'/0'/0 (BIP-87) from fixed seeds:
 // two hardened levels to the wallet-level parent m/87'/0', then the
-// NON-hardened account child via DeriveAccountXpubs — the production shape.
+// NON-hardened account child via DeriveXpubs — the production shape.
 // Reproducible across test runs.
 func generateTestXpubs(t *testing.T, params *chaincfg.Params, n int) []string {
 	t.Helper()
@@ -39,19 +39,19 @@ func generateTestXpubs(t *testing.T, params *chaincfg.Params, n int) []string {
 		}
 		parents[i] = xpub.String()
 	}
-	acctXpubs, err := DeriveAccountXpubs(parents, 0, params) // account 0, NON-hardened
+	acctXpubs, err := DeriveXpubs(parents, 0, params) // account 0, NON-hardened
 	if err != nil {
-		t.Fatalf("DeriveAccountXpubs: %v", err)
+		t.Fatalf("DeriveXpubs: %v", err)
 	}
 	return acctXpubs
 }
 
-// TestDeriveAccountXpubs_NonHardenedStep proves the account-level xpub is the
+// TestDeriveXpubsNonHardenedStep proves the account-level xpub is the
 // NON-HARDENED CKDpub child of the published wallet-level (parent) xpub at
 // accountIndex, and that the resulting
 // account xpub feeds Derive to a real address. Also pins the hardened-range
 // rejection (accountIndex >= 2^31 cannot be derived from a public parent).
-func TestDeriveAccountXpubs_NonHardenedStep(t *testing.T) {
+func TestDeriveXpubsNonHardenedStep(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	const accountIndex = 7
 
@@ -71,9 +71,9 @@ func TestDeriveAccountXpubs_NonHardenedStep(t *testing.T) {
 		t.Fatalf("neuter: %v", err)
 	}
 
-	got, err := DeriveAccountXpubs([]string{parentXpub.String()}, accountIndex, params)
+	got, err := DeriveXpubs([]string{parentXpub.String()}, accountIndex, params)
 	if err != nil {
-		t.Fatalf("DeriveAccountXpubs: %v", err)
+		t.Fatalf("DeriveXpubs: %v", err)
 	}
 
 	// Independently derive the expected account xpub: parent / accountIndex,
@@ -92,7 +92,7 @@ func TestDeriveAccountXpubs_NonHardenedStep(t *testing.T) {
 	}
 
 	// accountIndex in the hardened range is unreachable from a public parent.
-	if _, err := DeriveAccountXpubs([]string{parentXpub.String()}, 1<<31, params); err == nil {
+	if _, err := DeriveXpubs([]string{parentXpub.String()}, 1<<31, params); err == nil {
 		t.Error("expected reject for accountIndex >= 2^31 (hardened range)")
 	}
 }
@@ -293,19 +293,19 @@ func TestDerive_ValidationErrors(t *testing.T) {
 	}
 }
 
-// TestDeriveAccountXpubs_Errors covers the reachable failure branches of
-// DeriveAccountXpubs: an unparseable parent xpub and a well-formed parent xpub
+// TestDeriveXpubsErrors covers the reachable failure branches of
+// DeriveXpubs: an unparseable parent xpub and a well-formed parent xpub
 // for the wrong network. (The hardened-range guard is covered in
-// TestDeriveAccountXpubs_NonHardenedStep.)
-func TestDeriveAccountXpubs_Errors(t *testing.T) {
+// TestDeriveXpubsNonHardenedStep.)
+func TestDeriveXpubsErrors(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 
-	if _, err := DeriveAccountXpubs([]string{"not-a-valid-xpub"}, 0, params); err == nil {
+	if _, err := DeriveXpubs([]string{"not-a-valid-xpub"}, 0, params); err == nil {
 		t.Error("expected error for unparseable parent xpub")
 	}
 
 	mainnetXpubs := generateTestXpubs(t, &chaincfg.MainNetParams, 1)
-	if _, err := DeriveAccountXpubs(mainnetXpubs, 0, params); err == nil {
+	if _, err := DeriveXpubs(mainnetXpubs, 0, params); err == nil {
 		t.Error("expected error for parent xpub whose network version does not match params")
 	}
 }
@@ -332,8 +332,8 @@ func TestDerive_RejectsPrivateKey(t *testing.T) {
 	if _, _, _, err := Derive([]string{privStr}, 1, External, 0, params); err == nil {
 		t.Error("Derive: expected rejection of a private extended key")
 	}
-	if _, err := DeriveAccountXpubs([]string{privStr}, 0, params); err == nil {
-		t.Error("DeriveAccountXpubs: expected rejection of a private extended key")
+	if _, err := DeriveXpubs([]string{privStr}, 0, params); err == nil {
+		t.Error("DeriveXpubs: expected rejection of a private extended key")
 	}
 }
 
@@ -359,9 +359,9 @@ func TestDerive_RejectsDuplicateKeys(t *testing.T) {
 func TestDerive_KnownAnswerAddress(t *testing.T) {
 	params := &chaincfg.MainNetParams
 	parents := generateTestXpubs(t, params, 3)
-	acct, err := DeriveAccountXpubs(parents, 0, params)
+	acct, err := DeriveXpubs(parents, 0, params)
 	if err != nil {
-		t.Fatalf("DeriveAccountXpubs: %v", err)
+		t.Fatalf("DeriveXpubs: %v", err)
 	}
 
 	addr, _, _, err := Derive(acct, 2, External, 0, params)
@@ -434,8 +434,8 @@ func independentP2WSHAddress(t *testing.T, acctXpubs []string, k int, chain Chai
 // TestDerive_LargeN exercises the n=17..20 range that triggers the
 // AddInt64 minimal scriptNum push path (vs. OP_1..OP_16). A regression
 // to byte(OP_1-1+x) would emit OP_NOP (0x61) for n=17, OP_VER (0x62)
-// for n=18, etc., yielding an unspendable script. n up to 20 is supported;
-// see the matching fix in htlc.go.
+// for n=18, etc., yielding an unspendable script. htlc.BuildScript encodes
+// k and n the same way.
 func TestDerive_LargeN(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 

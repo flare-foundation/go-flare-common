@@ -1,6 +1,7 @@
 package csp_test
 
 import (
+	"bytes"
 	"encoding/hex"
 	"os"
 	"strings"
@@ -16,7 +17,7 @@ import (
 )
 
 // proposerKey signs the packages these tests build. The envelope names the
-// matching address, because BindPackage now requires the two to agree.
+// matching address, because BindPackage requires the two to agree.
 var proposerKey, _ = crypto.HexToECDSA("4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318")
 
 // packageOf returns what a proposer publishes: the envelope followed by its
@@ -74,9 +75,8 @@ func TestBindPackageAcceptsTheDecidedPackage(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// A bare envelope is what the store held before proposals were committed to.
-// It must no longer bind: the signature is what says the proposal is the work
-// of the party being paid for it.
+// A bare envelope does not bind: the signature is what says the proposal is the
+// work of the party being paid for it.
 func TestBindPackageRejectsAnUnsignedProposal(t *testing.T) {
 	e := sample()
 	e.ProposerAddress = crypto.PubkeyToAddress(proposerKey.PublicKey)
@@ -88,7 +88,7 @@ func TestBindPackageRejectsAnUnsignedProposal(t *testing.T) {
 		PackageHash: crypto.Keccak256Hash(encoded),
 	}
 	_, err = in.BindPackage(encoded, testChainID)
-	assert.Error(t, err, "an unsigned proposal was accepted for signing")
+	assert.ErrorIs(t, err, csp.ErrUnsignedPackage, "an unsigned proposal was accepted for signing")
 }
 
 // The theft this check prevents: republishing a rival's envelope under your own
@@ -123,7 +123,7 @@ func TestBindPackageRejectsASubstitutedProposal(t *testing.T) {
 
 	tampered := sample()
 	tampered.ProposerAddress = crypto.PubkeyToAddress(proposerKey.PublicKey)
-	tampered.RawUnsignedTx = append(tampered.RawUnsignedTx, 0xff)
+	tampered.RawUnsignedTx[len(tampered.RawUnsignedTx)-1] ^= 0x01 // the locktime
 	_, err := in.BindPackage(packageOf(t, tampered, testChainID), testChainID)
 	assert.Error(t, err, "a proposal with different transaction bytes was accepted")
 
@@ -180,19 +180,38 @@ func TestKeysForSelectsThisMachine(t *testing.T) {
 	assert.Empty(t, in.KeysFor(common.HexToAddress("0xDEAD")))
 }
 
-// A signed package whose envelope names no fee reference is refused for that,
-// not for the bare-envelope fallback's ABI mismatch.
+// A signed package whose envelope names no fee reference is refused for that.
 func TestSplitPackageReportsTheEnvelopesRefusal(t *testing.T) {
 	b, err := os.ReadFile("testdata/refusals/zero_fee_reference.hex")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	env, err := hex.DecodeString(strings.Join(strings.Fields(string(b)), ""))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pkg := append(env, make([]byte, csp.ProposerSigLen)...)
-	if _, _, err := csp.SplitPackage(pkg); err == nil || !strings.Contains(err.Error(), "fee reference") {
-		t.Fatalf("SplitPackage = %v, want the missing fee reference", err)
+	require.NoError(t, err)
+	_, _, err = csp.SplitPackage(append(env, make([]byte, csp.ProposerSigLen)...))
+	require.ErrorContains(t, err, "fee reference")
+}
+
+// A package is the envelope's encoding, a whole number of words, followed by
+// the signature; anything else carries no signature.
+func TestSplitPackageRequiresTheSignature(t *testing.T) {
+	e := sample()
+	encoded, err := e.Encode()
+	require.NoError(t, err)
+	sig := bytes.Repeat([]byte{0x5a}, csp.ProposerSigLen)
+
+	got, gotSig, err := csp.SplitPackage(append(append([]byte{}, encoded...), sig...))
+	require.NoError(t, err)
+	reencoded, err := got.Encode()
+	require.NoError(t, err)
+	assert.Equal(t, encoded, reencoded)
+	assert.Equal(t, sig, gotSig)
+
+	for name, raw := range map[string][]byte{
+		"bare envelope":        encoded,
+		"one byte short":       append(append([]byte{}, encoded...), sig[1:]...),
+		"one byte over":        append(append(append([]byte{}, encoded...), sig...), 0x00),
+		"shorter than the sig": sig[:10],
+	} {
+		_, _, err := csp.SplitPackage(raw)
+		assert.ErrorIs(t, err, csp.ErrUnsignedPackage, name)
 	}
 }

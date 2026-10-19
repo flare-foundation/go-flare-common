@@ -7,7 +7,7 @@ import (
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/stretchr/testify/require"
 
-	"github.com/flare-foundation/go-flare-common/pkg/btc/address"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/htlc"
 )
 
@@ -46,7 +46,7 @@ func TestForWalletAppliesTheAccountStep(t *testing.T) {
 		PreimageHash:    [32]byte{0xAB},
 		CustodianPubKey: makeKey(t),
 		Timeout:         1_800_000_000,
-		Chain:           address.External,
+		Chain:           account.External,
 		Index:           32,
 	}
 
@@ -56,7 +56,7 @@ func TestForWalletAppliesTheAccountStep(t *testing.T) {
 	// The same terms, but with the account step already applied by the caller
 	// and then applied AGAIN inside — a different address, which is what a
 	// mismatched caller would produce.
-	accountLevel, err := address.DeriveAccountXpubs(parents, 0, params)
+	accountLevel, err := account.DeriveXpubs(parents, 0, params)
 	require.NoError(t, err)
 	_, viaAccount, err := htlc.ForWallet(accountLevel, 0, 2, terms, params)
 	require.NoError(t, err)

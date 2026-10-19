@@ -208,3 +208,31 @@ func TestParseBatchWithChangeNilIsUnchanged(t *testing.T) {
 	require.Equal(t, plain, withNil)
 	require.Empty(t, withNil.Change)
 }
+
+// TestNonCanonicalOpReturnIsRefused: an OP_RETURN carries its payload in one
+// minimal push, so no two scripts carry the same reference or nonce.
+func TestNonCanonicalOpReturnIsRefused(t *testing.T) {
+	ref := make([]byte, 32)
+	ref[0] = 0xa0
+	nonce := append(append([]byte{}, flrPrefix...), make([]byte, 8)...)
+	cases := map[string][]byte{
+		"two pushes":         append(append([]byte{txscript.OP_RETURN, 2}, ref[:2]...), append([]byte{30}, ref[2:]...)...),
+		"a non-push opcode":  append([]byte{txscript.OP_RETURN, txscript.OP_DUP, 32}, ref...),
+		"a non-minimal push": append([]byte{txscript.OP_RETURN, txscript.OP_PUSHDATA1, 32}, ref...),
+		"no push":            {txscript.OP_RETURN},
+	}
+	for name, script := range cases {
+		t.Run(name, func(t *testing.T) {
+			outs := append(prefix(t, 1), out(script, 0))
+			_, err := ParseBatch(outs)
+			require.ErrorIs(t, err, ErrOpReturnNotCanonical)
+		})
+	}
+
+	// The nonce output is held to the same rule.
+	split := append(append([]byte{txscript.OP_RETURN, 4}, nonce[:4]...), append([]byte{txscript.OP_DUP, 8}, nonce[4:]...)...)
+	outs := prefix(t, 0)
+	outs[nonceOutputIndex] = out(split, 0)
+	_, err := ParseNonce(outs)
+	require.ErrorIs(t, err, ErrNonceOpReturn)
+}

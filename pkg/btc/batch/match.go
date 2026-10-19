@@ -18,8 +18,8 @@ const (
 	// sub-dust is a dust-threshold check the caller may perform against the
 	// instruction amount.
 	StatusUndeliverable Status = 1
-	// StatusNotFound — no confirmed transaction / group for this payment.
-	// Returned by the caller (no group to Match), not here.
+	// StatusNotFound — no confirmed transaction / group for this payment. Match
+	// returns it only together with an error.
 	StatusNotFound Status = 2
 )
 
@@ -35,8 +35,8 @@ type Expected struct {
 
 // Match consistency errors (the on-chain group contradicts the instruction).
 var (
-	ErrReferenceMismatch = errors.New("btcbatch: group reference does not match the instruction")
-	ErrAmountMismatch    = errors.New("btcbatch: value to recipient does not equal the instruction amount")
+	ErrReferenceMismatch = errors.New("group reference does not match the instruction")
+	ErrAmountMismatch    = errors.New("value to recipient does not equal the instruction amount")
 )
 
 // Match evaluates a payment group against its expected instruction and returns
@@ -50,11 +50,15 @@ var (
 //   - sum > 0 and != amount → ErrAmountMismatch (amount-balance violation).
 //   - sum == 0 → StatusUndeliverable, receivedAmount 0.
 //
-// It does not compute dust thresholds or handle StatusNotFound — both are the
-// caller's responsibility.
+// An empty recipient script names no recipient, so nothing can pay it and the
+// group is StatusUndeliverable. Match does not compute dust thresholds; that is
+// the caller's responsibility.
 func Match(g Group, exp Expected) (Status, int64, error) {
 	if !bytes.Equal(g.Reference, exp.Reference) {
 		return StatusNotFound, 0, ErrReferenceMismatch
+	}
+	if len(exp.Recipient) == 0 {
+		return StatusUndeliverable, 0, nil
 	}
 	var received int64
 	for _, o := range g.Outputs {

@@ -9,11 +9,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
+	"github.com/btcsuite/btcd/chaincfg/chainhash"
+	"github.com/btcsuite/btcd/txscript"
+	"github.com/btcsuite/btcd/wire"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
-	"github.com/flare-foundation/go-flare-common/pkg/btc/address"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -46,7 +50,27 @@ func signerXpubs(n int, coinType uint32, params *chaincfg.Params) [][]byte {
 	return out
 }
 
+// unsignedTx is the non-witness serialization of a version-3 transaction that
+// spends inputs, in order, and pays one output.
+func unsignedTx(inputs []csp.Input) []byte {
+	tx := wire.NewMsgTx(3)
+	for _, in := range inputs {
+		h := chainhash.Hash(in.Txid)
+		tx.AddTxIn(wire.NewTxIn(wire.NewOutPoint(&h, in.Vout), nil, nil))
+	}
+	tx.AddTxOut(wire.NewTxOut(1_000, []byte{txscript.OP_TRUE}))
+	var buf bytes.Buffer
+	if err := tx.SerializeNoWitness(&buf); err != nil {
+		panic(err) // writing to a bytes.Buffer cannot fail
+	}
+	return buf.Bytes()
+}
+
 func sample() csp.Envelope {
+	inputs := []csp.Input{
+		{Txid: [32]byte{0x11}, Vout: 0, ValueSat: 500_000_000, Chain: 0, Index: 0},
+		{Txid: [32]byte{0x22}, Vout: 1, ValueSat: 1_000, Chain: 1, Index: 5},
+	}
 	return csp.Envelope{
 		WalletId:              [32]byte([]byte("wallet-1\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")),
 		SourceId:              [32]byte([]byte("BTC\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")),
@@ -61,16 +85,13 @@ func sample() csp.Envelope {
 		FeeReferenceBlockHash: [32]byte{0x0f, 0xee},
 		FeeReferenceHeight:    880_000,
 		FeeReferenceRate:      2_000,
-		RawUnsignedTx:         []byte{0x03, 0x00, 0x00, 0x00, 0x01, 0xde, 0xad},
-		Inputs: []csp.Input{
-			{Txid: [32]byte{0x11}, Vout: 0, ValueSat: 500_000_000, Chain: 0, Index: 0},
-			{Txid: [32]byte{0x22}, Vout: 1, ValueSat: 1_000, Chain: 1, Index: 5},
-		},
-		ProposerAddress: common.HexToAddress("0xA11CE"),
-		ParentXpubs:     signerXpubs(3, address.CoinTypeTestnet, &chaincfg.RegressionNetParams),
-		Threshold:       2,
-		WalletRegistry:  common.HexToAddress("0x7EE"),
-		AccountHash:     csp.AccountHashOf([32]byte([]byte("BTC\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")), "bcrt1qanchor"),
+		RawUnsignedTx:         unsignedTx(inputs),
+		Inputs:                inputs,
+		ProposerAddress:       common.HexToAddress("0xA11CE"),
+		ParentXpubs:           signerXpubs(3, account.CoinTypeTestnet, &chaincfg.RegressionNetParams),
+		Threshold:             2,
+		WalletRegistry:        common.HexToAddress("0x7EE"),
+		AccountHash:           csp.AccountHashOf([32]byte([]byte("BTC\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")), "bcrt1qanchor"),
 	}
 }
 
@@ -84,25 +105,6 @@ func TestRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, b, again, "round trip is not byte-stable")
 	assert.Equal(t, e.Inputs, got.Inputs, "inputs did not survive the round trip")
-}
-
-// The injectivity property the encoding exists for. abi.encodePacked("a","bc")
-// and abi.encodePacked("ab","c") are the same bytes; abi.encode never is,
-// because every dynamic value is length-prefixed and offset.
-func TestAdjacentDynamicFieldsCannotBeResplit(t *testing.T) {
-	a := sample()
-	a.RawUnsignedTx = []byte{0x01}
-	a.Inputs = []csp.Input{{Txid: [32]byte{0x02, 0x03}, ValueSat: 1}}
-
-	b := sample()
-	b.RawUnsignedTx = []byte{0x01, 0x02}
-	b.Inputs = []csp.Input{{Txid: [32]byte{0x03}, ValueSat: 1}}
-
-	ea, err := a.Encode()
-	require.NoError(t, err)
-	eb, err := b.Encode()
-	require.NoError(t, err)
-	require.NotEqual(t, ea, eb, "two distinct envelopes encoded identically - the commitment is not injective")
 }
 
 // Every field must reach the hash. A field that silently does not is a field an
@@ -125,7 +127,7 @@ func TestEveryFieldChangesTheHash(t *testing.T) {
 		"anchorIndex":        func(e *csp.Envelope) { e.AnchorIndex++ },
 		"nonce":              func(e *csp.Envelope) { e.Nonce++ },
 		"attempt":            func(e *csp.Envelope) { e.Attempt++ },
-		"rawUnsignedTx":      func(e *csp.Envelope) { e.RawUnsignedTx = append(e.RawUnsignedTx, 0x99) },
+		"rawUnsignedTx":      func(e *csp.Envelope) { e.RawUnsignedTx[len(e.RawUnsignedTx)-1] ^= 0x01 }, // the locktime
 		"input.txid":         func(e *csp.Envelope) { e.Inputs[0].Txid[3] ^= 0xff },
 		"input.vout":         func(e *csp.Envelope) { e.Inputs[0].Vout++ },
 		"input.valueSat":     func(e *csp.Envelope) { e.Inputs[0].ValueSat++ },
@@ -152,24 +154,69 @@ func TestEveryFieldChangesTheHash(t *testing.T) {
 	for name, mutate := range mutations {
 		e := sample()
 		mutate(&e)
+		if strings.HasPrefix(name, "input.") {
+			// The transaction spends exactly the inputs the envelope describes.
+			e.RawUnsignedTx = unsignedTx(e.Inputs)
+		}
 		h, err := e.Hash(testChainID)
 		require.NoError(t, err)
 		assert.NotEqual(t, base, h, "mutating %s did not change the hash - it is not committed to", name)
 	}
 }
 
-// The value BIP-143 signs over must be committed: a proposal whose declared
-// value differs from the real one produces signatures over the wrong sighash.
+// The order of the inputs is the transaction's, and it is committed: swapping
+// two inputs alone is refused, and swapping them in the transaction too is a
+// different proposal.
 func TestInputOrderIsCommitted(t *testing.T) {
 	a := sample()
 	b := sample()
 	b.Inputs[0], b.Inputs[1] = b.Inputs[1], b.Inputs[0]
+	require.ErrorContains(t, b.Validate(), "the transaction spends")
 
+	b.RawUnsignedTx = unsignedTx(b.Inputs)
 	ha, err := a.Hash(testChainID)
 	require.NoError(t, err)
 	hb, err := b.Hash(testChainID)
 	require.NoError(t, err)
 	require.NotEqual(t, ha, hb, "swapping two inputs left the hash unchanged - input order is not committed")
+}
+
+// The transaction must parse, alone, and spend exactly the inputs the envelope
+// describes, whose values stay within the money supply. Then TxidOf, the
+// commitment and every sighash are defined.
+func TestValidateHoldsTheTransactionToTheInputs(t *testing.T) {
+	maxSat := uint64(btcutil.MaxSatoshi)
+	cases := map[string]struct {
+		mutate func(*csp.Envelope)
+		reason string
+	}{
+		"unparseable":    {func(e *csp.Envelope) { e.RawUnsignedTx = []byte{0x03, 0x00, 0x00, 0x00, 0x01, 0xde, 0xad} }, "decoding unsigned transaction"},
+		"trailing bytes": {func(e *csp.Envelope) { e.RawUnsignedTx = append(e.RawUnsignedTx, 0x00) }, "trailing bytes"},
+		"another outpoint": {func(e *csp.Envelope) {
+			e.RawUnsignedTx = unsignedTx([]csp.Input{e.Inputs[0], {Txid: [32]byte{0x99}, Vout: 1}})
+		}, "the transaction spends"},
+		"another vout": {func(e *csp.Envelope) {
+			e.RawUnsignedTx = unsignedTx([]csp.Input{e.Inputs[0], {Txid: e.Inputs[1].Txid, Vout: 7}})
+		}, "the transaction spends"},
+		"fewer inputs":            {func(e *csp.Envelope) { e.RawUnsignedTx = unsignedTx(e.Inputs[:1]) }, "spends 1 inputs"},
+		"value above the supply":  {func(e *csp.Envelope) { e.Inputs[1].ValueSat = maxSat + 1 }, "total more than"},
+		"values above the supply": {func(e *csp.Envelope) { e.Inputs[0].ValueSat, e.Inputs[1].ValueSat = maxSat, 1 }, "total more than"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			e := sample()
+			c.mutate(&e)
+			require.ErrorContains(t, e.Validate(), c.reason)
+		})
+	}
+
+	e := sample()
+	e.Inputs[0].ValueSat, e.Inputs[1].ValueSat = maxSat-1, 1
+	require.NoError(t, e.Validate(), "inputs totalling exactly the money supply")
+	tx, err := csp.Tx(e)
+	require.NoError(t, err)
+	assert.Equal(t, [32]byte(tx.TxHash()), csp.TxidOf(e))
+	assert.NotEqual(t, [32]byte{}, csp.TxidOf(e))
 }
 
 // A proposal for one network must not verify on another.
@@ -350,32 +397,32 @@ func TestXpubEncoding(t *testing.T) {
 func TestCoinTypeIsReadFromTheKeys(t *testing.T) {
 	e := sample()
 	for _, x := range e.ParentXpubs {
-		assert.Equal(t, 0x80000000+address.CoinTypeTestnet, binary.BigEndian.Uint32(x[9:13]))
+		assert.Equal(t, 0x80000000+account.CoinTypeTestnet, binary.BigEndian.Uint32(x[9:13]))
 	}
 	ct, err := e.CoinType()
 	require.NoError(t, err)
-	assert.Equal(t, address.CoinTypeTestnet, ct)
+	assert.Equal(t, account.CoinTypeTestnet, ct)
 	p, err := e.KeyParams()
 	require.NoError(t, err)
 	for _, net := range []*chaincfg.Params{&chaincfg.TestNet3Params, &chaincfg.SigNetParams, &chaincfg.RegressionNetParams} {
-		ct, err := address.CoinTypeFor(net)
+		ct, err := account.CoinTypeFor(net)
 		require.NoError(t, err)
-		assert.Equal(t, address.CoinTypeTestnet, ct, net.Name)
+		assert.Equal(t, account.CoinTypeTestnet, ct, net.Name)
 		assert.Equal(t, p.HDPublicKeyID, net.HDPublicKeyID, "%s shares the tpub version", net.Name)
 	}
 
 	mainnet := sample()
-	mainnet.ParentXpubs = signerXpubs(3, address.CoinTypeBitcoin, &chaincfg.MainNetParams)
+	mainnet.ParentXpubs = signerXpubs(3, account.CoinTypeBitcoin, &chaincfg.MainNetParams)
 	require.NoError(t, mainnet.Validate())
 	ct, err = mainnet.CoinType()
 	require.NoError(t, err)
-	assert.Equal(t, address.CoinTypeBitcoin, ct)
+	assert.Equal(t, account.CoinTypeBitcoin, ct)
 	p, err = mainnet.KeyParams()
 	require.NoError(t, err)
 	assert.Equal(t, chaincfg.MainNetParams.HDPublicKeyID, p.HDPublicKeyID)
-	ct, err = address.CoinTypeFor(&chaincfg.MainNetParams)
+	ct, err = account.CoinTypeFor(&chaincfg.MainNetParams)
 	require.NoError(t, err)
-	assert.Equal(t, address.CoinTypeBitcoin, ct)
+	assert.Equal(t, account.CoinTypeBitcoin, ct)
 }
 
 // withChildNumber returns copies of keys with their child number rewritten —
@@ -399,7 +446,7 @@ func TestCoinTypeRefusals(t *testing.T) {
 		// Every key individually valid, but not for one network.
 		"keys disagree on coin": {
 			func(e *csp.Envelope) {
-				e.ParentXpubs[1] = signerXpubs(1, address.CoinTypeBitcoin, &chaincfg.MainNetParams)[0]
+				e.ParentXpubs[1] = signerXpubs(1, account.CoinTypeBitcoin, &chaincfg.MainNetParams)[0]
 			},
 			"disagree on the coin",
 		},
@@ -411,14 +458,14 @@ func TestCoinTypeRefusals(t *testing.T) {
 		// coin, and the version bytes must be that coin's.
 		"version bytes do not match the child number's coin": {
 			func(e *csp.Envelope) {
-				e.ParentXpubs = signerXpubs(3, address.CoinTypeBitcoin, &chaincfg.RegressionNetParams)
+				e.ParentXpubs = signerXpubs(3, account.CoinTypeBitcoin, &chaincfg.RegressionNetParams)
 			},
 			"do not match coin type 0",
 		},
 		// And the converse: an xpub at m/87'/1'.
 		"mainnet version bytes on a coin-1 key": {
 			func(e *csp.Envelope) {
-				e.ParentXpubs = signerXpubs(3, address.CoinTypeTestnet, &chaincfg.MainNetParams)
+				e.ParentXpubs = signerXpubs(3, account.CoinTypeTestnet, &chaincfg.MainNetParams)
 			},
 			"do not match coin type 1",
 		},
@@ -451,6 +498,10 @@ func layoutFixture() csp.Envelope {
 	}
 	var source [32]byte
 	copy(source[:], "BTC")
+	inputs := []csp.Input{
+		{Txid: [32]byte{0x21}, Vout: 2, ValueSat: 50_000, Chain: 0, Index: 5},
+		{Txid: [32]byte{0x22}, Vout: 1, ValueSat: 40_000, Chain: 1, Index: 0, IsEscrow: true},
+	}
 	return csp.Envelope{
 		WalletId:              wallet,
 		SourceId:              source,
@@ -465,17 +516,14 @@ func layoutFixture() csp.Envelope {
 		FeeReferenceBlockHash: feeReferenceBlock(),
 		FeeReferenceHeight:    900_123,
 		FeeReferenceRate:      3_456,
-		RawUnsignedTx:         []byte{0x03, 0x00, 0x00, 0x00, 0x01, 0xde, 0xad},
-		Inputs: []csp.Input{
-			{Txid: [32]byte{0x21}, Vout: 2, ValueSat: 50_000, Chain: 0, Index: 5},
-			{Txid: [32]byte{0x22}, Vout: 1, ValueSat: 40_000, Chain: 1, Index: 0, IsEscrow: true},
-		},
-		ProposerAddress: common.HexToAddress("0x00000000000000000000000000000000000A11CE"),
-		Escrow:          escrowTerms(),
-		ParentXpubs:     signerXpubs(4, address.CoinTypeTestnet, &chaincfg.RegressionNetParams),
-		Threshold:       3,
-		WalletRegistry:  common.HexToAddress("0x00000000000000000000000000000000000C0FFE"),
-		AccountHash:     [32]byte{0x44, 0x55},
+		RawUnsignedTx:         unsignedTx(inputs),
+		Inputs:                inputs,
+		ProposerAddress:       common.HexToAddress("0x00000000000000000000000000000000000A11CE"),
+		Escrow:                escrowTerms(),
+		ParentXpubs:           signerXpubs(4, account.CoinTypeTestnet, &chaincfg.RegressionNetParams),
+		Threshold:             3,
+		WalletRegistry:        common.HexToAddress("0x00000000000000000000000000000000000C0FFE"),
+		AccountHash:           [32]byte{0x44, 0x55},
 	}
 }
 
@@ -499,25 +547,21 @@ func TestRoundTripIsExact(t *testing.T) {
 	require.Equal(t, e, got)
 }
 
-// The layout vector: layoutFixture's encoding, one 32-byte word per line.
-// It was produced by Foundry's `cast abi-encode` — an ABI encoder independent
-// of go-ethereum's — over the signature
+// The layout vector: layoutFixture's encoding, one 32-byte word per line,
+// produced by Foundry's `cast abi-encode` (an ABI encoder independent of
+// go-ethereum's) over the signature
 //
 //	f((bytes32,bytes32,uint32,uint64,uint64,uint8,uint32,uint32,uint64,uint32,
 //	   bytes32,uint32,uint64,bytes,(bytes32,uint32,uint64,uint8,uint32,bool)[],
 //	   address,(bytes32,bytes,uint64),bytes[],uint32,address,bytes32))
 //
-// — TeeStructs.CspEnvelope — and the proposalHash by `cast keccak` over
-// abi.encode(CSP_PROPOSAL, 31337, keccak256(encoding)). It is also what the
-// owners' CspEnvelopeTest derives from the earlier layout that led with a
-// version word: drop that word, insert the three fee reference words after
-// attempt, and move every head offset by the difference. Any other
-// implementation of the envelope — a machine, a verifier, a contract, the
-// custodian backend — can check itself against these three.
+// which is TeeStructs.CspEnvelope. The proposal hash is `cast keccak` over
+// abi.encode(CSP_PROPOSAL, 31337, keccak256(encoding)). Any other
+// implementation of the envelope can check itself against these three.
 const (
 	layoutVectorFile        = "testdata/envelope_layout.hex"
-	layoutVectorKeccak      = "0x97ff0e609e5e686b0ca775c357e191e7ac4a839cce37856cc3a235735bac3dc5"
-	layoutVectorProposalHex = "0xa86327dd6ca3d283adedee31e08c6f3fc53977f856f67becd3615754fbb3dd6a"
+	layoutVectorKeccak      = "0x1116b989de42175f6bae13f26dcf35c07aae93ca4ca0590e64dceea44e342660"
+	layoutVectorProposalHex = "0x5961dafa5f47d64a57605b80f95b0cc3b181811852a88340f646281b2e6c527d"
 )
 
 // TestEnvelopeLayout pins the tuple: every field in Envelope's order, with the

@@ -4,27 +4,31 @@ import (
 	"bytes"
 	"fmt"
 
+	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/wire"
 )
 
+// maxSatoshi is the most any amount, or any sum of amounts, can be.
+const maxSatoshi = uint64(btcutil.MaxSatoshi)
+
 // Tx parses the envelope's transaction.
 //
-// RawUnsignedTx is the NON-WITNESS serialization, so this is also the byte
-// string the txid is computed over.
+// RawUnsignedTx is the non-witness serialization, the byte string the txid is
+// computed over, and it must hold exactly one transaction.
 func Tx(e Envelope) (*wire.MsgTx, error) {
+	r := bytes.NewReader(e.RawUnsignedTx)
 	var tx wire.MsgTx
-	if err := tx.DeserializeNoWitness(bytes.NewReader(e.RawUnsignedTx)); err != nil {
+	if err := tx.DeserializeNoWitness(r); err != nil {
 		return nil, fmt.Errorf("decoding unsigned transaction: %w", err)
+	}
+	if r.Len() != 0 {
+		return nil, fmt.Errorf("unsigned transaction is followed by %d trailing bytes", r.Len())
 	}
 	return &tx, nil
 }
 
-// TxidOf is the transaction id the envelope commits to.
-//
-// Because the envelope carries the non-witness form, the txid follows from the
-// bytes directly rather than by re-deriving it from a witness-stripped copy —
-// which is what makes "finalizing the hash pins the txid" exact rather than
-// approximate.
+// TxidOf is the transaction id the envelope commits to. The transaction of an
+// envelope that passes Validate always parses; for any other TxidOf is zero.
 func TxidOf(e Envelope) [32]byte {
 	tx, err := Tx(e)
 	if err != nil {
@@ -33,11 +37,8 @@ func TxidOf(e Envelope) [32]byte {
 	return [32]byte(tx.TxHash())
 }
 
-// OutputSum is the total value the transaction pays out.
-//
-// Subtracted from the input total it gives the fee, which is why both the
-// verifier's score and the proposer's fee check go through here rather than
-// each parsing outputs their own way.
+// OutputSum is the total value the transaction pays out; subtracted from
+// InputSum it is the fee. No output, and no total, may exceed the money supply.
 func OutputSum(e Envelope) (uint64, error) {
 	tx, err := Tx(e)
 	if err != nil {
@@ -45,15 +46,19 @@ func OutputSum(e Envelope) (uint64, error) {
 	}
 	var sum uint64
 	for i, o := range tx.TxOut {
-		if o.Value < 0 {
-			return 0, fmt.Errorf("output %d has negative value", i)
+		if o.Value < 0 || uint64(o.Value) > maxSatoshi {
+			return 0, fmt.Errorf("output %d has value %d, outside [0, %d]", i, o.Value, maxSatoshi)
 		}
 		sum += uint64(o.Value)
+		if sum > maxSatoshi {
+			return 0, fmt.Errorf("outputs up to %d total more than %d", i, maxSatoshi)
+		}
 	}
 	return sum, nil
 }
 
-// InputSum is the total value the envelope's inputs bring in.
+// InputSum is the total value the envelope's inputs bring in. For an envelope
+// that passes Validate it is at most the money supply.
 func InputSum(e Envelope) uint64 {
 	var sum uint64
 	for _, i := range e.Inputs {
@@ -74,10 +79,6 @@ const opReturn = 0x6a
 // transaction. So the number of OP_RETURNs past index 2 is the number of
 // payments — and change, never an OP_RETURN, cannot be miscounted as one,
 // however many change outputs there are.
-//
-// That last clause is why this count survived the change rule going from "at
-// most one" to "up to eight": the count keys on OP_RETURNs, not on
-// position, so splitting change never moved a group boundary.
 //
 // This is what binds the envelope's declared PaymentCount to the transaction.
 // The count decides the range the chain marks settled, so without this check a

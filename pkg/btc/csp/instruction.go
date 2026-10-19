@@ -50,37 +50,30 @@ func DecodeInstruction(b []byte) (Instruction, error) {
 // length prefix.
 const ProposerSigLen = 65
 
-// SplitPackage separates stored proposal bytes into the envelope and the
-// proposer's signature over it.
+// ErrUnsignedPackage is a proposal package that does not end in the proposer's
+// signature.
+var ErrUnsignedPackage = errors.New("the proposal package carries no proposer signature")
+
+// SplitPackage separates a proposal package into the envelope and the
+// proposer's signature, which follows the envelope's encoding.
 //
-// The bare-envelope form is still decoded, without a signature, because some
-// lookups are hints rather than authorities. Callers that must not accept an
-// unsigned proposal check for a nil signature themselves.
-//
-// The package of a confirmed-attempt proposal is refused with
-// ErrConfirmedAttempt: it is well-formed and carries no transaction, which a
-// caller that signs, carries or accounts for transactions must not mistake for
-// a malformed package (see SplitConfirmedAttemptPackage).
+// An ABI encoding is a whole number of 32-byte words, so a package is that plus
+// ProposerSigLen bytes; anything else is ErrUnsignedPackage. The package of a
+// confirmed-attempt proposal is refused with ErrConfirmedAttempt: it carries no
+// transaction, which a caller that signs, carries or accounts for transactions
+// must not mistake for a malformed package (see SplitConfirmedAttemptPackage).
 func SplitPackage(raw []byte) (Envelope, []byte, error) {
 	if IsConfirmedAttemptPackage(raw) {
 		return Envelope{}, nil, ErrConfirmedAttempt
 	}
-	var signedErr error
-	if len(raw) > ProposerSigLen {
-		env, err := Decode(raw[:len(raw)-ProposerSigLen])
-		if err == nil {
-			return env, raw[len(raw)-ProposerSigLen:], nil
-		}
-		signedErr = err
+	if len(raw) < ProposerSigLen || (len(raw)-ProposerSigLen)%32 != 0 {
+		return Envelope{}, nil, ErrUnsignedPackage
 	}
-	env, err := Decode(raw)
-	// A signed package whose envelope is an encoding this package refuses is
-	// reported by that refusal, not by the bare-envelope attempt, which only
-	// says the signature is not part of an envelope.
-	if err != nil && signedErr != nil && !errors.Is(signedErr, errNotAnEnvelope) {
-		return Envelope{}, nil, signedErr
+	env, err := Decode(raw[:len(raw)-ProposerSigLen])
+	if err != nil {
+		return Envelope{}, nil, err
 	}
-	return env, nil, err
+	return env, raw[len(raw)-ProposerSigLen:], nil
 }
 
 // BindPackage checks that proposal bytes fetched from the DAL are the ones this
@@ -105,9 +98,6 @@ func (i Instruction) BindPackage(raw []byte, chainID uint64) (Envelope, error) {
 	e, sig, err := SplitPackage(raw)
 	if err != nil {
 		return Envelope{}, fmt.Errorf("decoding the proposal package: %w", err)
-	}
-	if sig == nil {
-		return Envelope{}, errors.New("the stored proposal carries no proposer signature")
 	}
 	if err := i.bindIdentity(e, sig, chainID); err != nil {
 		return Envelope{}, err

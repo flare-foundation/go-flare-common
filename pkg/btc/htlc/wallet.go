@@ -6,7 +6,7 @@ import (
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/chaincfg"
 
-	"github.com/flare-foundation/go-flare-common/pkg/btc/address"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 )
 
 // Terms are the escrow half of a proposal: everything about an HTLC that the
@@ -21,7 +21,7 @@ type Terms struct {
 	PreimageHash    [32]byte
 	CustodianPubKey []byte
 	Timeout         int64
-	Chain           address.Chain
+	Chain           account.Chain
 	Index           uint32
 }
 
@@ -47,13 +47,13 @@ func ForWallet(
 	if threshold < 1 || threshold > len(parentXpubs) {
 		return nil, nil, fmt.Errorf("threshold %d is not a k of %d", threshold, len(parentXpubs))
 	}
-	accountXpubs, err := address.DeriveAccountXpubs(parentXpubs, accountIndex, params)
+	accountXpubs, err := account.DeriveXpubs(parentXpubs, accountIndex, params)
 	if err != nil {
 		return nil, nil, fmt.Errorf("deriving account xpubs: %w", err)
 	}
 	// The same derivation the wallet's ordinary addresses use, so the timeout
 	// branch is spendable by exactly the quorum that governs the wallet.
-	_, _, sortedPubs, err := address.Derive(accountXpubs, threshold, terms.Chain, terms.Index, params)
+	_, _, sortedPubs, err := account.Derive(accountXpubs, threshold, terms.Chain, terms.Index, params)
 	if err != nil {
 		return nil, nil, fmt.Errorf("deriving the escrow's multisig keys: %w", err)
 	}

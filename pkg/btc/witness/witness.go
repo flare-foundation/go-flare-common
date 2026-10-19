@@ -1,16 +1,10 @@
 // Package witness assembles k machines' partial signatures into a spendable
 // Bitcoin transaction.
 //
-// This is the facilitator's job, and it is deliberately KEYLESS: everything
-// here is public — the envelope the chain finalized, the wallet's published
-// xpubs, and signatures the machines already produced. Assembly authorises
-// nothing, which is why anyone may do it and why withholding is the only thing
-// a facilitator can do wrong.
-//
-// Bitcoin signs PER INPUT, not once per transaction as XRPL does, so "k of n
-// have signed" is a claim about every input separately: a batch is assemblable
-// only when each of its inputs has k verified signatures. That is the whole
-// shape difference from the XRPL arm of the same bot.
+// Assembly is keyless: it uses only the finalized envelope, the wallet's
+// published keys and the signatures the machines returned, so anyone may do it.
+// Bitcoin signs each input separately, so a batch can be assembled only when
+// every one of its inputs has k verified signatures.
 package witness
 
 import (
@@ -27,14 +21,15 @@ import (
 	"github.com/btcsuite/btcd/wire"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 
-	"github.com/flare-foundation/go-flare-common/pkg/btc/address"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/htlc"
 )
 
 // ErrNotEnoughSignatures means some input has fewer than k verified signatures.
-// Callers wait and retry rather than treating it as a failure: signatures
-// arrive from independent machines and arriving late is ordinary.
+// Assemble joins it with the reasons any signatures for that input were left
+// out. Callers wait and retry: signatures arrive from independent machines, and
+// arriving late is ordinary.
 var ErrNotEnoughSignatures = errors.New("not enough verified signatures")
 
 // InputSignature is one machine's signature over one input.
@@ -74,16 +69,10 @@ type Wallet struct {
 	Params    *chaincfg.Params
 }
 
-// WalletOf reads the signer set out of the envelope.
-//
-// The envelope is the ONLY source. Assembly used to take a configured wallet,
-// which made the facilitator a third holder of the keys beside the verifier and
-// the machines — agreeing with them by coincidence. The set in a finalized
-// package is the one the data providers checked against the registry, and the
-// package is fetched by the hash the chain finalized, so it is also the set the
-// machines signed under. The key parameters follow the coin the keys name in
-// their own child numbers (csp.Envelope.CoinType); the envelope has no field
-// for it.
+// WalletOf reads the signer set out of the envelope: the keys and threshold the
+// data providers checked against the registry, which are also the ones the
+// machines signed under, and the key parameters of the coin the keys name
+// (csp.Envelope.CoinType).
 func WalletOf(env csp.Envelope) (Wallet, error) {
 	params, err := env.KeyParams()
 	if err != nil {
@@ -95,9 +84,10 @@ func WalletOf(env csp.Envelope) (Wallet, error) {
 // Assemble builds the witness for every input and returns the signed
 // transaction and its txid. The signer set comes from the envelope (WalletOf).
 //
-// Every signature is VERIFIED against the sighash before it is used. An
-// unverified one would produce a witness the mempool rejects with a message
-// about the script, which sends whoever reads it to entirely the wrong place.
+// Every signature is verified against its input's sighash. One whose key is not
+// in the input's script, that does not parse or that does not verify is left
+// out, so a faulty machine cannot stop k correct ones. An input left with fewer
+// than k signatures fails with ErrNotEnoughSignatures.
 func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, [32]byte, error) {
 	var txid [32]byte
 
@@ -118,7 +108,7 @@ func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, [32]byte, error)
 		return nil, txid, fmt.Errorf("threshold %d is not a k of %d", w.Threshold, len(w.ParentXpubs))
 	}
 
-	accountXpubs, err := address.DeriveAccountXpubs(w.ParentXpubs, env.AccountIndex, w.Params)
+	accountXpubs, err := account.DeriveXpubs(w.ParentXpubs, env.AccountIndex, w.Params)
 	if err != nil {
 		return nil, txid, fmt.Errorf("deriving account xpubs: %w", err)
 	}
@@ -148,13 +138,11 @@ func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, [32]byte, error)
 			return nil, txid, fmt.Errorf("sighash for input %d: %w", i, herr)
 		}
 
-		bySlot, verr := verifiedSlots(i, sighash, sorted[i], answers)
-		if verr != nil {
-			return nil, txid, verr
-		}
+		bySlot, refused := verifiedSlots(i, sighash, sorted[i], answers)
 		if len(bySlot) < w.Threshold {
-			return nil, txid, fmt.Errorf("%w: input %d has %d, needs %d",
+			short := fmt.Errorf("%w: input %d has %d, needs %d",
 				ErrNotEnoughSignatures, i, len(bySlot), w.Threshold)
+			return nil, txid, errors.Join(append([]error{short}, refused...)...)
 		}
 
 		tx.TxIn[i].Witness = stack(bySlot, w.Threshold, scripts[i], in.IsEscrow)
@@ -174,7 +162,7 @@ func inputScripts(env csp.Envelope, w Wallet, accountXpubs []string) ([][]byte, 
 			// k-of-n at the fixed timeout coordinates, so the key ORDER — which
 			// decides where each signature sits — comes from the same
 			// derivation an ordinary input uses. Only the script differs.
-			chain, index := address.Chain(csp.EscrowTimeoutChain), csp.EscrowTimeoutIndex
+			chain, index := account.Chain(csp.EscrowTimeoutChain), csp.EscrowTimeoutIndex
 			script, _, err := htlc.ForWallet(w.ParentXpubs, env.AccountIndex, w.Threshold, htlc.Terms{
 				PreimageHash:    env.Escrow.PreimageHash,
 				CustodianPubKey: env.Escrow.CounterpartyPubKey,
@@ -185,7 +173,7 @@ func inputScripts(env csp.Envelope, w Wallet, accountXpubs []string) ([][]byte, 
 			if err != nil {
 				return nil, nil, fmt.Errorf("rebuilding the escrow script for input %d: %w", i, err)
 			}
-			_, _, pubs, err := address.Derive(accountXpubs, w.Threshold, chain, index, w.Params)
+			_, _, pubs, err := account.Derive(accountXpubs, w.Threshold, chain, index, w.Params)
 			if err != nil {
 				return nil, nil, fmt.Errorf("deriving the escrow's keys for input %d: %w", i, err)
 			}
@@ -193,8 +181,8 @@ func inputScripts(env csp.Envelope, w Wallet, accountXpubs []string) ([][]byte, 
 			continue
 		}
 
-		_, script, pubs, err := address.Derive(
-			accountXpubs, w.Threshold, address.Chain(in.Chain), in.Index, w.Params)
+		_, script, pubs, err := account.Derive(
+			accountXpubs, w.Threshold, account.Chain(in.Chain), in.Index, w.Params)
 		if err != nil {
 			return nil, nil, fmt.Errorf("deriving input %d (chain %d, index %d): %w", i, in.Chain, in.Index, err)
 		}
@@ -203,13 +191,15 @@ func inputScripts(env csp.Envelope, w Wallet, accountXpubs []string) ([][]byte, 
 	return scripts, sorted, nil
 }
 
-// verifiedSlots maps each signature to WHERE its key sits in the script.
+// verifiedSlots maps each verified signature over input i to the position of
+// its key in the script, and returns the reason for every signature it left
+// out.
 //
-// OP_CHECKMULTISIG walks signatures and public keys in lockstep, so a witness
-// whose signatures are in any other order fails even though every signature in
-// it is individually valid. The slot, not the arrival order, is what matters.
-func verifiedSlots(i int, sighash []byte, keys [][]byte, answers []Answer) (map[int][]byte, error) {
+// OP_CHECKMULTISIG walks signatures and public keys in lockstep, so the witness
+// must order signatures by their key's slot, not by arrival.
+func verifiedSlots(i int, sighash []byte, keys [][]byte, answers []Answer) (map[int][]byte, []error) {
 	bySlot := map[int][]byte{}
+	var refused []error
 
 	for _, m := range answers {
 		for _, s := range m.Signatures {
@@ -219,29 +209,33 @@ func verifiedSlots(i int, sighash []byte, keys [][]byte, answers []Answer) (map[
 
 			slot := slices.IndexFunc(keys, func(k []byte) bool { return bytes.Equal(k, s.PubKey) })
 			if slot < 0 {
-				return nil, fmt.Errorf("machine %d input %d: signing key %s is not in the wallet's script",
-					m.Machine, i, s.PubKey)
+				refused = append(refused, fmt.Errorf("machine %d input %d: signing key %s is not in the wallet's script",
+					m.Machine, i, s.PubKey))
+				continue
 			}
-
 			pub, err := btcec.ParsePubKey(s.PubKey)
 			if err != nil {
-				return nil, fmt.Errorf("machine %d input %d: unparseable pubkey: %w", m.Machine, i, err)
+				refused = append(refused, fmt.Errorf("machine %d input %d: parsing the signing key: %w", m.Machine, i, err))
+				continue
 			}
 			sig, err := ecdsa.ParseDERSignature(s.Signature)
 			if err != nil {
-				return nil, fmt.Errorf("machine %d input %d: unparseable signature: %w", m.Machine, i, err)
+				refused = append(refused, fmt.Errorf("machine %d input %d: parsing the signature: %w", m.Machine, i, err))
+				continue
 			}
 			if !sig.Verify(sighash, pub) {
-				return nil, fmt.Errorf("machine %d input %d: signature does not verify against the sighash",
-					m.Machine, i)
+				refused = append(refused, fmt.Errorf("machine %d input %d: signature does not verify against the sighash",
+					m.Machine, i))
+				continue
 			}
 
-			// SigHashAll is a property of how the signature is USED, so the
-			// machines return DER without it and it is appended here.
-			bySlot[slot] = append(append([]byte{}, s.Signature...), byte(txscript.SigHashAll))
+			// Serialize emits the low-S form, the only one standard relay
+			// accepts. The machines return DER without the sighash type, so it
+			// is appended here.
+			bySlot[slot] = append(sig.Serialize(), byte(txscript.SigHashAll))
 		}
 	}
-	return bySlot, nil
+	return bySlot, refused
 }
 
 // stack builds one input's witness: the CHECKMULTISIG dummy, exactly k

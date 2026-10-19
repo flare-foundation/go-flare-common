@@ -1,4 +1,4 @@
-package address
+package account
 
 import (
 	"bytes"
@@ -85,7 +85,7 @@ func TestReservedLayoutInvariants(t *testing.T) {
 }
 
 func TestValidateHappyPath(t *testing.T) {
-	b := &BtcAccountConfigured{
+	b := &Configured{
 		AccountIndex: 0,
 		Xpubs:        validXpubs(),
 		Threshold:    2,
@@ -100,7 +100,7 @@ func TestValidateHappyPathHigherAccountIndex(t *testing.T) {
 	// AccountIndex is variable (one published parent xpub serves many accounts,
 	// each a non-hardened child); pin a non-zero value to confirm the verifier
 	// handles it.
-	b := &BtcAccountConfigured{
+	b := &Configured{
 		AccountIndex: 7,
 		Xpubs:        validXpubs(),
 		Threshold:    2,
@@ -184,7 +184,7 @@ func TestValidateRejectsAnotherCoin(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys[1] = pub.String()
-	b := &BtcAccountConfigured{AccountIndex: 0, Xpubs: keys, Threshold: 2, Anchors: defaultAnchorSet()}
+	b := &Configured{AccountIndex: 0, Xpubs: keys, Threshold: 2, Anchors: defaultAnchorSet()}
 	err = b.Validate(params)
 	if err == nil || !strings.Contains(err.Error(), "not coin 1'") {
 		t.Fatalf("a coin-0' key passed on regtest: %v", err)
@@ -251,7 +251,7 @@ func TestValidateRejectsXpubsThreshold(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			b := &BtcAccountConfigured{
+			b := &Configured{
 				AccountIndex: 0,
 				Xpubs:        c.xpubs,
 				Threshold:    c.threshold,
@@ -321,7 +321,7 @@ func TestValidateSignerIsThePublicKey(t *testing.T) {
 			if same == good[0] {
 				t.Fatal("the variant serializes identically to good[0]; it tests nothing")
 			}
-			alone := &BtcAccountConfigured{
+			alone := &Configured{
 				Xpubs:     []string{same, good[1], good[2]},
 				Threshold: 2,
 				Anchors:   defaultAnchorSet(),
@@ -329,7 +329,7 @@ func TestValidateSignerIsThePublicKey(t *testing.T) {
 			if err := alone.Validate(&chaincfg.MainNetParams); err != nil {
 				t.Fatalf("the variant is not a valid key by itself: %v", err)
 			}
-			twice := &BtcAccountConfigured{
+			twice := &Configured{
 				Xpubs:     []string{good[0], good[1], same},
 				Threshold: 2,
 				Anchors:   defaultAnchorSet(),
@@ -355,7 +355,7 @@ func TestValidateSignerIsThePublicKey(t *testing.T) {
 		t.Fatalf("pubkey of good[0]: %v", err)
 	}
 	parity := func(pub, _, _ []byte, _ *uint32) { pub[0] = pub0.SerializeCompressed()[0] }
-	b := &BtcAccountConfigured{
+	b := &Configured{
 		Xpubs:     []string{good[0], good[1], respell(t, good[2], good[0], parity)},
 		Threshold: 2,
 		Anchors:   defaultAnchorSet(),
@@ -375,7 +375,7 @@ func TestValidateRoundTripsToDerive(t *testing.T) {
 	const accountIndex = 0
 	parentXpubs := generateTestParentXpubs(t, params, 3)
 
-	b := &BtcAccountConfigured{
+	b := &Configured{
 		AccountIndex: accountIndex,
 		Xpubs:        parentXpubs,
 		Threshold:    2,
@@ -385,11 +385,11 @@ func TestValidateRoundTripsToDerive(t *testing.T) {
 		t.Fatalf("Validate with parent xpubs: %v", err)
 	}
 	// The same parent xpubs must round-trip through the non-hardened account
-	// step (DeriveAccountXpubs) and then Derive() cleanly — proving the
+	// step (DeriveXpubs) and then Derive() cleanly — proving the
 	// attestation accepts exactly what the address-derivation path consumes.
-	acctXpubs, err := DeriveAccountXpubs(parentXpubs, accountIndex, params)
+	acctXpubs, err := DeriveXpubs(parentXpubs, accountIndex, params)
 	if err != nil {
-		t.Fatalf("DeriveAccountXpubs: %v", err)
+		t.Fatalf("DeriveXpubs: %v", err)
 	}
 	if _, _, _, err := Derive(acctXpubs, 2, External, 0, params); err != nil {
 		t.Fatalf("Derive with derived account xpubs: %v", err)
@@ -403,7 +403,7 @@ func TestValidateRoundTripsToDerive(t *testing.T) {
 func TestValidateRejectsAccountIndexInHardenedRange(t *testing.T) {
 	// 2^31 is the smallest value already in the hardened range.
 	const reservedHardened = uint32(1) << 31
-	b := &BtcAccountConfigured{
+	b := &Configured{
 		AccountIndex: reservedHardened,
 		Xpubs:        validXpubs(),
 		Threshold:    2,
@@ -424,10 +424,10 @@ func TestValidateRejectsAccountIndexInHardenedRange(t *testing.T) {
 // (8) chains. The array is order-significant — anchors[i] is chain i at
 // derivation index i; there are no anchorIndex, derivation-index, or value
 // fields. Used as the happy-path Anchors value across the tests.
-func defaultAnchorSet() []AnchorBinding {
-	anchors := make([]AnchorBinding, ActiveAnchors)
+func defaultAnchorSet() []Anchor {
+	anchors := make([]Anchor, ActiveAnchors)
 	for i := range uint32(ActiveAnchors) {
-		anchors[i] = AnchorBinding{
+		anchors[i] = Anchor{
 			Txid: [32]byte{0xaa, byte(i)},
 			Vout: i,
 		}
@@ -436,7 +436,7 @@ func defaultAnchorSet() []AnchorBinding {
 }
 
 func TestValidateHappyPathWithDefaultAnchorSet(t *testing.T) {
-	b := &BtcAccountConfigured{
+	b := &Configured{
 		AccountIndex: 0,
 		Xpubs:        validXpubs(),
 		Threshold:    2,
@@ -447,9 +447,9 @@ func TestValidateHappyPathWithDefaultAnchorSet(t *testing.T) {
 	}
 }
 
-func TestValidateAnchorSetRejectsEmpty(t *testing.T) {
+func TestValidateAnchorsRejectsEmpty(t *testing.T) {
 	// Empty must be rejected — a wallet declares at least N=1 chain.
-	err := ValidateAnchorSet(nil)
+	err := ValidateAnchors(nil)
 	if err == nil {
 		t.Fatal("expected reject for empty anchor set")
 	}
@@ -462,7 +462,7 @@ func TestValidateRejectsEmptyAnchors(t *testing.T) {
 	// Validate must reject a request missing Anchors: every wallet declares
 	// its N anchor chains at registration, so a legitimate attestation cannot
 	// omit them.
-	b := &BtcAccountConfigured{
+	b := &Configured{
 		AccountIndex: 0,
 		Xpubs:        validXpubs(),
 		Threshold:    2,
@@ -473,26 +473,26 @@ func TestValidateRejectsEmptyAnchors(t *testing.T) {
 	}
 }
 
-func TestValidateAnchorSetAcceptsArbitraryN(t *testing.T) {
+func TestValidateAnchorsAcceptsArbitraryN(t *testing.T) {
 	// N is per-wallet in [1, MaxAnchors] (chosen at registration, grow-only
 	// after). anchors[i] is chain i by position; no anchorIndex field.
 	for _, n := range []int{1, 2, ActiveAnchors, MaxAnchors} {
-		anchors := make([]AnchorBinding, n)
+		anchors := make([]Anchor, n)
 		for i := range anchors {
-			anchors[i] = AnchorBinding{Txid: [32]byte{0xaa, byte(i)}, Vout: uint32(i)}
+			anchors[i] = Anchor{Txid: [32]byte{0xaa, byte(i)}, Vout: uint32(i)}
 		}
-		if err := ValidateAnchorSet(anchors); err != nil {
+		if err := ValidateAnchors(anchors); err != nil {
 			t.Errorf("N=%d should be valid, got %v", n, err)
 		}
 	}
 }
 
-func TestValidateAnchorSetRejectsOverflow(t *testing.T) {
-	anchors := make([]AnchorBinding, MaxAnchors+1)
+func TestValidateAnchorsRejectsOverflow(t *testing.T) {
+	anchors := make([]Anchor, MaxAnchors+1)
 	for i := range anchors {
-		anchors[i] = AnchorBinding{Txid: [32]byte{0xaa}, Vout: uint32(i)}
+		anchors[i] = Anchor{Txid: [32]byte{0xaa}, Vout: uint32(i)}
 	}
-	err := ValidateAnchorSet(anchors)
+	err := ValidateAnchors(anchors)
 	if err == nil {
 		t.Fatal("expected reject for > MaxAnchors elements")
 	}
@@ -501,19 +501,19 @@ func TestValidateAnchorSetRejectsOverflow(t *testing.T) {
 	}
 }
 
-func TestValidateAnchorSetRejectsDuplicateOutpoint(t *testing.T) {
+func TestValidateAnchorsRejectsDuplicateOutpoint(t *testing.T) {
 	// Two positions backed by the same outpoint must be rejected: with
 	// positional anchors that would mean two logical chains sharing one
 	// physical UTXO. (The on-chain per-index scriptPubKey check would also
 	// reject it, but the structural validator catches it earlier.)
-	dup := AnchorBinding{Txid: [32]byte{0xaa, 0x01}, Vout: 7}
-	anchors := []AnchorBinding{
+	dup := Anchor{Txid: [32]byte{0xaa, 0x01}, Vout: 7}
+	anchors := []Anchor{
 		{Txid: [32]byte{0xaa, 0x00}, Vout: 0},
 		dup,
 		{Txid: [32]byte{0xaa, 0x02}, Vout: 2},
 		dup, // same outpoint as anchors[1]
 	}
-	err := ValidateAnchorSet(anchors)
+	err := ValidateAnchors(anchors)
 	if err == nil {
 		t.Fatal("expected reject for duplicate anchor outpoint")
 	}
@@ -533,8 +533,8 @@ func genesisTxidInternal() [32]byte {
 	return [32]byte(chaincfg.MainNetParams.GenesisBlock.Transactions[0].TxHash())
 }
 
-func TestAnchorBindingStringIsDisplayOrder(t *testing.T) {
-	a := AnchorBinding{Txid: genesisTxidInternal(), Vout: 3}
+func TestAnchorStringIsDisplayOrder(t *testing.T) {
+	a := Anchor{Txid: genesisTxidInternal(), Vout: 3}
 	if got, want := a.String(), genesisTxidDisplay+":3"; got != want {
 		t.Fatalf("String() = %q, want %q", got, want)
 	}
@@ -546,7 +546,7 @@ func TestAnchorBindingStringIsDisplayOrder(t *testing.T) {
 	if _, err := hex.Decode(display[:], []byte(genesisTxidDisplay)); err != nil {
 		t.Fatal(err)
 	}
-	wrong := AnchorBinding{Txid: display, Vout: 3}
+	wrong := Anchor{Txid: display, Vout: 3}
 	if wrong == a || wrong.String() == a.String() {
 		t.Fatalf("a display-order Txid reads as the internal one: %s", wrong)
 	}
@@ -556,7 +556,7 @@ func TestAnchorBindingStringIsDisplayOrder(t *testing.T) {
 // bytes as they lie would give a reader a txid no explorer or bitcoind knows.
 // The anchor-set error must name the outpoint in display order.
 func TestAnchorErrorsNameDisplayTxid(t *testing.T) {
-	genesis := AnchorBinding{Txid: genesisTxidInternal(), Vout: 0}
+	genesis := Anchor{Txid: genesisTxidInternal(), Vout: 0}
 	internalHex := hex.EncodeToString(genesis.Txid[:])
 
 	check := func(t *testing.T, err error) {
@@ -572,20 +572,16 @@ func TestAnchorErrorsNameDisplayTxid(t *testing.T) {
 		}
 	}
 
-	check(t, ValidateAnchorSet([]AnchorBinding{genesis, genesis}))
+	check(t, ValidateAnchors([]Anchor{genesis, genesis}))
 }
 
-// Note: per-anchor value is no longer validated by ValidateAnchorSet — the
-// request carries no value. The verifier reads each anchor UTXO from the
-// chain and checks its value against MinAnchorValueSat (a verifier-side rule).
-
-func TestValidateAnchorSetAcceptsFullCapacity(t *testing.T) {
+func TestValidateAnchorsAcceptsFullCapacity(t *testing.T) {
 	// Pin a happy-path with the cap exactly hit (N == MaxAnchors).
-	anchors := make([]AnchorBinding, MaxAnchors)
+	anchors := make([]Anchor, MaxAnchors)
 	for i := range anchors {
-		anchors[i] = AnchorBinding{Txid: [32]byte{byte(i)}, Vout: uint32(i)}
+		anchors[i] = Anchor{Txid: [32]byte{byte(i)}, Vout: uint32(i)}
 	}
-	if err := ValidateAnchorSet(anchors); err != nil {
+	if err := ValidateAnchors(anchors); err != nil {
 		t.Fatalf("expected accept for N=MaxAnchors, got %v", err)
 	}
 }

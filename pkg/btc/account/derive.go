@@ -1,6 +1,8 @@
-// Package address derives the Bitcoin addresses of a Flare-managed wallet and
-// validates the BtcAccountConfigured attestation that binds a wallet's keys
-// and anchor UTXOs.
+// Package account handles a Bitcoin account of a Flare-managed wallet: the
+// wallet's key tree at m/87'/coin'/accountIndex. It derives the account's keys
+// and addresses, lays out its derivation indices, and validates the
+// BtcAccountConfigured attestation that registers the account with its anchor
+// UTXOs.
 //
 // Every address is a P2WSH k-of-n multisig: BIP-32 child derivation from n
 // extended public keys, BIP-67 lexicographic key sorting, a BIP-141 witness
@@ -12,12 +14,12 @@
 //
 // Account derivation is NON-HARDENED. The signers publish ONE wallet-level
 // (parent) xpub at m/87'/coin'; the account-level xpub is its non-hardened
-// child at accountIndex (DeriveAccountXpubs), and every leaf address is then
+// child at accountIndex (DeriveXpubs), and every leaf address is then
 // derived from that account-level xpub via Derive. A single published parent
 // xpub therefore serves all accountIndex values with no per-account
 // attestation. A hardened account boundary would buy no real protection: a
 // leaked child key already forces a full rotation of the signers' keys.
-package address
+package account
 
 import (
 	"bytes"
@@ -48,9 +50,9 @@ const (
 //
 // Each xpub must be at the account level — i.e. the non-hardened child of the
 // published wallet-level (parent) xpub at accountIndex (m/87'/coin_type'/account,
-// account NON-hardened; see DeriveAccountXpubs and the package doc). The older
+// account NON-hardened; see DeriveXpubs and the package doc). The older
 // BIP-44 leaf shape is also accepted. Callers that hold the published parent
-// xpubs derive the account-level xpubs with DeriveAccountXpubs first.
+// xpubs derive the account-level xpubs with DeriveXpubs first.
 // The procedure applies CKDpub twice -- once for the chain (0 external,
 // 1 internal), once for the leaf index -- then BIP-67-sorts the resulting
 // compressed pubkeys, builds an OP_CHECKMULTISIG script, and encodes the
@@ -149,7 +151,7 @@ func Derive(
 	return addr, witnessScript, pubKeys, nil
 }
 
-// DeriveAccountXpubs maps the published wallet-level (parent) xpubs to their
+// DeriveXpubs maps the published wallet-level (parent) xpubs to their
 // account-level xpubs by applying a single NON-HARDENED CKDpub step at
 // accountIndex, as IBtcAccountConfigured defines the account-level keys.
 //
@@ -159,7 +161,7 @@ func Derive(
 // accountIndex must be in the BIP-32 non-hardened range (< 2^31) — the account
 // level is not hardened, so it is derivable from the public parent xpub
 // alone, which is exactly what lets one published parent serve every account.
-func DeriveAccountXpubs(
+func DeriveXpubs(
 	parentXpubs []string,
 	accountIndex uint32,
 	params *chaincfg.Params,
@@ -191,21 +193,16 @@ func DeriveAccountXpubs(
 // ValidateDerivationPath verifies that path is `<prefix>/<chain>/<leafIndex>`
 // where chain is "0" (external) or "1" (internal/change) and leafIndex is a
 // canonical decimal in [0, 2^31). The prefix is the account-level shape
-// validated separately at attestation time (see BtcAccountConfigured.Validate); this
+// validated separately at attestation time (see Configured.Validate); this
 // helper only checks the per-UTXO leaf segment.
 //
-// If prefix is empty, ValidateDerivationPath returns nil — callers in legacy
-// code paths or tests that do not yet have an attestation in hand can opt
-// out cleanly. Production paths (proposer, relay client) should always pass
-// the prefix from the wallet's BtcAccountConfigured binding.
+// If prefix is empty, ValidateDerivationPath accepts any path. Callers that
+// hold the wallet's BtcAccountConfigured binding pass its prefix.
 func ValidateDerivationPath(path, prefix string) error {
 	if prefix == "" {
 		return nil
 	}
-	// Tolerate a caller passing a trailing slash on the prefix — the
-	// attestation regex already rejects that shape upstream, but a defensive
-	// trim makes this helper safe to feed from caller code that string-builds
-	// the prefix without normalising it.
+	// A trailing slash on the prefix is tolerated.
 	prefix = strings.TrimRight(prefix, "/")
 	if !strings.HasPrefix(path, prefix+"/") {
 		return fmt.Errorf("derivationPath %q does not start with prefix %q", path, prefix)

@@ -1,4 +1,4 @@
-package address
+package account
 
 import (
 	"errors"
@@ -9,7 +9,7 @@ import (
 	"github.com/btcsuite/btcd/wire"
 )
 
-// BtcAccountConfigured is the request body of the BtcAccountConfigured
+// Configured is the request body of the BtcAccountConfigured
 // attestation.
 //
 // The request carries only its irreducible inputs. The derivation path,
@@ -30,21 +30,21 @@ import (
 //
 // Validate runs the stateless full-body checks, for both a first
 // registration and a growth re-attestation.
-type BtcAccountConfigured struct {
+type Configured struct {
 	AccountIndex uint32
 	Xpubs        []string
 	Threshold    int
 	// Anchors is the wallet's FULL anchor set: N entries (1 <= N <= MaxAnchors),
 	// one per chain. The array is ORDER-SIGNIFICANT — anchors[i] is chain i at
 	// derivation index i; order must be preserved end-to-end.
-	// ValidateAnchorSet enforces N's bounds and outpoint distinctness; the
+	// ValidateAnchors enforces N's bounds and outpoint distinctness; the
 	// verifier checks each anchor's on-chain value against MinAnchorValueSat.
-	Anchors []AnchorBinding
+	Anchors []Anchor
 
 	// There is no ChangeAddress field: the change destination is neither
 	// attested nor stored on chain. It is a pure function of (Xpubs,
 	// Threshold, AccountIndex): the P2WSH multisig at internal-chain leaf 0
-	// (m/87'/coin'/account/1/0), i.e. Derive(DeriveAccountXpubs(Xpubs,
+	// (m/87'/coin'/account/1/0), i.e. Derive(DeriveXpubs(Xpubs,
 	// AccountIndex), Threshold, Internal, 0). Whoever builds or checks a batch
 	// derives it on demand.
 }
@@ -61,12 +61,12 @@ type BtcAccountConfigured struct {
 //     _reservedTagsCount mirrors it.
 //   - ActiveAnchors is the FAssets default for N (chains funded at
 //     registration). It is a per-protocol choice, not a hard rule —
-//     ValidateAnchorSet enforces 1 <= N <= MaxAnchors and outpoint
+//     ValidateAnchors enforces 1 <= N <= MaxAnchors and outpoint
 //     distinctness.
 //
 // 32 chains ≈ 38k payments/h; the FAssets default of 8 ≈ 9,600 payments/h.
 // N is set at registration and grows monotonically up to MaxAnchors by
-// re-attesting a prefix-preserving superset (see BtcAccountConfigured).
+// re-attesting a prefix-preserving superset (see Configured).
 const (
 	MaxAnchors           = 32
 	MaxReservedAddresses = 256
@@ -109,7 +109,7 @@ const (
 	MinAnchorValueSat = 10_000
 )
 
-// AnchorBinding names one funded anchor UTXO by its outpoint. Its position
+// Anchor names one funded anchor UTXO by its outpoint. Its position
 // in the Anchors array is its chain identity and derivation index: anchors[i]
 // is chain i, whose anchor address is the P2WSH multisig derived at index i.
 // The array is ORDER-SIGNIFICANT — position is the only thing that ties a
@@ -126,7 +126,7 @@ const (
 // registry returns, as every Bitcoin txid held as bytes32 is. Display order
 // belongs only at a boundary — a bitcoind RPC argument such as gettxout's txid,
 // or a log line — and is converted there, once. String renders it.
-type AnchorBinding struct {
+type Anchor struct {
 	Txid [32]byte
 	Vout uint32
 }
@@ -134,11 +134,11 @@ type AnchorBinding struct {
 // String renders the outpoint as bitcoind and explorers print it,
 // "<display-order txid>:<vout>", so a txid in an error or a log line can be
 // looked up as written.
-func (a AnchorBinding) String() string {
+func (a Anchor) String() string {
 	return wire.OutPoint{Hash: a.Txid, Index: a.Vout}.String()
 }
 
-// ValidateAnchorSet enforces the invariant on the Anchors set:
+// ValidateAnchors enforces the invariant on the Anchors set:
 //
 //   - 1 <= len(anchors) <= MaxAnchors (the wallet's N, chosen at
 //     registration and only ever grown, by re-attesting a prefix-preserving
@@ -161,12 +161,12 @@ func (a AnchorBinding) String() string {
 // implementing the per-index scriptPubKey match.
 //
 // Returns nil on accept. Empty input is rejected (N >= 1).
-func ValidateAnchorSet(anchors []AnchorBinding) error {
+func ValidateAnchors(anchors []Anchor) error {
 	n := len(anchors)
 	if n < 1 || n > MaxAnchors {
 		return fmt.Errorf("attestation: anchors set has %d elements; a wallet declares N anchor chains with 1 <= N <= %d (MaxAnchors), append-only growable via re-attestation", n, MaxAnchors)
 	}
-	seen := make(map[AnchorBinding]int, n)
+	seen := make(map[Anchor]int, n)
 	for i, a := range anchors {
 		if j, dup := seen[a]; dup {
 			return fmt.Errorf("attestation: anchors[%d] and anchors[%d] reference the same outpoint %s; every anchor chain must be backed by a distinct UTXO", j, i, a)
@@ -188,13 +188,13 @@ func ValidateAnchorSet(anchors []AnchorBinding) error {
 //     The mainnet/testnet boundary is enforced here so a mainnet xpub
 //     cannot be accepted under a testnet wallet (or vice versa) at the
 //     attestation layer.
-//   - Anchors must satisfy ValidateAnchorSet (1 ≤ N ≤ MaxAnchors, distinct
+//   - Anchors must satisfy ValidateAnchors (1 ≤ N ≤ MaxAnchors, distinct
 //     outpoints; positional — anchors[i] is chain i).
 //
 // The derivation path and script are not on the request; the verifier derives
 // them from (AccountIndex, network, Threshold, Xpubs) for its address and
 // anchor-set checks.
-func (b *BtcAccountConfigured) Validate(params *chaincfg.Params) error {
+func (b *Configured) Validate(params *chaincfg.Params) error {
 	if b.AccountIndex >= 1<<31 {
 		return fmt.Errorf("attestation: accountIndex %d is in the BIP-32 hardened range (must be < 2^31; the account level is a non-hardened CKDpub child of the parent xpub)", b.AccountIndex)
 	}
@@ -203,10 +203,10 @@ func (b *BtcAccountConfigured) Validate(params *chaincfg.Params) error {
 	}
 	// Anchors is mandatory: every wallet declares N funded anchor
 	// chains at registration, so no legitimate attestation can omit them.
-	// ValidateAnchorSet enforces 1 <= N <= MaxAnchors and distinct outpoints
+	// ValidateAnchors enforces 1 <= N <= MaxAnchors and distinct outpoints
 	// (the array is order-significant, anchors[i] is chain i); the verifier
 	// checks each anchor's on-chain value against MinAnchorValueSat.
-	if err := ValidateAnchorSet(b.Anchors); err != nil {
+	if err := ValidateAnchors(b.Anchors); err != nil {
 		return err
 	}
 	// No change-address validation: the attestation carries no change
@@ -221,7 +221,7 @@ func (b *BtcAccountConfigured) Validate(params *chaincfg.Params) error {
 // Derive also enforces. Each xpub must be published at the WALLET (parent)
 // level, i.e. BIP-32 depth 2 (m/purpose'/coin'): the account level is a
 // NON-HARDENED child at accountIndex (IBtcAccountConfigured publishes
-// wallet-level parent xpubs). Depth 2 is required so DeriveAccountXpubs
+// wallet-level parent xpubs). Depth 2 is required so DeriveXpubs
 // produces a coherent derivation chain. Validating here catches mis-bound attestations before any
 // tx-construction code touches the wallet.
 func validateXpubsAndThreshold(xpubs []string, threshold int, params *chaincfg.Params) error {
