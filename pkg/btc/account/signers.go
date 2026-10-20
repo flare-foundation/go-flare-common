@@ -17,7 +17,7 @@ import (
 //   - Every key is an extended PUBLIC key for params' network, on the curve, at
 //     the wallet level m/87'/coin' (BIP-32 depth 2) under params' coin type.
 //     The account level is a non-hardened child at the account index
-//     (DeriveXpubs).
+//     (DeriveAccountXpubs).
 //   - No two keys are the same signer.
 //
 // A signer is its public key up to sign — its X coordinate — and not the whole
@@ -27,7 +27,7 @@ import (
 // derives the children of both, since the chain code is public. P and -P
 // differ only in the parity byte, and their private keys are d and -d, so
 // whoever holds one holds the other. Comparing the whole serialization would
-// let one party fill two slots, and the leaf checks in Derive and
+// let one party fill two slots, and the leaf checks in DeriveScript and
 // pkg/btc/escrow catch neither, because both pairs derive different children.
 // One holder behind two unrelated keys is invisible to any comparison; that is
 // the registry's to prevent.

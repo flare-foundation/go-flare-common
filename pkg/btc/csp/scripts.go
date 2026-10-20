@@ -30,30 +30,33 @@ func (e Envelope) InputScripts() ([]InputScript, error) {
 	if err != nil {
 		return nil, err
 	}
-	accountXpubs, err := account.DeriveXpubs(e.XpubStrings(), e.AccountIndex, params)
+	accountXpubs, err := account.DeriveAccountXpubs(e.XpubStrings(), e.AccountIndex, params)
 	if err != nil {
 		return nil, fmt.Errorf("deriving the account keys: %w", err)
 	}
 	k := int(e.Threshold)
 	out := make([]InputScript, len(e.Inputs))
 	for i, in := range e.Inputs {
-		// An escrow input is spent through the escrow's timeout path, whose
-		// keys are the wallet's k-of-n at the timeout coordinates: the same
-		// keys, and so the same signature order, as a plain input there.
-		chain, index := account.Chain(in.Chain), in.Index
 		if in.IsEscrow {
-			chain, index = escrow.TimeoutChain, escrow.TimeoutIndex
-		}
-		_, script, keys, err := account.Derive(accountXpubs, k, chain, index, params)
-		if err != nil {
-			return nil, fmt.Errorf("deriving input %d (chain %d, index %d): %w", i, chain, index, err)
-		}
-		if in.IsEscrow {
-			if script, err = escrow.Script(e.Escrow, keys, k); err != nil {
+			// An escrow input is spent through the escrow's timeout path, whose
+			// keys are the wallet's k-of-n at the timeout coordinates: the same
+			// keys, and so the same signature order, as a plain input there.
+			keys, err := account.DeriveKeys(accountXpubs, escrow.TimeoutChain, escrow.TimeoutIndex, params)
+			if err != nil {
+				return nil, fmt.Errorf("deriving the timeout path's keys for input %d: %w", i, err)
+			}
+			script, err := escrow.Script(e.Escrow, keys, k)
+			if err != nil {
 				return nil, fmt.Errorf("building the escrow script for input %d: %w", i, err)
 			}
+			out[i] = InputScript{WitnessScript: script, SignerKeys: keys}
+		} else {
+			script, keys, err := account.DeriveScript(accountXpubs, k, account.Chain(in.Chain), in.Index, params)
+			if err != nil {
+				return nil, fmt.Errorf("deriving input %d (chain %d, index %d): %w", i, in.Chain, in.Index, err)
+			}
+			out[i] = InputScript{WitnessScript: script, SignerKeys: keys}
 		}
-		out[i] = InputScript{WitnessScript: script, SignerKeys: keys}
 	}
 	return out, nil
 }

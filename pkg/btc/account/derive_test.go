@@ -10,12 +10,14 @@ import (
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/txscript"
+
+	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
 // generateTestXpubs produces n deterministic account-level xpubs at the
 // non-hardened account m/87'/0'/0 (BIP-87) from fixed seeds:
 // two hardened levels to the wallet-level parent m/87'/0', then the
-// NON-hardened account child via DeriveXpubs — the production shape.
+// NON-hardened account child via DeriveAccountXpubs — the production shape.
 // Reproducible across test runs.
 func generateTestXpubs(t *testing.T, params *chaincfg.Params, n int) []string {
 	t.Helper()
@@ -39,19 +41,19 @@ func generateTestXpubs(t *testing.T, params *chaincfg.Params, n int) []string {
 		}
 		parents[i] = xpub.String()
 	}
-	acctXpubs, err := DeriveXpubs(parents, 0, params) // account 0, NON-hardened
+	acctXpubs, err := DeriveAccountXpubs(parents, 0, params) // account 0, NON-hardened
 	if err != nil {
-		t.Fatalf("DeriveXpubs: %v", err)
+		t.Fatalf("DeriveAccountXpubs: %v", err)
 	}
 	return acctXpubs
 }
 
-// TestDeriveXpubsNonHardenedStep proves the account-level xpub is the
+// TestDeriveAccountXpubsNonHardenedStep proves the account-level xpub is the
 // NON-HARDENED CKDpub child of the published wallet-level (parent) xpub at
 // accountIndex, and that the resulting
-// account xpub feeds Derive to a real address. Also pins the hardened-range
+// account xpub feeds DeriveScript. Also pins the hardened-range
 // rejection (accountIndex >= 2^31 cannot be derived from a public parent).
-func TestDeriveXpubsNonHardenedStep(t *testing.T) {
+func TestDeriveAccountXpubsNonHardenedStep(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	const accountIndex = 7
 
@@ -71,9 +73,9 @@ func TestDeriveXpubsNonHardenedStep(t *testing.T) {
 		t.Fatalf("neuter: %v", err)
 	}
 
-	got, err := DeriveXpubs([]string{parentXpub.String()}, accountIndex, params)
+	got, err := DeriveAccountXpubs([]string{parentXpub.String()}, accountIndex, params)
 	if err != nil {
-		t.Fatalf("DeriveXpubs: %v", err)
+		t.Fatalf("DeriveAccountXpubs: %v", err)
 	}
 
 	// Independently derive the expected account xpub: parent / accountIndex,
@@ -86,43 +88,25 @@ func TestDeriveXpubsNonHardenedStep(t *testing.T) {
 		t.Errorf("account xpub = %q, want non-hardened child %q", got[0], wantAcct.String())
 	}
 
-	// The derived account xpub must feed Derive cleanly (real leaf address).
-	if _, _, _, err := Derive(got, 1, External, 0, params); err != nil {
-		t.Fatalf("Derive on derived account xpub: %v", err)
+	// The derived account xpub must feed DeriveScript cleanly.
+	if _, _, err := DeriveScript(got, 1, External, 0, params); err != nil {
+		t.Fatalf("DeriveScript on derived account xpub: %v", err)
 	}
 
 	// accountIndex in the hardened range is unreachable from a public parent.
-	if _, err := DeriveXpubs([]string{parentXpub.String()}, 1<<31, params); err == nil {
+	if _, err := DeriveAccountXpubs([]string{parentXpub.String()}, 1<<31, params); err == nil {
 		t.Error("expected reject for accountIndex >= 2^31 (hardened range)")
 	}
 }
 
-func TestDeriveBasicProperties(t *testing.T) {
+func TestDeriveScriptBasicProperties(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 3)
 
 	// 2-of-3 multisig at external chain, index 0
-	addr, witnessScript, pubkeys, err := Derive(xpubs, 2, External, 0, params)
+	witnessScript, pubkeys, err := DeriveScript(xpubs, 2, External, 0, params)
 	if err != nil {
-		t.Fatalf("Derive: %v", err)
-	}
-
-	// Address should be non-nil and bech32
-	if addr == nil {
-		t.Fatal("expected non-nil address")
-	}
-	addrStr := addr.EncodeAddress()
-	if len(addrStr) == 0 {
-		t.Fatal("empty address string")
-	}
-	// Regtest bech32 addresses start with "bcrt1"
-	if addrStr[:5] != "bcrt1" {
-		t.Errorf("expected bcrt1 prefix, got %s", addrStr[:5])
-	}
-
-	// Witness script should be non-empty
-	if len(witnessScript) == 0 {
-		t.Fatal("empty witness script")
+		t.Fatalf("DeriveScript: %v", err)
 	}
 
 	// Should have 3 sorted pubkeys, each 33 bytes
@@ -142,50 +126,81 @@ func TestDeriveBasicProperties(t *testing.T) {
 		}
 	}
 
-	// Verify the address matches SHA256(witnessScript)
-	scriptHash := sha256.Sum256(witnessScript)
-	reconstructed, err := btcutil.NewAddressWitnessScriptHash(scriptHash[:], params)
-	if err != nil {
-		t.Fatalf("reconstruct address: %v", err)
+	// The script is OP_2 <pubkeys in the returned order> OP_3 OP_CHECKMULTISIG.
+	want := []byte{txscript.OP_2}
+	for _, pk := range pubkeys {
+		want = append(want, txscript.OP_DATA_33)
+		want = append(want, pk...)
 	}
-	if reconstructed.EncodeAddress() != addrStr {
-		t.Errorf("address mismatch: %s != %s", reconstructed.EncodeAddress(), addrStr)
+	want = append(want, txscript.OP_3, txscript.OP_CHECKMULTISIG)
+	if !bytes.Equal(witnessScript, want) {
+		t.Errorf("witness script = %x, want %x", witnessScript, want)
 	}
 }
 
-func TestDeriveDeterministicAndDifferentIndices(t *testing.T) {
+// DeriveKeys gives the keys DeriveScript lists, in its order, and needs no
+// threshold.
+func TestDeriveKeysAreTheScriptsKeys(t *testing.T) {
+	params := &chaincfg.RegressionNetParams
+	xpubs := generateTestXpubs(t, params, 3)
+
+	keys, err := DeriveKeys(xpubs, Internal, 4, params)
+	if err != nil {
+		t.Fatalf("DeriveKeys: %v", err)
+	}
+	for _, k := range []int{1, 2, 3} {
+		_, scriptKeys, err := DeriveScript(xpubs, k, Internal, 4, params)
+		if err != nil {
+			t.Fatalf("DeriveScript(k=%d): %v", k, err)
+		}
+		if len(keys) != len(scriptKeys) {
+			t.Fatalf("k=%d: DeriveKeys gave %d keys, DeriveScript %d", k, len(keys), len(scriptKeys))
+		}
+		for i := range keys {
+			if !bytes.Equal(keys[i], scriptKeys[i]) {
+				t.Errorf("k=%d: key %d = %x, DeriveScript lists %x", k, i, keys[i], scriptKeys[i])
+			}
+		}
+	}
+
+	if _, err := DeriveKeys(generateTestXpubs(t, params, 21), External, 0, params); err == nil {
+		t.Error("DeriveKeys: expected error for n > 20")
+	}
+}
+
+func TestDeriveScriptDeterministicAndDifferentIndices(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 3)
 
 	// Same inputs should produce same output
-	addr1, _, _, err := Derive(xpubs, 2, External, 0, params)
+	script1, _, err := DeriveScript(xpubs, 2, External, 0, params)
 	if err != nil {
-		t.Fatalf("Derive 1: %v", err)
+		t.Fatalf("DeriveScript 1: %v", err)
 	}
-	addr2, _, _, err := Derive(xpubs, 2, External, 0, params)
+	script2, _, err := DeriveScript(xpubs, 2, External, 0, params)
 	if err != nil {
-		t.Fatalf("Derive 2: %v", err)
+		t.Fatalf("DeriveScript 2: %v", err)
 	}
-	if addr1.EncodeAddress() != addr2.EncodeAddress() {
-		t.Error("same inputs produced different addresses")
+	if !bytes.Equal(script1, script2) {
+		t.Error("same inputs produced different scripts")
 	}
 
-	// Different leaf index should produce different address
-	addr3, _, _, err := Derive(xpubs, 2, External, 1, params)
+	// Different leaf index should produce different script
+	script3, _, err := DeriveScript(xpubs, 2, External, 1, params)
 	if err != nil {
-		t.Fatalf("Derive 3: %v", err)
+		t.Fatalf("DeriveScript 3: %v", err)
 	}
-	if addr1.EncodeAddress() == addr3.EncodeAddress() {
-		t.Error("different leaf index produced same address")
+	if bytes.Equal(script1, script3) {
+		t.Error("different leaf index produced same script")
 	}
 
-	// Different chain should produce different address
-	addr4, _, _, err := Derive(xpubs, 2, Internal, 0, params)
+	// Different chain should produce different script
+	script4, _, err := DeriveScript(xpubs, 2, Internal, 0, params)
 	if err != nil {
-		t.Fatalf("Derive 4: %v", err)
+		t.Fatalf("DeriveScript 4: %v", err)
 	}
-	if addr1.EncodeAddress() == addr4.EncodeAddress() {
-		t.Error("different chain produced same address")
+	if bytes.Equal(script1, script4) {
+		t.Error("different chain produced same script")
 	}
 }
 
@@ -193,9 +208,9 @@ func TestDeriveDeterministicAndDifferentIndices(t *testing.T) {
 // it derives at m/44'/0'/0' instead of m/87'/0'/0. Used to pin the back-compat
 // claim that pre-BIP-87 wallets
 // (with derivationPathPrefix = m/44'/0'/accountIndex') still work through the
-// derive stack unchanged. The Derive function takes xpubs as bytes — it does
-// not see the path — so this test guards against any future change that would
-// implicitly bind Derive to a particular purpose level.
+// derive stack unchanged. DeriveScript takes xpubs as strings — it does not
+// see the path — so this test guards against any future change that would
+// implicitly bind DeriveScript to a particular purpose level.
 func generateLegacyBIP44Xpubs(t *testing.T, params *chaincfg.Params, n int) []string {
 	t.Helper()
 	out := make([]string, n)
@@ -221,7 +236,7 @@ func generateLegacyBIP44Xpubs(t *testing.T, params *chaincfg.Params, n int) []st
 	return out
 }
 
-func TestDeriveLegacyBIP44Compat(t *testing.T) {
+func TestDeriveScriptLegacyBIP44Compat(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 
 	bip87 := generateTestXpubs(t, params, 3)
@@ -235,77 +250,70 @@ func TestDeriveLegacyBIP44Compat(t *testing.T) {
 		}
 	}
 
-	// Both must derive to a valid bcrt1 P2WSH address through Derive.
-	addr87, _, _, err := Derive(bip87, 2, External, 0, params)
+	// Both must derive through DeriveScript.
+	script87, _, err := DeriveScript(bip87, 2, External, 0, params)
 	if err != nil {
-		t.Fatalf("Derive BIP-87: %v", err)
+		t.Fatalf("DeriveScript BIP-87: %v", err)
 	}
-	addr44, _, _, err := Derive(bip44, 2, External, 0, params)
+	script44, _, err := DeriveScript(bip44, 2, External, 0, params)
 	if err != nil {
-		t.Fatalf("Derive BIP-44: %v", err)
+		t.Fatalf("DeriveScript BIP-44: %v", err)
 	}
 
-	if addr87.EncodeAddress()[:5] != "bcrt1" {
-		t.Errorf("BIP-87 address not bcrt1: %s", addr87.EncodeAddress())
-	}
-	if addr44.EncodeAddress()[:5] != "bcrt1" {
-		t.Errorf("BIP-44 address not bcrt1: %s", addr44.EncodeAddress())
-	}
-
-	// The two address sets must be disjoint — different xpubs ⇒ different scripts.
-	if addr87.EncodeAddress() == addr44.EncodeAddress() {
-		t.Error("BIP-44 and BIP-87 derivations collapsed to the same address")
+	// The two script sets must be disjoint — different xpubs ⇒ different scripts.
+	if bytes.Equal(script87, script44) {
+		t.Error("BIP-44 and BIP-87 derivations collapsed to the same script")
 	}
 }
 
-func TestDeriveValidationErrors(t *testing.T) {
+func TestDeriveScriptValidationErrors(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 3)
 
 	// threshold too low
-	_, _, _, err := Derive(xpubs, 0, External, 0, params)
+	_, _, err := DeriveScript(xpubs, 0, External, 0, params)
 	if err == nil {
 		t.Error("expected error for threshold 0")
 	}
 
 	// threshold too high
-	_, _, _, err = Derive(xpubs, 4, External, 0, params)
+	_, _, err = DeriveScript(xpubs, 4, External, 0, params)
 	if err == nil {
 		t.Error("expected error for threshold > n")
 	}
 
 	// invalid xpub string
-	_, _, _, err = Derive([]string{"not-a-valid-xpub"}, 1, External, 0, params)
+	_, _, err = DeriveScript([]string{"not-a-valid-xpub"}, 1, External, 0, params)
 	if err == nil {
 		t.Error("expected error for invalid xpub")
 	}
 
 	// n exceeds the OP_CHECKMULTISIG limit of 20.
 	tooMany := generateTestXpubs(t, params, 21)
-	if _, _, _, err = Derive(tooMany, 1, External, 0, params); err == nil {
+	if _, _, err = DeriveScript(tooMany, 1, External, 0, params); err == nil {
 		t.Error("expected error for n > 20")
 	}
 
 	// well-formed xpub for the wrong network fails the IsForNet check.
 	mainnetXpubs := generateTestXpubs(t, &chaincfg.MainNetParams, 1)
-	if _, _, _, err = Derive(mainnetXpubs, 1, External, 0, params); err == nil {
+	if _, _, err = DeriveScript(mainnetXpubs, 1, External, 0, params); err == nil {
 		t.Error("expected error for xpub whose network version does not match params")
 	}
 }
 
-// TestDeriveXpubsErrors covers the reachable failure branches of
-// DeriveXpubs: an unparseable parent xpub and a well-formed parent xpub
+// TestDeriveAccountXpubsErrors covers the reachable failure branches of
+// DeriveAccountXpubs: an unparseable parent xpub and a well-formed parent xpub
 // for the wrong network. (The hardened-range guard is covered in
-// TestDeriveXpubsNonHardenedStep.)
-func TestDeriveXpubsErrors(t *testing.T) {
+// TestDeriveAccountXpubsNonHardenedStep.)
+func TestDeriveAccountXpubsErrors(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 
-	if _, err := DeriveXpubs([]string{"not-a-valid-xpub"}, 0, params); err == nil {
+	if _, err := DeriveAccountXpubs([]string{"not-a-valid-xpub"}, 0, params); err == nil {
 		t.Error("expected error for unparseable parent xpub")
 	}
 
 	mainnetXpubs := generateTestXpubs(t, &chaincfg.MainNetParams, 1)
-	if _, err := DeriveXpubs(mainnetXpubs, 0, params); err == nil {
+	if _, err := DeriveAccountXpubs(mainnetXpubs, 0, params); err == nil {
 		t.Error("expected error for parent xpub whose network version does not match params")
 	}
 }
@@ -314,7 +322,7 @@ func TestDeriveXpubsErrors(t *testing.T) {
 // (xprv/tprv) is rejected in the public-key inputs: IsForNet alone is true for
 // private keys, so an explicit IsPrivate guard is required. Secret material must
 // never be accepted where a public key is expected.
-func TestDeriveRejectsPrivateKey(t *testing.T) {
+func TestDeriveScriptRejectsPrivateKey(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	master, err := hdkeychain.NewMaster(bytes.Repeat([]byte{0x09}, 32), params)
 	if err != nil {
@@ -329,50 +337,55 @@ func TestDeriveRejectsPrivateKey(t *testing.T) {
 	}
 	privStr := priv.String() // xprv/tprv form
 
-	if _, _, _, err := Derive([]string{privStr}, 1, External, 0, params); err == nil {
-		t.Error("Derive: expected rejection of a private extended key")
+	if _, _, err := DeriveScript([]string{privStr}, 1, External, 0, params); err == nil {
+		t.Error("DeriveScript: expected rejection of a private extended key")
 	}
-	if _, err := DeriveXpubs([]string{privStr}, 0, params); err == nil {
-		t.Error("DeriveXpubs: expected rejection of a private extended key")
+	if _, err := DeriveAccountXpubs([]string{privStr}, 0, params); err == nil {
+		t.Error("DeriveAccountXpubs: expected rejection of a private extended key")
 	}
 }
 
 // TestDeriveRejectsDuplicateKeys ensures a repeated signer key is rejected: a
 // k-of-n with duplicates collapses signer independence (one holder can satisfy
 // multiple CHECKMULTISIG slots), so it is not a genuine k-of-n multisig.
-func TestDeriveRejectsDuplicateKeys(t *testing.T) {
+func TestDeriveScriptRejectsDuplicateKeys(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 3)
 	dup := []string{xpubs[0], xpubs[0], xpubs[1]} // repeat signer 0
 
-	if _, _, _, err := Derive(dup, 2, External, 0, params); err == nil {
-		t.Error("Derive: expected rejection of duplicate signer keys")
+	if _, _, err := DeriveScript(dup, 2, External, 0, params); err == nil {
+		t.Error("DeriveScript: expected rejection of duplicate signer keys")
 	}
 }
 
-// TestDeriveKnownAnswerAddress pins the P2WSH multisig address for a fixed
-// 2-of-3 wallet (deterministic seeds) against an INDEPENDENT reconstruction and
-// a hard-coded literal. The reconstruction assembles the witnessScript from raw
-// bytes (no ScriptBuilder), so a logic bug in Derive — dropped BIP-67 sort,
-// wrong chain/leaf index, HASH160 instead of SHA256, wrong opcode — diverges and
-// is caught. The literal freezes behaviour against a shared-primitive change.
-func TestDeriveKnownAnswerAddress(t *testing.T) {
+// TestDeriveScriptKnownAnswerAddress pins the P2WSH address of the multisig for
+// a fixed 2-of-3 wallet (deterministic seeds) against an INDEPENDENT
+// reconstruction and a hard-coded literal. The reconstruction assembles the
+// witnessScript from raw bytes (no ScriptBuilder), so a logic bug in
+// DeriveScript — dropped BIP-67 sort, wrong chain/leaf index, wrong opcode —
+// diverges and is caught. The literal freezes behaviour against a
+// shared-primitive change.
+func TestDeriveScriptKnownAnswerAddress(t *testing.T) {
 	params := &chaincfg.MainNetParams
 	parents := generateTestXpubs(t, params, 3)
-	acct, err := DeriveXpubs(parents, 0, params)
+	acct, err := DeriveAccountXpubs(parents, 0, params)
 	if err != nil {
-		t.Fatalf("DeriveXpubs: %v", err)
+		t.Fatalf("DeriveAccountXpubs: %v", err)
 	}
 
-	addr, _, _, err := Derive(acct, 2, External, 0, params)
+	script, _, err := DeriveScript(acct, 2, External, 0, params)
 	if err != nil {
-		t.Fatalf("Derive: %v", err)
+		t.Fatalf("DeriveScript: %v", err)
+	}
+	addr, err := utils.P2WSHAddress(script, params)
+	if err != nil {
+		t.Fatalf("P2WSHAddress: %v", err)
 	}
 	got := addr.EncodeAddress()
 
 	want := independentP2WSHAddress(t, acct, 2, External, 0, params)
 	if got != want {
-		t.Fatalf("Derive address %q != independent reconstruction %q", got, want)
+		t.Fatalf("DeriveScript address %q != independent reconstruction %q", got, want)
 	}
 
 	const knownAnswer = "bc1qk2mze0hf2grhe2axtqv0d6pn4rxlrzlr3xtxm4vxy09h4uxqrpksswq0x7"
@@ -382,7 +395,7 @@ func TestDeriveKnownAnswerAddress(t *testing.T) {
 }
 
 // independentP2WSHAddress derives the sorted k-of-n P2WSH address the same way
-// BIP-67/BIP-141 define it but WITHOUT reusing Derive's script-building path: it
+// BIP-67/BIP-141 define it but WITHOUT reusing DeriveScript's script-building path: it
 // CKDpubs each account xpub to (chain, leaf), BIP-67 sorts the compressed
 // pubkeys, hand-assembles `OP_k <pk...> OP_n OP_CHECKMULTISIG` as raw bytes,
 // SHA256s it, and bech32-encodes the witness-v0 program.
@@ -436,7 +449,7 @@ func independentP2WSHAddress(t *testing.T, acctXpubs []string, k int, chain Chai
 // to byte(OP_1-1+x) would emit OP_NOP (0x61) for n=17, OP_VER (0x62)
 // for n=18, etc., yielding an unspendable script. escrow.Script encodes
 // k and n the same way.
-func TestDeriveLargeN(t *testing.T) {
+func TestDeriveScriptLargeN(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 
 	// AddInt64 emits OP_k for k in 1..16 (single byte 0x50+k) and a minimal
@@ -451,12 +464,12 @@ func TestDeriveLargeN(t *testing.T) {
 	for n := 17; n <= 20; n++ {
 		xpubs := generateTestXpubs(t, params, n)
 		for _, k := range []int{1, n / 2, n} {
-			addr, witnessScript, _, err := Derive(xpubs, k, External, 0, params)
+			witnessScript, _, err := DeriveScript(xpubs, k, External, 0, params)
 			if err != nil {
-				t.Fatalf("Derive(n=%d, k=%d): %v", n, k, err)
+				t.Fatalf("DeriveScript(n=%d, k=%d): %v", n, k, err)
 			}
-			if addr == nil || witnessScript == nil {
-				t.Fatalf("Derive(n=%d, k=%d): nil address or script", n, k)
+			if witnessScript == nil {
+				t.Fatalf("DeriveScript(n=%d, k=%d): nil script", n, k)
 			}
 
 			// Leading bytes: minimal push of threshold k.
@@ -502,10 +515,10 @@ func TestDeriveLargeN(t *testing.T) {
 	}
 }
 
-func TestDeriveRejectsNTooLarge(t *testing.T) {
+func TestDeriveScriptRejectsNTooLarge(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 21)
-	_, _, _, err := Derive(xpubs, 11, External, 0, params)
+	_, _, err := DeriveScript(xpubs, 11, External, 0, params)
 	if err == nil {
 		t.Fatal("expected error for n=21 (exceeds OP_CHECKMULTISIG limit of 20)")
 	}

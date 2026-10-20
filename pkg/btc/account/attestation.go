@@ -45,7 +45,7 @@ import (
 type Configured fdc2.IBtcAccountConfiguredRequestBody
 
 // XpubStrings returns the public keys as base58 extended-key strings, the form
-// DeriveXpubs takes.
+// DeriveAccountXpubs takes.
 func (c Configured) XpubStrings() []string {
 	out := make([]string, len(c.PublicKeys))
 	for i, k := range c.PublicKeys {

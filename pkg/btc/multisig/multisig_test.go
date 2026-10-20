@@ -78,9 +78,9 @@ func (w wallet) privKey(t *testing.T, signer int, accountIndex uint32, chain acc
 // address at (chain, index), and the envelope that describes it.
 func spendable(t *testing.T, w wallet, valueSat int64) (csp.Envelope, []byte) {
 	t.Helper()
-	acct, err := account.DeriveXpubs(w.parents, 0, params)
+	acct, err := account.DeriveAccountXpubs(w.parents, 0, params)
 	require.NoError(t, err)
-	_, script, _, err := account.Derive(acct, w.k, account.External, 0, params)
+	script, _, err := account.DeriveScript(acct, w.k, account.External, 0, params)
 	require.NoError(t, err)
 
 	prev := chainhash.Hash{0x11}
@@ -207,7 +207,7 @@ func TestEscrowReclaimSatisfiesTheScript(t *testing.T) {
 		CounterpartyPubKey: counterparty.PubKey().SerializeCompressed(),
 		ExpiresAt:          1_800_000_000,
 	}
-	script, _, err := escrow.ForWallet(w.parents, 0, w.k, terms, params)
+	script, err := escrow.ForWallet(w.parents, 0, w.k, terms, params)
 	require.NoError(t, err)
 
 	prev := chainhash.Hash{0x11}

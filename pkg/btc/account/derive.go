@@ -1,22 +1,23 @@
 // Package account handles a Bitcoin account of a Flare-managed wallet: the
 // wallet's key tree at m/87'/coin'/accountIndex. It derives the account's keys
-// and addresses, lays out its derivation indices, and validates the
+// and scripts, lays out its derivation indices, and validates the
 // BtcAccountConfigured attestation that registers the account with its anchor
 // UTXOs.
 //
-// Every address is a P2WSH k-of-n multisig: BIP-32 child derivation from n
-// extended public keys, BIP-67 lexicographic key sorting, a BIP-141 witness
-// script hash and BIP-173 Bech32 encoding.
+// Every script is a k-of-n multisig: BIP-32 child derivation from n extended
+// public keys and BIP-67 lexicographic key sorting. It is spent as P2WSH, so
+// its address is the BIP-141 witness script hash, Bech32-encoded (BIP-173) for
+// a network by utils.P2WSHAddress.
 //
-// Derive is path-agnostic: it consumes account-level xpubs and the leaf
-// chain/index, so the same code works for the BIP-87 path
+// DeriveKeys and DeriveScript are path-agnostic: they consume account-level
+// xpubs and the leaf chain/index, so the same code works for the BIP-87 path
 // (m/87'/coin'/account, recommended for multisig) and the legacy BIP-44 path.
 //
 // Account derivation is NON-HARDENED. The signers publish ONE wallet-level
 // (parent) xpub at m/87'/coin'; the account-level xpub is its non-hardened
-// child at accountIndex (DeriveXpubs), and every leaf address is then
-// derived from that account-level xpub via Derive. A single published parent
-// xpub therefore serves all accountIndex values with no per-account
+// child at accountIndex (DeriveAccountXpubs), and every leaf script is then
+// derived from that account-level xpub via DeriveScript. A single published
+// parent xpub therefore serves all accountIndex values with no per-account
 // attestation. A hardened account boundary would buy no real protection: a
 // leaked child key already forces a full rotation of the signers' keys.
 package account
@@ -24,10 +25,8 @@ package account
 import (
 	"bytes"
 	"fmt"
-	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 	"sort"
 
-	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/txscript"
@@ -43,92 +42,109 @@ const (
 	Internal Chain = 1
 )
 
-// Derive produces the deterministic P2WSH k-of-n multisig address for the
-// given chain and leaf index, derived from the supplied account-level xpubs.
+// DeriveKeys derives the signers' public keys at the given chain and leaf
+// index from the account-level xpubs: one per signer, compressed, distinct, in
+// BIP-67 order, which is the order a script lists them and its signatures
+// must take.
 //
 // Each xpub must be at the account level — i.e. the non-hardened child of the
 // published wallet-level (parent) xpub at accountIndex (m/87'/coin_type'/account,
-// account NON-hardened; see DeriveXpubs and the package doc). The older
+// account NON-hardened; see DeriveAccountXpubs and the package doc). The older
 // BIP-44 leaf shape is also accepted. Callers that hold the published parent
-// xpubs derive the account-level xpubs with DeriveXpubs first.
+// xpubs derive the account-level xpubs with DeriveAccountXpubs first.
 // The procedure applies CKDpub twice -- once for the chain (0 external,
 // 1 internal), once for the leaf index -- then BIP-67-sorts the resulting
-// compressed pubkeys, builds an OP_CHECKMULTISIG script, and encodes the
-// SHA256 of the script as a P2WSH address (witness v0).
+// compressed pubkeys.
 //
-// Returns the address, the witness script (useful for inputs), and the
-// sorted compressed pubkeys (useful for debugging or signing).
-func Derive(
+// params supplies only the extended-key version bytes the xpubs must carry,
+// so key parameters (csp.Envelope.KeyParams) suffice.
+func DeriveKeys(
 	xpubs []string,
-	threshold int,
 	chain Chain,
 	leafIndex uint32,
 	params *chaincfg.Params,
-) (btcutil.Address, []byte, [][]byte, error) {
-	if threshold < 1 || threshold > len(xpubs) {
-		return nil, nil, nil, fmt.Errorf("threshold %d out of range for n=%d", threshold, len(xpubs))
-	}
+) ([][]byte, error) {
+	// Bounded before deriving, so an oversized set costs no work: every
+	// script built from these keys lists them for OP_CHECKMULTISIG.
 	if len(xpubs) > txscript.MaxPubKeysPerMultiSig {
-		return nil, nil, nil, fmt.Errorf("n=%d exceeds OP_CHECKMULTISIG limit of %d", len(xpubs), txscript.MaxPubKeysPerMultiSig)
+		return nil, fmt.Errorf("n=%d exceeds OP_CHECKMULTISIG limit of %d", len(xpubs), txscript.MaxPubKeysPerMultiSig)
 	}
 
-	// Step 1: derive each leaf pubkey via two CKDpub steps.
 	pubKeys := make([][]byte, len(xpubs))
 	for i, xs := range xpubs {
 		acct, err := hdkeychain.NewKeyFromString(xs)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("parsing xpub[%d]: %w", i, err)
+			return nil, fmt.Errorf("parsing xpub[%d]: %w", i, err)
 		}
 		if !acct.IsForNet(params) {
-			return nil, nil, nil, fmt.Errorf("xpub[%d] version byte does not match network %q", i, params.Name)
+			return nil, fmt.Errorf("xpub[%d] version byte does not match network %q", i, params.Name)
 		}
 		if acct.IsPrivate() {
-			return nil, nil, nil, fmt.Errorf("xpub[%d] is a private extended key; public keys only", i)
+			return nil, fmt.Errorf("xpub[%d] is a private extended key; public keys only", i)
 		}
 		chainKey, err := acct.Derive(uint32(chain))
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("deriving chain %d of xpub[%d]: %w", chain, i, err)
+			return nil, fmt.Errorf("deriving chain %d of xpub[%d]: %w", chain, i, err)
 		}
 		leaf, err := chainKey.Derive(leafIndex)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("deriving leaf %d of xpub[%d]: %w", leafIndex, i, err)
+			return nil, fmt.Errorf("deriving leaf %d of xpub[%d]: %w", leafIndex, i, err)
 		}
 		pk, err := leaf.ECPubKey()
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("reading the leaf public key of xpub[%d]: %w", i, err)
+			return nil, fmt.Errorf("reading the leaf public key of xpub[%d]: %w", i, err)
 		}
 		pubKeys[i] = pk.SerializeCompressed()
 	}
 
 	// Reject duplicate derived pubkeys: identical keys collapse signer
 	// independence (a single holder can satisfy multiple CHECKMULTISIG slots),
-	// so a k-of-n with repeats is not a genuine k-of-n. This guards the script
+	// so a k-of-n with repeats is not a genuine k-of-n. This guards the keys
 	// directly, complementing the parent-xpub uniqueness check in Validate.
 	seen := make(map[string]struct{}, len(pubKeys))
 	for i, pk := range pubKeys {
 		if _, dup := seen[string(pk)]; dup {
-			return nil, nil, nil, fmt.Errorf("duplicate public key among signers (xpub[%d]); each signer must be distinct", i)
+			return nil, fmt.Errorf("duplicate public key among signers (xpub[%d]); each signer must be distinct", i)
 		}
 		seen[string(pk)] = struct{}{}
 	}
 
-	// Step 2: BIP-67 lex sort.
+	// BIP-67 lexicographic sort.
 	sort.Slice(pubKeys, func(i, j int) bool {
 		return bytes.Compare(pubKeys[i], pubKeys[j]) < 0
 	})
+	return pubKeys, nil
+}
 
-	// Step 3: build OP_CHECKMULTISIG witness script.
-	//   OP_k <sorted[0]> ... <sorted[n-1]> OP_n OP_CHECKMULTISIG
+// DeriveScript derives the account's k-of-n multisig at the given chain and
+// leaf index from the account-level xpubs: its witness script and the keys it
+// lists (DeriveKeys), in the script's order.
+//
+// No address is encoded: test networks share version bytes but not the Bech32
+// prefix, so a caller that needs the address encodes the script for its own
+// network (utils.P2WSHAddress).
+func DeriveScript(
+	xpubs []string,
+	threshold int,
+	chain Chain,
+	leafIndex uint32,
+	params *chaincfg.Params,
+) ([]byte, [][]byte, error) {
+	if threshold < 1 || threshold > len(xpubs) {
+		return nil, nil, fmt.Errorf("threshold %d out of range for n=%d", threshold, len(xpubs))
+	}
+	pubKeys, err := DeriveKeys(xpubs, chain, leafIndex, params)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// OP_k <sorted[0]> ... <sorted[n-1]> OP_n OP_CHECKMULTISIG
 	//
-	// AddInt64 picks OP_1..OP_16 for k/n in 1..16 and a minimal scriptNum
-	// push for 17..20 — both canonical for CHECKMULTISIG. A naïve
-	// byte(OP_1-1+x) encoding would emit OP_NOP (0x61) for x=17 and break
-	// at n>16, and n up to 20 is supported.
+	// AddInt64 picks OP_1..OP_16 for k and n in 1..16 and a minimal scriptNum
+	// push for 17..20, both canonical for CHECKMULTISIG. A naive
+	// byte(OP_1-1+x) encoding would emit OP_NOP (0x61) for x=17 and produce an
+	// unspendable script.
 	builder := txscript.NewScriptBuilder()
-	// OP_1..OP_16 cover threshold in 1..16; AddInt64 falls back to a minimal
-	// integer push for values above 16 (up to the n ≤ 20 cap checked above).
-	// AddOp(OP_1-1+threshold) for threshold > 16 silently emits the wrong
-	// opcode (e.g., OP_NOTIF for 20) and produces an unspendable script.
 	builder.AddInt64(int64(threshold))
 	for _, pk := range pubKeys {
 		builder.AddData(pk)
@@ -137,28 +153,23 @@ func Derive(
 	builder.AddOp(txscript.OP_CHECKMULTISIG)
 	witnessScript, err := builder.Script()
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("building the multisig script: %w", err)
+		return nil, nil, fmt.Errorf("building the multisig script: %w", err)
 	}
-
-	// Step 4: the P2WSH (witness v0) address of the script.
-	addr, err := utils.P2WSHAddress(witnessScript, params)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("encoding the address: %w", err)
-	}
-	return addr, witnessScript, pubKeys, nil
+	return witnessScript, pubKeys, nil
 }
 
-// DeriveXpubs maps the published wallet-level (parent) xpubs to their
+// DeriveAccountXpubs maps the published wallet-level (parent) xpubs to their
 // account-level xpubs by applying a single NON-HARDENED CKDpub step at
 // accountIndex, as IBtcAccountConfigured defines the account-level keys.
 //
 // Each input must be a wallet-level (parent) xpub, i.e. one level above the
 // account (BIP-87 m/87'/coin'); the returned strings are the account-level
-// xpubs (m/87'/coin'/accountIndex) that Derive consumes for leaf addresses.
+// xpubs (m/87'/coin'/accountIndex), in the same order, that DeriveKeys and
+// DeriveScript consume.
 // accountIndex must be in the BIP-32 non-hardened range (< 2^31) — the account
 // level is not hardened, so it is derivable from the public parent xpub
 // alone, which is exactly what lets one published parent serve every account.
-func DeriveXpubs(
+func DeriveAccountXpubs(
 	parentXpubs []string,
 	accountIndex uint32,
 	params *chaincfg.Params,

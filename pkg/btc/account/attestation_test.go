@@ -397,12 +397,12 @@ func TestValidateSignerIsThePublicKey(t *testing.T) {
 	}
 }
 
-// TestValidateRoundTripsToDerive proves that the attestation-layer
-// xpub/threshold validation accepts exactly the inputs Derive() also
+// TestValidateRoundTripsToDeriveScript proves that the attestation-layer
+// xpub/threshold validation accepts exactly the inputs DeriveScript also
 // accepts. A mismatch between the two would let the attestation pass an
-// (Xpubs, k) pair that subsequently fails inside Derive — surfacing as a
+// (Xpubs, k) pair that subsequently fails inside DeriveScript — surfacing as a
 // runtime error in tx construction rather than at attestation time.
-func TestValidateRoundTripsToDerive(t *testing.T) {
+func TestValidateRoundTripsToDeriveScript(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	const accountIndex = 0
 	parentXpubs := generateTestParentXpubs(t, params, 3)
@@ -417,14 +417,14 @@ func TestValidateRoundTripsToDerive(t *testing.T) {
 		t.Fatalf("Validate with parent xpubs: %v", err)
 	}
 	// The same parent xpubs must round-trip through the non-hardened account
-	// step (DeriveXpubs) and then Derive() cleanly — proving the
-	// attestation accepts exactly what the address-derivation path consumes.
-	acctXpubs, err := DeriveXpubs(parentXpubs, accountIndex, params)
+	// step (DeriveAccountXpubs) and then DeriveScript cleanly — proving the
+	// attestation accepts exactly what the script-derivation path consumes.
+	acctXpubs, err := DeriveAccountXpubs(parentXpubs, accountIndex, params)
 	if err != nil {
-		t.Fatalf("DeriveXpubs: %v", err)
+		t.Fatalf("DeriveAccountXpubs: %v", err)
 	}
-	if _, _, _, err := Derive(acctXpubs, 2, External, 0, params); err != nil {
-		t.Fatalf("Derive with derived account xpubs: %v", err)
+	if _, _, err := DeriveScript(acctXpubs, 2, External, 0, params); err != nil {
+		t.Fatalf("DeriveScript with derived account xpubs: %v", err)
 	}
 }
 

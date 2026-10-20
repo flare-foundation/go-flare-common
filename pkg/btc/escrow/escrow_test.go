@@ -76,19 +76,16 @@ func TestForWalletUsesTheTimeoutKeys(t *testing.T) {
 	parents := parentXpubs(t, 3)
 	terms := sampleTerms()
 
-	accountXpubs, err := account.DeriveXpubs(parents, 3, params)
+	accountXpubs, err := account.DeriveAccountXpubs(parents, 3, params)
 	require.NoError(t, err)
-	_, _, keys, err := account.Derive(accountXpubs, 2, account.Internal, 0, params)
+	keys, err := account.DeriveKeys(accountXpubs, account.Internal, 0, params)
 	require.NoError(t, err)
 	want, err := escrow.Script(terms, keys, 2)
 	require.NoError(t, err)
 
-	got, addr, err := escrow.ForWallet(parents, 3, 2, terms, params)
+	got, err := escrow.ForWallet(parents, 3, 2, terms, params)
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
-	wantAddr, err := utils.P2WSHAddress(want, params)
-	require.NoError(t, err)
-	assert.Equal(t, wantAddr.EncodeAddress(), addr.EncodeAddress())
 }
 
 // Parent keys and account keys give different escrows for the same terms, so
@@ -98,24 +95,24 @@ func TestForWalletAppliesTheAccountStep(t *testing.T) {
 	parents := parentXpubs(t, 3)
 	terms := sampleTerms()
 
-	_, viaParents, err := escrow.ForWallet(parents, 0, 2, terms, params)
+	viaParents, err := escrow.ForWallet(parents, 0, 2, terms, params)
 	require.NoError(t, err)
 
-	accountLevel, err := account.DeriveXpubs(parents, 0, params)
+	accountLevel, err := account.DeriveAccountXpubs(parents, 0, params)
 	require.NoError(t, err)
-	_, viaAccount, err := escrow.ForWallet(accountLevel, 0, 2, terms, params)
+	viaAccount, err := escrow.ForWallet(accountLevel, 0, 2, terms, params)
 	require.NoError(t, err)
-	assert.NotEqual(t, viaParents.EncodeAddress(), viaAccount.EncodeAddress())
+	assert.NotEqual(t, viaParents, viaAccount)
 
-	_, otherAccount, err := escrow.ForWallet(parents, 1, 2, terms, params)
+	otherAccount, err := escrow.ForWallet(parents, 1, 2, terms, params)
 	require.NoError(t, err)
-	assert.NotEqual(t, viaParents.EncodeAddress(), otherAccount.EncodeAddress())
+	assert.NotEqual(t, viaParents, otherAccount)
 }
 
 func TestForWalletRefusesAThresholdOutOfRange(t *testing.T) {
 	parents := parentXpubs(t, 3)
 	for _, k := range []int{0, 4} {
-		_, _, err := escrow.ForWallet(parents, 0, k, sampleTerms(), params)
+		_, err := escrow.ForWallet(parents, 0, k, sampleTerms(), params)
 		assert.Error(t, err, "k=%d", k)
 	}
 }
@@ -158,9 +155,7 @@ func newFixture(t *testing.T) fixture {
 // escrow output, with the prevouts and that input's sighash.
 func (f fixture) spend(t *testing.T, lockTime uint32) (*wire.MsgTx, *txscript.MultiPrevOutFetcher, []byte) {
 	t.Helper()
-	addr, err := utils.P2WSHAddress(f.script, params)
-	require.NoError(t, err)
-	pkScript, err := txscript.PayToAddrScript(addr)
+	pkScript, err := utils.P2WSHScript(f.script)
 	require.NoError(t, err)
 
 	prev := chainhash.Hash{0x11}
