@@ -9,11 +9,16 @@ import (
 )
 
 // InputScript is what spending one input of the envelope's transaction
-// takes: the input's witness script, and the public keys of its k-of-n in the
-// order the script lists them, which is the order its signatures must take.
+// takes.
 type InputScript struct {
+	// WitnessScript is the input's witness script.
 	WitnessScript []byte
-	Keys          [][]byte
+	// SignerKeys are the public keys of the wallet's n signers at the input's
+	// derivation coordinates, one per signer, in the order the script lists
+	// them (BIP-67) — the order the input's signatures must take. For an
+	// escrow input they are the timeout path's keys; the counterparty's key is
+	// not among them.
+	SignerKeys [][]byte
 }
 
 // InputScripts derives every input's witness script from the envelope's
@@ -48,7 +53,7 @@ func (e Envelope) InputScripts() ([]InputScript, error) {
 				return nil, fmt.Errorf("building the escrow script for input %d: %w", i, err)
 			}
 		}
-		out[i] = InputScript{WitnessScript: script, Keys: keys}
+		out[i] = InputScript{WitnessScript: script, SignerKeys: keys}
 	}
 	return out, nil
 }

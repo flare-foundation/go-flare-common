@@ -28,7 +28,7 @@ func TestInputScripts(t *testing.T) {
 		_, script, inputKeys, err := account.Derive(accountXpubs, int(e.Threshold), account.Chain(in.Chain), in.Index, params)
 		require.NoError(t, err)
 		assert.Equal(t, script, ins[i].WitnessScript, "input %d", i)
-		assert.Equal(t, inputKeys, ins[i].Keys, "input %d", i)
+		assert.Equal(t, inputKeys, ins[i].SignerKeys, "input %d", i)
 	}
 }
 
@@ -58,7 +58,7 @@ func TestInputScriptsOfAnEscrowInput(t *testing.T) {
 	ins, err := e.InputScripts()
 	require.NoError(t, err)
 	assert.Equal(t, want, ins[1].WitnessScript)
-	assert.Equal(t, timeoutKeys, ins[1].Keys)
+	assert.Equal(t, timeoutKeys, ins[1].SignerKeys)
 }
 
 // SigHashes is the BIP-143 digest of each input over the scripts InputScripts

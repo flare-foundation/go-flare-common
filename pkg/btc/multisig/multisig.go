@@ -1,8 +1,8 @@
-// Package multisig assembles the signatures of a wallet's k-of-n machines into
+// Package multisig assembles the signatures of a wallet's k-of-n signers into
 // a spendable Bitcoin transaction.
 //
 // Assembly is keyless: it uses only the finalized envelope, the wallet's
-// published keys and the signatures the machines returned, so anyone may do it.
+// published keys and the signatures the signers returned, so anyone may do it.
 // Bitcoin signs each input separately, so a batch can be assembled only when
 // every one of its inputs has k verified signatures.
 package multisig
@@ -15,7 +15,6 @@ import (
 
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcec/v2/ecdsa"
-	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -27,11 +26,11 @@ import (
 
 // ErrNotEnoughSignatures means some input has fewer than k verified signatures.
 // Assemble joins it with the reasons any signatures for that input were left
-// out. Callers wait and retry: signatures arrive from independent machines, and
+// out. Callers wait and retry: signatures arrive from independent signers, and
 // arriving late is ordinary.
 var ErrNotEnoughSignatures = errors.New("not enough verified signatures")
 
-// InputSignature is one machine's signature over one input.
+// InputSignature is one signer's signature over one input.
 //
 // Its JSON form is also the per-input part of the response a TEE machine
 // returns for a Bitcoin batch, so renaming, retagging or adding a field
@@ -49,34 +48,35 @@ type InputSignature struct {
 	PubKey hexutil.Bytes `json:"pubKey"`
 }
 
-// Answer is one machine's reply for a whole batch.
+// Answer is one signer's reply for a whole batch.
 type Answer struct {
-	// Machine identifies the source, for error messages only. Assembly does not
+	// Signer identifies the source, for error messages only. Assembly does not
 	// trust it: a signature counts because it verifies, not because of who sent
-	// it, so a machine claiming another's identity gains nothing.
-	Machine    int
+	// it, so a signer claiming another's identity gains nothing.
+	Signer     int
 	Signatures []InputSignature
 }
 
 // Assemble builds the witness for every input and returns the signed
-// transaction and its txid. The signer set comes from the envelope.
+// transaction. The signer set comes from the envelope. A txid does not cover
+// the witness, so the transaction's is the envelope's (csp.Envelope.TxID).
 //
 // Every signature is verified against its input's sighash. One whose key is not
 // in the input's script, that does not parse or that does not verify is left
-// out, so a faulty machine cannot stop k correct ones. An input left with fewer
+// out, so a faulty signer cannot stop k correct ones. An input left with fewer
 // than k signatures fails with ErrNotEnoughSignatures.
-func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, chainhash.Hash, error) {
+func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, error) {
 	tx, err := env.Tx()
 	if err != nil {
-		return nil, chainhash.Hash{}, fmt.Errorf("decoding the proposal's transaction: %w", err)
+		return nil, fmt.Errorf("decoding the proposal's transaction: %w", err)
 	}
 	if len(tx.TxIn) != len(env.Inputs) {
-		return nil, chainhash.Hash{}, fmt.Errorf("transaction has %d inputs but the envelope describes %d",
+		return nil, fmt.Errorf("transaction has %d inputs but the envelope describes %d",
 			len(tx.TxIn), len(env.Inputs))
 	}
 	ins, err := env.InputScripts()
 	if err != nil {
-		return nil, chainhash.Hash{}, fmt.Errorf("deriving the input scripts: %w", err)
+		return nil, fmt.Errorf("deriving the input scripts: %w", err)
 	}
 
 	h := utils.NewWitnessSigHasher(tx)
@@ -84,16 +84,16 @@ func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, chainhash.Hash, 
 	for i, in := range env.Inputs {
 		sigHash, err := h.SigHash(i, ins[i].WitnessScript, in.ValueSat)
 		if err != nil {
-			return nil, chainhash.Hash{}, err
+			return nil, err
 		}
-		bySlot, refused := verifiedSlots(i, sigHash, ins[i].Keys, answers)
+		bySlot, refused := verifiedSlots(i, sigHash, ins[i].SignerKeys, answers)
 		if len(bySlot) < k {
 			short := fmt.Errorf("%w: input %d has %d, needs %d", ErrNotEnoughSignatures, i, len(bySlot), k)
-			return nil, chainhash.Hash{}, errors.Join(append([]error{short}, refused...)...)
+			return nil, errors.Join(append([]error{short}, refused...)...)
 		}
 		tx.TxIn[i].Witness = stack(bySlot, k, ins[i].WitnessScript, in.IsEscrow)
 	}
-	return tx, tx.TxHash(), nil
+	return tx, nil
 }
 
 // verifiedSlots maps each verified signature over input i to the position of
@@ -114,28 +114,28 @@ func verifiedSlots(i int, sigHash []byte, keys [][]byte, answers []Answer) (map[
 
 			slot := slices.IndexFunc(keys, func(k []byte) bool { return bytes.Equal(k, s.PubKey) })
 			if slot < 0 {
-				refused = append(refused, fmt.Errorf("machine %d input %d: signing key %s is not in the wallet's script",
-					m.Machine, i, s.PubKey))
+				refused = append(refused, fmt.Errorf("signer %d input %d: signing key %s is not in the wallet's script",
+					m.Signer, i, s.PubKey))
 				continue
 			}
 			pub, err := btcec.ParsePubKey(s.PubKey)
 			if err != nil {
-				refused = append(refused, fmt.Errorf("machine %d input %d: parsing the signing key: %w", m.Machine, i, err))
+				refused = append(refused, fmt.Errorf("signer %d input %d: parsing the signing key: %w", m.Signer, i, err))
 				continue
 			}
 			sig, err := ecdsa.ParseDERSignature(s.Signature)
 			if err != nil {
-				refused = append(refused, fmt.Errorf("machine %d input %d: parsing the signature: %w", m.Machine, i, err))
+				refused = append(refused, fmt.Errorf("signer %d input %d: parsing the signature: %w", m.Signer, i, err))
 				continue
 			}
 			if !sig.Verify(sigHash, pub) {
-				refused = append(refused, fmt.Errorf("machine %d input %d: signature does not verify against the sighash",
-					m.Machine, i))
+				refused = append(refused, fmt.Errorf("signer %d input %d: signature does not verify against the sighash",
+					m.Signer, i))
 				continue
 			}
 
 			// Serialize emits the low-S form, the only one standard relay
-			// accepts. The machines return DER without the sighash type, so it
+			// accepts. Signers return DER without the sighash type, so it
 			// is appended here.
 			bySlot[slot] = append(sig.Serialize(), byte(txscript.SigHashAll))
 		}

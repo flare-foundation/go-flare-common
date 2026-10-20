@@ -25,7 +25,7 @@ import (
 var params = &chaincfg.RegressionNetParams
 
 // wallet is a 2-of-3 whose private keys the test holds, so it can play all
-// three machines.
+// three signers.
 type wallet struct {
 	masters []*hdkeychain.ExtendedKey
 	parents []string
@@ -46,7 +46,7 @@ func newWallet(t *testing.T, n, k int, salt byte) wallet {
 		}
 		root, err := hdkeychain.NewMaster(seed, params)
 		require.NoError(t, err)
-		// The PUBLISHED level, m/87'/1' — what a machine registers and what an
+		// The PUBLISHED level, m/87'/1' — what a signer registers and what an
 		// envelope's ParentXpubs carries.
 		purpose, err := root.Derive(hdkeychain.HardenedKeyStart + 87)
 		require.NoError(t, err)
@@ -60,10 +60,10 @@ func newWallet(t *testing.T, n, k int, salt byte) wallet {
 	return w
 }
 
-// signer derives machine i's private key for one address.
-func (w wallet) signer(t *testing.T, machine int, accountIndex uint32, chain account.Chain, index uint32) *btcec.PrivateKey {
+// privKey derives signer i's private key for one address.
+func (w wallet) privKey(t *testing.T, signer int, accountIndex uint32, chain account.Chain, index uint32) *btcec.PrivateKey {
 	t.Helper()
-	acct, err := w.masters[machine].Derive(accountIndex)
+	acct, err := w.masters[signer].Derive(accountIndex)
 	require.NoError(t, err)
 	ch, err := acct.Derive(uint32(chain))
 	require.NoError(t, err)
@@ -126,8 +126,8 @@ type sliceWriter struct{ b *[]byte }
 
 func (s *sliceWriter) Write(p []byte) (int, error) { *s.b = append(*s.b, p...); return len(p), nil }
 
-// signAll produces machine i's signature for every input of the transaction.
-func signAll(t *testing.T, w wallet, env csp.Envelope, script []byte, machine int) multisig.Answer {
+// signAll produces signer i's signature for every input of the transaction.
+func signAll(t *testing.T, w wallet, env csp.Envelope, script []byte, signer int) multisig.Answer {
 	t.Helper()
 	tx, err := env.Tx()
 	require.NoError(t, err)
@@ -140,11 +140,11 @@ func signAll(t *testing.T, w wallet, env csp.Envelope, script []byte, machine in
 	}
 	hashes := txscript.NewTxSigHashes(tx, prevouts)
 
-	ans := multisig.Answer{Machine: machine}
+	ans := multisig.Answer{Signer: signer}
 	for i, in := range env.Inputs {
 		sighash, herr := txscript.CalcWitnessSigHash(script, hashes, txscript.SigHashAll, tx, i, int64(in.ValueSat))
 		require.NoError(t, herr)
-		priv := w.signer(t, machine, env.AccountIndex, account.Chain(in.Chain), in.Index)
+		priv := w.privKey(t, signer, env.AccountIndex, account.Chain(in.Chain), in.Index)
 		sig := signDER(priv, sighash)
 		ans.Signatures = append(ans.Signatures, multisig.InputSignature{
 			Index: i, Signature: sig, PubKey: priv.PubKey().SerializeCompressed(),
@@ -153,7 +153,7 @@ func signAll(t *testing.T, w wallet, env csp.Envelope, script []byte, machine in
 	return ans
 }
 
-// signDER signs a hash the way a TEE machine does: DER, without the trailing
+// signDER signs a hash the way a signer returns it: DER, without the trailing
 // sighash-type byte, which assembly appends.
 func signDER(priv *btcec.PrivateKey, hash []byte) []byte {
 	return ecdsa.Sign(priv, hash).Serialize()
@@ -170,15 +170,15 @@ func TestAssembledWitnessSatisfiesTheScript(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
 	env, script := spendable(t, w, 100_000)
 
-	// Two of three machines, which is exactly the threshold.
+	// Two of three signers, which is exactly the threshold.
 	answers := []multisig.Answer{
 		signAll(t, w, env, script, 0),
 		signAll(t, w, env, script, 2),
 	}
 
-	tx, txid, err := multisig.Assemble(env, answers)
+	tx, err := multisig.Assemble(env, answers)
 	require.NoError(t, err)
-	assert.NotEqual(t, chainhash.Hash{}, txid)
+	assert.Equal(t, env.TxID(), tx.TxHash(), "assembly leaves the txid as the envelope commits to it")
 	requireSpends(t, tx, script, 100_000)
 }
 
@@ -229,7 +229,7 @@ func TestEscrowReclaimSatisfiesTheScript(t *testing.T) {
 		Escrow: terms,
 	}
 
-	signed, _, err := multisig.Assemble(env, []multisig.Answer{
+	signed, err := multisig.Assemble(env, []multisig.Answer{
 		signAll(t, w, env, script, 1),
 		signAll(t, w, env, script, 2),
 	})
@@ -245,7 +245,7 @@ func TestBelowThresholdIsNotAssembled(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
 	env, script := spendable(t, w, 100_000)
 
-	_, _, err := multisig.Assemble(env, []multisig.Answer{signAll(t, w, env, script, 1)})
+	_, err := multisig.Assemble(env, []multisig.Answer{signAll(t, w, env, script, 1)})
 
 	require.ErrorIs(t, err, multisig.ErrNotEnoughSignatures)
 }
@@ -256,7 +256,7 @@ func TestExtraSignaturesAreTrimmed(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
 	env, script := spendable(t, w, 100_000)
 
-	tx, _, err := multisig.Assemble(env, []multisig.Answer{
+	tx, err := multisig.Assemble(env, []multisig.Answer{
 		signAll(t, w, env, script, 0),
 		signAll(t, w, env, script, 1),
 		signAll(t, w, env, script, 2),
@@ -280,16 +280,16 @@ func TestForeignSignatureIsLeftOut(t *testing.T) {
 		signAll(t, w, env, script, 0),
 		signAll(t, other, env, script, 0),
 	}
-	_, _, err := multisig.Assemble(env, answers)
+	_, err := multisig.Assemble(env, answers)
 	require.ErrorIs(t, err, multisig.ErrNotEnoughSignatures)
 	assert.ErrorContains(t, err, "not in the wallet's script")
 }
 
-// corrupted returns machine's answer with its first signature altered so that
+// corrupted returns signer's answer with its first signature altered so that
 // it still parses but no longer verifies.
-func corrupted(t *testing.T, w wallet, env csp.Envelope, script []byte, machine int) multisig.Answer {
+func corrupted(t *testing.T, w wallet, env csp.Envelope, script []byte, signer int) multisig.Answer {
 	t.Helper()
-	a := signAll(t, w, env, script, machine)
+	a := signAll(t, w, env, script, signer)
 	a.Signatures[0].Signature[len(a.Signatures[0].Signature)-1] ^= 0x01
 	return a
 }
@@ -301,18 +301,18 @@ func TestCorruptSignatureIsLeftOut(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
 	env, script := spendable(t, w, 100_000)
 
-	_, _, err := multisig.Assemble(env, []multisig.Answer{signAll(t, w, env, script, 0), corrupted(t, w, env, script, 1)})
+	_, err := multisig.Assemble(env, []multisig.Answer{signAll(t, w, env, script, 0), corrupted(t, w, env, script, 1)})
 	require.ErrorIs(t, err, multisig.ErrNotEnoughSignatures)
 	assert.ErrorContains(t, err, "does not verify")
 }
 
 // TestBadSignatureDoesNotBlockAssembly: k verified signatures assemble even
-// when another machine's signature is bad.
+// when another signer's signature is bad.
 func TestBadSignatureDoesNotBlockAssembly(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
 	env, script := spendable(t, w, 100_000)
 
-	tx, _, err := multisig.Assemble(env, []multisig.Answer{
+	tx, err := multisig.Assemble(env, []multisig.Answer{
 		signAll(t, w, env, script, 0),
 		corrupted(t, w, env, script, 1),
 		signAll(t, w, env, script, 2),
@@ -330,7 +330,7 @@ func TestHighSSignatureIsNormalised(t *testing.T) {
 	high := signAll(t, w, env, script, 0)
 	high.Signatures[0].Signature = highS(t, high.Signatures[0].Signature)
 
-	tx, _, err := multisig.Assemble(env, []multisig.Answer{high, signAll(t, w, env, script, 2)})
+	tx, err := multisig.Assemble(env, []multisig.Answer{high, signAll(t, w, env, script, 2)})
 	require.NoError(t, err)
 	requireSpends(t, tx, script, 100_000)
 }
@@ -372,12 +372,12 @@ func TestAssemblyUsesTheEnvelopesKeys(t *testing.T) {
 
 	swapped := env
 	swapped.ParentXpubs = rawXpubs(t, other.parents)
-	_, _, err := multisig.Assemble(swapped, answers)
+	_, err := multisig.Assemble(swapped, answers)
 	require.ErrorContains(t, err, "is not in the wallet's script",
 		"signatures by the real wallet's keys were placed in another wallet's script")
 }
 
-// TestInputSignatureJSON pins the JSON a machine sends for each input of a
+// TestInputSignatureJSON pins the JSON a TEE machine sends for each input of a
 // Bitcoin batch: hex with a 0x prefix, under these names, in this order.
 func TestInputSignatureJSON(t *testing.T) {
 	s := multisig.InputSignature{Index: 1, Signature: []byte{0x30, 0x44}, PubKey: []byte{0x02, 0xab}}
