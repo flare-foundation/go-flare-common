@@ -109,6 +109,11 @@
         "components": [
           {
             "internalType": "bytes32",
+            "name": "tag",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
             "name": "walletId",
             "type": "bytes32"
           },
@@ -133,8 +138,68 @@
             "type": "uint64"
           },
           {
-            "internalType": "uint8",
-            "name": "instructionType",
+            "internalType": "uint32",
+            "name": "attempt",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "confirmedAttempt",
+            "type": "uint32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "txid",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "address",
+            "name": "proposerAddress",
+            "type": "address"
+          }
+        ],
+        "internalType": "struct TeeStructs.BtcConfirmedAttempt",
+        "name": "",
+        "type": "tuple"
+      }
+    ],
+    "name": "btcConfirmedAttemptStruct",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "walletId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "accountIndex",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "sequencePosition",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "eligibleGeneration",
+            "type": "uint64"
+          },
+          {
+            "internalType": "enum ICspInstructions.InstructionKind",
+            "name": "instructionKind",
             "type": "uint8"
           },
           {
@@ -158,19 +223,26 @@
             "type": "uint32"
           },
           {
-            "internalType": "bytes32",
-            "name": "feeReferenceBlockHash",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "uint32",
-            "name": "feeReferenceHeight",
-            "type": "uint32"
-          },
-          {
-            "internalType": "uint64",
-            "name": "feeReferenceRate",
-            "type": "uint64"
+            "components": [
+              {
+                "internalType": "bytes32",
+                "name": "blockHash",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint32",
+                "name": "height",
+                "type": "uint32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "rateSatPerKvB",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct IBtcParams.BtcFeeReference",
+            "name": "feeReference",
+            "type": "tuple"
           },
           {
             "internalType": "bytes",
@@ -210,7 +282,7 @@
                 "type": "bool"
               }
             ],
-            "internalType": "struct TeeStructs.CspInput[]",
+            "internalType": "struct TeeStructs.BtcInput[]",
             "name": "inputs",
             "type": "tuple[]"
           },
@@ -237,19 +309,19 @@
                 "type": "uint64"
               }
             ],
-            "internalType": "struct TeeStructs.CspEscrow",
+            "internalType": "struct TeeStructs.BtcEscrow",
             "name": "escrow",
             "type": "tuple"
           },
           {
             "internalType": "bytes[]",
-            "name": "parentXpubs",
+            "name": "publicKeys",
             "type": "bytes[]"
           },
           {
-            "internalType": "uint32",
+            "internalType": "uint64",
             "name": "threshold",
-            "type": "uint32"
+            "type": "uint64"
           },
           {
             "internalType": "address",
@@ -262,12 +334,12 @@
             "type": "bytes32"
           }
         ],
-        "internalType": "struct TeeStructs.CspEnvelope",
+        "internalType": "struct TeeStructs.BtcEnvelope",
         "name": "",
         "type": "tuple"
       }
     ],
-    "name": "cspEnvelopeStruct",
+    "name": "btcEnvelopeStruct",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -292,12 +364,12 @@
             "type": "uint64"
           }
         ],
-        "internalType": "struct TeeStructs.CspEscrow",
+        "internalType": "struct TeeStructs.BtcEscrow",
         "name": "",
         "type": "tuple"
       }
     ],
-    "name": "cspEscrowStruct",
+    "name": "btcEscrowStruct",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -337,12 +409,12 @@
             "type": "bool"
           }
         ],
-        "internalType": "struct TeeStructs.CspInput",
+        "internalType": "struct TeeStructs.BtcInput",
         "name": "",
         "type": "tuple"
       }
     ],
-    "name": "cspInputStruct",
+    "name": "btcInputStruct",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"

@@ -92,7 +92,7 @@ func (e Envelope) PaymentGroups() (uint32, error) {
 		return 0, err
 	}
 	outputs := batch.FromMsgTx(tx)
-	if e.InstructionType != KindPayment && len(outputs) > batch.PrefixOutputs {
+	if e.InstructionKind != KindPayment && len(outputs) > batch.PrefixOutputs {
 		first := batch.PrefixOutputs
 		for first < len(outputs) && !isOpReturn(outputs[first].PkScript) {
 			first++

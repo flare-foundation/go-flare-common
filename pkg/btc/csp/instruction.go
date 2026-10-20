@@ -128,7 +128,7 @@ func (i Instruction) bindIdentity(e Envelope, sig []byte, chainID uint64) error 
 	// keccak256(abi.encode(sourceId, accountAddress)). The envelope must name
 	// the same account. This only repeats what the verifiers checked; a machine
 	// that wants the signer set held to the chain without trusting them derives
-	// the account address from ParentXpubs and AccountIndex itself and hashes
+	// the account address from PublicKeys and AccountIndex itself and hashes
 	// it with AccountHashOf, which needs the network's address encoding and so
 	// is not done here.
 	if e.AccountHash != i.AccountHash {

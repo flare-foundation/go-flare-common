@@ -1,11 +1,11 @@
 // Package csp holds the canonical form of a Consensus-Sequenced Proposals
 // envelope: the object a proposer publishes to the DAL, the data providers vote
-// on, and the TEE machines sign against.
+// on, and the wallet's signers sign against.
 //
 // Four independent components compute this hash — the proposer, the FDC2
-// verifier, the relay client and the machine. If any two of them compute it
+// verifier, the relay client and the signer. If any two of them compute it
 // differently the system does not fail loudly; it fails as a proposal that
-// never reaches threshold, or as a machine refusing to sign something the chain
+// never reaches threshold, or as a signer refusing to sign something the chain
 // already finalized. So the encoding lives here, once, and the consumers import
 // it rather than reimplement it.
 //
@@ -31,9 +31,10 @@
 //
 // # The wallet's shape travels with the proposal
 //
-// The signer set — the n parent xpubs and k — is carried in the envelope, so
-// every consumer reads it from the one object the chain finalized. Provisioned
-// separately, the verifier would read the registry, the machines a key binding
+// The signer set — the wallet's n public keys and k — is carried in the
+// envelope, so every consumer reads it from the one object the chain
+// finalized. Provisioned
+// separately, the verifier would read the registry, the signers a key binding
 // and the facilitator its configuration, and the three copies would agree only
 // as long as nothing made them disagree.
 //
@@ -44,10 +45,15 @@
 // derives each script itself, from these keys — which is what keeps a proposer
 // from supplying a script.
 //
+// The keys are carried exactly as the registry publishes them — for Bitcoin the
+// Base58Check xpub or tpub text — the bytes the BtcAccountConfigured attestation
+// carries too, so every comparison with the registry is byte for byte.
+//
 // There is no coin-type field. Each key is the wallet level m/87'/coin', and a
-// BIP-32 key records the index of its last derivation step in its own bytes, so
-// the coin is read out of the keys (CoinType). A separate field would be a
-// second copy of one fact, and a consistency check to keep them equal.
+// BIP-32 key records the index of its last derivation step in its own
+// serialization, so the coin is read out of the keys (CoinType). A separate
+// field would be a second copy of one fact, and a consistency check to keep
+// them equal.
 //
 // # The account in the chain's own terms
 //
@@ -67,14 +73,11 @@ package csp
 
 import (
 	"bytes"
-	"encoding/binary"
 	"errors"
 	"fmt"
 
-	"github.com/btcsuite/btcd/btcutil/base58"
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
@@ -87,19 +90,13 @@ import (
 )
 
 // The kinds of a CSP instruction, numbered as the contract's
-// ICspInstructions.InstructionKind. An envelope's InstructionType is one.
+// ICspInstructions.InstructionKind. An envelope's InstructionKind is one.
 const (
 	KindPayment uint8 = iota
 	KindConsolidation
 	KindEscrowCreate
 	KindEscrowReclaim
 )
-
-// XpubLen is the BIP-32 serialization of an extended key: version(4) ‖
-// depth(1) ‖ parent fingerprint(4) ‖ child number(4) ‖ chain code(32) ‖
-// key(33). Carried raw rather than as base58: fixed width, no case or checksum
-// ambiguity in the hash preimage.
-const XpubLen = 78
 
 // parentXpubDepth is the depth of the published wallet-level key m/87'/coin'.
 // Only at this depth is a key's child number its coin type.
@@ -113,7 +110,7 @@ const MaxInputs = 1024
 // Input carries what the transaction bytes cannot supply on their own: the
 // spent value, because BIP-143 signs over it and it is not present in the
 // input; and the derivation coordinates, because a scriptPubKey does not reveal
-// the path that produced it. It is TeeStructs.CspInput, as generated:
+// the path that produced it. It is TeeStructs.BtcInput, as generated:
 //
 //   - Txid is the outpoint's transaction id in INTERNAL byte order — the same
 //     order the raw transaction uses, not the reversed display form.
@@ -126,9 +123,14 @@ const MaxInputs = 1024
 //     be (escrow.TimeoutChain, escrow.TimeoutIndex). Without the flag a signer
 //     would compute a sighash over the wrong script and produce a signature no
 //     one can use.
-type Input = tee.TeeStructsCspInput
+type Input = tee.TeeStructsBtcInput
 
-// Envelope is the proposal object: TeeStructs.CspEnvelope, as generated from
+// FeeReference names the block a proposal's fee is judged against and that
+// block's reference rate: IBtcParams.BtcFeeReference, as generated. BlockHash
+// is in INTERNAL byte order, as a txid, not the reversed display form.
+type FeeReference = tee.IBtcParamsBtcFeeReference
+
+// Envelope is the proposal object: TeeStructs.BtcEnvelope, as generated from
 // the struct ABI. The layout is defined there and changes there first; this
 // package keeps only the package framing, the hashing and the checks by hand.
 //
@@ -138,14 +140,13 @@ type Input = tee.TeeStructsCspInput
 // the re-encoding does not reproduce, and a changed or reordered field fails to
 // decode or to re-encode.
 //
-//   - InstructionType is the kind of the instruction the proposal fills, one
+//   - InstructionKind is the kind of the instruction the proposal fills, one
 //     of KindPayment, KindConsolidation, KindEscrowCreate and KindEscrowReclaim.
-//   - FeeReferenceBlockHash and FeeReferenceHeight name the fee reference
-//     block — the newest block of the window the reference rate is computed
-//     over — with the hash in INTERNAL byte order, as a txid, not the reversed
-//     display form. FeeReferenceRate is that rate R in sat/kvB, as the
-//     proposer computed it (package feeref). Every envelope carries a
-//     transaction, so every envelope names a reference.
+//   - FeeReference names the fee reference block — the newest block of the
+//     window the reference rate is computed over — by BlockHash and Height.
+//     RateSatPerKvB is that block's reference rate R, as the proposer computed
+//     it (package feeref). Every envelope carries a transaction, so every
+//     envelope names a reference.
 //   - RawUnsignedTx is the NON-WITNESS serialization, which is also the txid
 //     preimage — so committing to the envelope pins the txid directly rather
 //     than by derivation. This is a serialization choice, not a
@@ -155,10 +156,11 @@ type Input = tee.TeeStructsCspInput
 //     every consolidation. A signer builds the escrow script from these terms
 //     and the envelope's signer set (escrow.Script), never from a script the
 //     proposal supplies.
-//   - ParentXpubs are the wallet's n published keys at m/87'/coin', raw
-//     XpubLen bytes each, in REGISTRY order. Order does not change any script —
-//     BIP-67 sorts the leaf keys — but it is committed, so it has one canonical
-//     value. The keys also name the coin (CoinType).
+//   - PublicKeys are the wallet's n published keys at m/87'/coin', exactly as
+//     the registry publishes them (Base58Check text), in REGISTRY order. Order
+//     does not change any script — BIP-67 sorts the leaf keys — but it is
+//     committed, so it has one canonical value. The keys also name the coin
+//     (CoinType).
 //   - Threshold is k in the k-of-n.
 //   - WalletRegistry is the contract the wallet is registered in (the TEE
 //     manager or the custodian wallet manager). A walletId is unique only
@@ -169,10 +171,10 @@ type Input = tee.TeeStructsCspInput
 // The field order is the struct's, and it is fixed: changing it changes every
 // proposalHash ever computed, so it is a breaking change to the whole system
 // and not a refactor. TestEnvelopeLayout pins it word by word.
-type Envelope tee.TeeStructsCspEnvelope
+type Envelope tee.TeeStructsBtcEnvelope
 
-// envelopeArgument is the generated CspEnvelope's ABI type.
-var envelopeArgument = tee.StructArg[tee.CspEnvelope]
+// envelopeArgument is the generated BtcEnvelope's ABI type.
+var envelopeArgument = tee.StructArg[tee.BtcEnvelope]
 
 // accountKeyArgs is (bytes32 sourceId, string accountAddress), the tuple the
 // diamond hashes into an account key.
@@ -199,19 +201,22 @@ func (e Envelope) Validate() error {
 	if e.SequencePosition == 0 {
 		return errors.New("sequence position 0 names no instruction; positions start at 1")
 	}
+	if e.InstructionKind > KindEscrowReclaim {
+		return fmt.Errorf("instruction kind %d is not one of the contract's InstructionKind", e.InstructionKind)
+	}
 	if len(e.RawUnsignedTx) == 0 {
 		return errors.New("rawUnsignedTx is empty")
 	}
 	// A transaction is judged against the fee reference it names, so a
 	// transaction without one cannot be judged. R is at least the governed
 	// floor, which is positive, so a zero rate is no rate either.
-	if e.FeeReferenceBlockHash == ([32]byte{}) {
+	if e.FeeReference.BlockHash == ([32]byte{}) {
 		return errors.New("envelope names no fee reference block")
 	}
-	if e.FeeReferenceHeight == 0 {
+	if e.FeeReference.Height == 0 {
 		return errors.New("fee reference height 0 is the genesis block, which no fee reference names")
 	}
-	if e.FeeReferenceRate == 0 {
+	if e.FeeReference.RateSatPerKvB == 0 {
 		return errors.New("fee reference rate is 0; the reference rate is at least the governed floor")
 	}
 	if len(e.Inputs) == 0 {
@@ -291,12 +296,12 @@ func AccountHashOf(sourceID [32]byte, accountAddress string) common.Hash {
 	return crypto.Keccak256Hash(packed)
 }
 
-// Encode returns the canonical bytes: abi.encode(CspEnvelope).
+// Encode returns the canonical bytes: abi.encode(BtcEnvelope).
 func (e Envelope) Encode() ([]byte, error) {
 	if err := e.Validate(); err != nil {
 		return nil, err
 	}
-	packed, err := abicoder.Encode(envelopeArgument, tee.TeeStructsCspEnvelope(e))
+	packed, err := abicoder.Encode(envelopeArgument, tee.TeeStructsBtcEnvelope(e))
 	if err != nil {
 		return nil, fmt.Errorf("encoding envelope: %w", err)
 	}
@@ -344,7 +349,7 @@ func (e Envelope) Signer(signature []byte, chainID uint64) (common.Address, erro
 // re-encode to something else and are refused. If two byte strings could
 // decode to one message, the hash would no longer identify the message.
 func Decode(b []byte) (Envelope, error) {
-	raw, err := abicoder.Decode[tee.TeeStructsCspEnvelope](envelopeArgument, b)
+	raw, err := abicoder.Decode[tee.TeeStructsBtcEnvelope](envelopeArgument, b)
 	if err != nil {
 		return Envelope{}, fmt.Errorf("decoding envelope: %w", err)
 	}
@@ -366,17 +371,17 @@ func Decode(b []byte) (Envelope, error) {
 // (CoinType) and pass account.ValidateSigners under that coin's key
 // parameters.
 func (e Envelope) validateSigners() error {
-	// Bounded before the keys are encoded, so an envelope naming many keys
+	// Bounded before the keys are parsed, so an envelope naming many keys
 	// costs no work.
-	if n := len(e.ParentXpubs); n > txscript.MaxPubKeysPerMultiSig {
+	if n := len(e.PublicKeys); n > txscript.MaxPubKeysPerMultiSig {
 		return fmt.Errorf("%d signers exceed the OP_CHECKMULTISIG limit of %d", n, txscript.MaxPubKeysPerMultiSig)
 	}
 	params, err := e.KeyParams()
 	if err != nil {
 		return err
 	}
-	if err := account.ValidateSigners(e.XpubStrings(), uint64(e.Threshold), params); err != nil {
-		return fmt.Errorf("checking parentXpubs: %w", err)
+	if err := account.ValidateSigners(e.XpubStrings(), e.Threshold, params); err != nil {
+		return fmt.Errorf("checking publicKeys: %w", err)
 	}
 	return nil
 }
@@ -384,34 +389,35 @@ func (e Envelope) validateSigners() error {
 // CoinType returns the SLIP-44 coin type the envelope's keys agree on.
 //
 // There is no field for it: a key at m/87'/coin' names its coin in its own
-// child number (bytes 9–12), which the machine's BIP-32 library wrote when it
-// generated the key. Every key must name the same hardened coin, at depth 2,
-// with the version bytes of that coin — xpub for 0, tpub for 1. Any other coin
-// is refused until something supports it.
+// child number, which the signer's BIP-32 library wrote when it generated the
+// key. Every key must be a public extended key in canonical Base58Check form,
+// at depth 2, naming the same hardened coin with the version bytes of that
+// coin — xpub for 0, tpub for 1. Any other coin is refused until something
+// supports it.
 //
 // The child number is a label, not a proof: it does not enter child
 // derivation, so a key with a rewritten one still derives. It is trustworthy
 // here because the verifier requires the keys to equal the registry's — what
-// the machines themselves published — and a machine signs only when its own
-// key's bytes are among them.
+// the signers themselves published — and a signer signs only when its own key
+// is among them.
 //
-// Consumers call this rather than reading bytes 9–12 themselves.
+// Consumers call this rather than parsing the keys themselves.
 func (e Envelope) CoinType() (uint32, error) {
-	if len(e.ParentXpubs) == 0 {
+	if len(e.PublicKeys) == 0 {
 		return 0, errors.New("envelope names no signers, so no coin type")
 	}
 	var coin uint32
-	for i, x := range e.ParentXpubs {
-		c, err := walletKeyCoinType(x)
+	for i, k := range e.PublicKeys {
+		c, err := walletKeyCoinType(k)
 		if err != nil {
-			return 0, fmt.Errorf("reading the coin of parentXpubs[%d]: %w", i, err)
+			return 0, fmt.Errorf("reading the coin of publicKeys[%d]: %w", i, err)
 		}
 		if i == 0 {
 			coin = c
 			continue
 		}
 		if c != coin {
-			return 0, fmt.Errorf("the keys disagree on the coin: parentXpubs[0] is m/87'/%d', parentXpubs[%d] is m/87'/%d'",
+			return 0, fmt.Errorf("the keys disagree on the coin: publicKeys[0] is m/87'/%d', publicKeys[%d] is m/87'/%d'",
 				coin, i, c)
 		}
 	}
@@ -420,14 +426,23 @@ func (e Envelope) CoinType() (uint32, error) {
 
 // walletKeyCoinType reads the coin a wallet-level key names, and requires the
 // key's version bytes to be that coin's.
-func walletKeyCoinType(x []byte) (uint32, error) {
-	if len(x) != XpubLen {
-		return 0, fmt.Errorf("%d bytes, want %d", len(x), XpubLen)
+func walletKeyCoinType(k []byte) (uint32, error) {
+	key, err := hdkeychain.NewKeyFromString(string(k))
+	if err != nil {
+		return 0, fmt.Errorf("parsing as a Base58Check extended key: %w", err)
 	}
-	if x[4] != parentXpubDepth {
-		return 0, fmt.Errorf("at depth %d, want %d (m/87'/coin')", x[4], parentXpubDepth)
+	// One key has one spelling, so the registry's bytes and the envelope's
+	// compare byte for byte.
+	if key.String() != string(k) {
+		return 0, errors.New("not in canonical Base58Check form")
 	}
-	child := binary.BigEndian.Uint32(x[9:13])
+	if key.IsPrivate() {
+		return 0, errors.New("a private extended key; signers are public keys")
+	}
+	if d := key.Depth(); d != parentXpubDepth {
+		return 0, fmt.Errorf("at depth %d, want %d (m/87'/coin')", d, parentXpubDepth)
+	}
+	child := key.ChildIndex()
 	if child < hdkeychain.HardenedKeyStart {
 		return 0, fmt.Errorf("child number %d is not hardened; the wallet level is m/87'/coin'", child)
 	}
@@ -436,45 +451,20 @@ func walletKeyCoinType(x []byte) (uint32, error) {
 	if err != nil {
 		return 0, fmt.Errorf("coin type %d (child number %#x) is not supported", coin, child)
 	}
-	want := binary.BigEndian.Uint32(params.HDPublicKeyID[:])
-	if v := binary.BigEndian.Uint32(x[0:4]); v != want {
-		return 0, fmt.Errorf("version bytes %#08x do not match coin type %d, which needs %#08x", v, coin, want)
+	if !key.IsForNet(params) {
+		return 0, fmt.Errorf("version bytes do not match coin type %d", coin)
 	}
 	return coin, nil
 }
 
-// XpubStrings returns ParentXpubs in their base58check form, in the same
-// order — the form pkg/btc/account derives from.
+// XpubStrings returns PublicKeys as strings, in the same order — the form
+// pkg/btc/account derives from.
 func (e Envelope) XpubStrings() []string {
-	out := make([]string, len(e.ParentXpubs))
-	for i, x := range e.ParentXpubs {
-		out[i] = encodeXpub(x)
+	out := make([]string, len(e.PublicKeys))
+	for i, k := range e.PublicKeys {
+		out[i] = string(k)
 	}
 	return out
-}
-
-// encodeXpub is base58check over a raw XpubLen serialization.
-func encodeXpub(raw []byte) string {
-	sum := chainhash.DoubleHashB(raw)
-	return base58.Encode(append(append([]byte{}, raw...), sum[:4]...))
-}
-
-// DecodeXpub parses a base58 extended PUBLIC key into its raw serialization,
-// the form ParentXpubs carries. A private key is refused: it would put a
-// secret into a hash preimage that is published.
-func DecodeXpub(s string) ([]byte, error) {
-	k, err := hdkeychain.NewKeyFromString(s)
-	if err != nil {
-		return nil, fmt.Errorf("parsing extended key: %w", err)
-	}
-	if k.IsPrivate() {
-		return nil, errors.New("an extended PRIVATE key cannot be a signer entry")
-	}
-	decoded := base58.Decode(s)
-	if len(decoded) != XpubLen+4 {
-		return nil, fmt.Errorf("extended key decodes to %d bytes, want %d", len(decoded), XpubLen+4)
-	}
-	return decoded[:XpubLen], nil
 }
 
 // KeyParams returns chain parameters whose extended-key version bytes match

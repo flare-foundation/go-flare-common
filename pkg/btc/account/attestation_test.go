@@ -458,8 +458,8 @@ func defaultAnchorSet() []Anchor {
 	anchors := make([]Anchor, ActiveAnchors)
 	for i := range uint32(ActiveAnchors) {
 		anchors[i] = Anchor{
-			GenesisAnchorTxid: [32]byte{0xaa, byte(i)},
-			GenesisAnchorVout: i,
+			GenesisTxid: [32]byte{0xaa, byte(i)},
+			GenesisVout: i,
 		}
 	}
 	return anchors
@@ -509,7 +509,7 @@ func TestValidateAnchorsAcceptsArbitraryN(t *testing.T) {
 	for _, n := range []int{1, 2, ActiveAnchors, MaxAnchors} {
 		anchors := make([]Anchor, n)
 		for i := range anchors {
-			anchors[i] = Anchor{GenesisAnchorTxid: [32]byte{0xaa, byte(i)}, GenesisAnchorVout: uint32(i)}
+			anchors[i] = Anchor{GenesisTxid: [32]byte{0xaa, byte(i)}, GenesisVout: uint32(i)}
 		}
 		if err := ValidateAnchors(anchors); err != nil {
 			t.Errorf("N=%d should be valid, got %v", n, err)
@@ -520,7 +520,7 @@ func TestValidateAnchorsAcceptsArbitraryN(t *testing.T) {
 func TestValidateAnchorsRejectsOverflow(t *testing.T) {
 	anchors := make([]Anchor, MaxAnchors+1)
 	for i := range anchors {
-		anchors[i] = Anchor{GenesisAnchorTxid: [32]byte{0xaa}, GenesisAnchorVout: uint32(i)}
+		anchors[i] = Anchor{GenesisTxid: [32]byte{0xaa}, GenesisVout: uint32(i)}
 	}
 	err := ValidateAnchors(anchors)
 	if err == nil {
@@ -536,11 +536,11 @@ func TestValidateAnchorsRejectsDuplicateOutpoint(t *testing.T) {
 	// positional anchors that would mean two logical chains sharing one
 	// physical UTXO. (The on-chain per-index scriptPubKey check would also
 	// reject it, but the structural validator catches it earlier.)
-	dup := Anchor{GenesisAnchorTxid: [32]byte{0xaa, 0x01}, GenesisAnchorVout: 7}
+	dup := Anchor{GenesisTxid: [32]byte{0xaa, 0x01}, GenesisVout: 7}
 	anchors := []Anchor{
-		{GenesisAnchorTxid: [32]byte{0xaa, 0x00}, GenesisAnchorVout: 0},
+		{GenesisTxid: [32]byte{0xaa, 0x00}, GenesisVout: 0},
 		dup,
-		{GenesisAnchorTxid: [32]byte{0xaa, 0x02}, GenesisAnchorVout: 2},
+		{GenesisTxid: [32]byte{0xaa, 0x02}, GenesisVout: 2},
 		dup, // same outpoint as anchors[1]
 	}
 	err := ValidateAnchors(anchors)
@@ -564,7 +564,7 @@ func genesisTxidInternal() [32]byte {
 }
 
 func TestAnchorOutpointIsDisplayOrder(t *testing.T) {
-	a := Anchor{GenesisAnchorTxid: genesisTxidInternal(), GenesisAnchorVout: 3}
+	a := Anchor{GenesisTxid: genesisTxidInternal(), GenesisVout: 3}
 	if got, want := outpoint(a).String(), genesisTxidDisplay+":3"; got != want {
 		t.Fatalf("outpoint(a).String() = %q, want %q", got, want)
 	}
@@ -576,18 +576,18 @@ func TestAnchorOutpointIsDisplayOrder(t *testing.T) {
 	if _, err := hex.Decode(display[:], []byte(genesisTxidDisplay)); err != nil {
 		t.Fatal(err)
 	}
-	wrong := Anchor{GenesisAnchorTxid: display, GenesisAnchorVout: 3}
+	wrong := Anchor{GenesisTxid: display, GenesisVout: 3}
 	if wrong == a || outpoint(wrong).String() == outpoint(a).String() {
 		t.Fatalf("a display-order Txid reads as the internal one: %s", outpoint(wrong))
 	}
 }
 
-// TestAnchorErrorsNameDisplayTxid: GenesisAnchorTxid holds internal order, so printing its
+// TestAnchorErrorsNameDisplayTxid: GenesisTxid holds internal order, so printing its
 // bytes as they lie would give a reader a txid no explorer or bitcoind knows.
 // The anchor-set error must name the outpoint in display order.
 func TestAnchorErrorsNameDisplayTxid(t *testing.T) {
-	genesis := Anchor{GenesisAnchorTxid: genesisTxidInternal(), GenesisAnchorVout: 0}
-	internalHex := hex.EncodeToString(genesis.GenesisAnchorTxid[:])
+	genesis := Anchor{GenesisTxid: genesisTxidInternal(), GenesisVout: 0}
+	internalHex := hex.EncodeToString(genesis.GenesisTxid[:])
 
 	check := func(t *testing.T, err error) {
 		t.Helper()
@@ -609,7 +609,7 @@ func TestValidateAnchorsAcceptsFullCapacity(t *testing.T) {
 	// Pin a happy-path with the cap exactly hit (N == MaxAnchors).
 	anchors := make([]Anchor, MaxAnchors)
 	for i := range anchors {
-		anchors[i] = Anchor{GenesisAnchorTxid: [32]byte{byte(i)}, GenesisAnchorVout: uint32(i)}
+		anchors[i] = Anchor{GenesisTxid: [32]byte{byte(i)}, GenesisVout: uint32(i)}
 	}
 	if err := ValidateAnchors(anchors); err != nil {
 		t.Fatalf("expected accept for N=MaxAnchors, got %v", err)

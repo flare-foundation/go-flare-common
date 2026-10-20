@@ -22,7 +22,7 @@ import (
 )
 
 // Terms are an escrow's terms as a CSP envelope carries them in its Escrow
-// field: TeeStructs.CspEscrow, as generated. They are the diamond's
+// field: TeeStructs.BtcEscrow, as generated. They are the diamond's
 // BtcEscrowTerms without the amount, which the transaction itself carries.
 //
 //   - PreimageHash is SHA256 of the 32-byte preimage that opens the hash path.
@@ -32,7 +32,7 @@ import (
 //
 // The terms do not name the timeout path's keys. Those are the wallet's own,
 // derived at (TimeoutChain, TimeoutIndex), so terms cannot choose a signer set.
-type Terms = tee.TeeStructsCspEscrow
+type Terms = tee.TeeStructsBtcEscrow
 
 // IsZero reports whether t names no escrow.
 func IsZero(t Terms) bool {

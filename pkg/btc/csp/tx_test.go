@@ -139,14 +139,14 @@ func TestPaymentGroupsSetsAsideANonPaymentsOwnOutputs(t *testing.T) {
 	}
 	for _, c := range cases {
 		e := envelopeOf(t, c.tx)
-		e.InstructionType = c.kind
+		e.InstructionKind = c.kind
 		got, err := e.PaymentGroups()
 		require.NoError(t, err, c.name)
 		assert.Equal(t, c.want, got, c.name)
 	}
 
 	payment := envelopeOf(t, prefixed(change))
-	payment.InstructionType = csp.KindPayment
+	payment.InstructionKind = csp.KindPayment
 	_, err := payment.PaymentGroups()
 	assert.ErrorIs(t, err, batch.ErrValueBeforeGroup, "a payment's value before its first group")
 }

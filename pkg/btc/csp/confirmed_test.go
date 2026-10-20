@@ -6,7 +6,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/ethereum/go-ethereum/accounts"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -17,14 +16,15 @@ import (
 
 func confirmedSample() csp.ConfirmedAttempt {
 	return csp.ConfirmedAttempt{
-		WalletID:           [32]byte{0x01, 0x02},
-		SourceID:           [32]byte{'B', 'T', 'C'},
+		Tag:                csp.ConfirmedAttemptTag,
+		WalletId:           [32]byte{0x01, 0x02},
+		SourceId:           [32]byte{'B', 'T', 'C'},
 		AccountIndex:       3,
 		SequencePosition:   7,
 		EligibleGeneration: 11,
 		Attempt:            2,
-		Confirmed:          0,
-		TxID:               chainhash.Hash{0xaa, 0xbb},
+		ConfirmedAttempt:   0,
+		Txid:               [32]byte{0xaa, 0xbb},
 		ProposerAddress:    common.HexToAddress("0x00000000000000000000000000000000000A11CE"),
 	}
 }
@@ -48,14 +48,15 @@ func TestConfirmedAttemptLayout(t *testing.T) {
 	b, err := c.Encode()
 	require.NoError(t, err)
 	w := func(i int) []byte { return b[i*32 : (i+1)*32] }
-	assert.Equal(t, c.WalletID[:], w(1))
-	assert.Equal(t, c.SourceID[:], w(2))
+	assert.Equal(t, c.Tag[:], w(0))
+	assert.Equal(t, c.WalletId[:], w(1))
+	assert.Equal(t, c.SourceId[:], w(2))
 	assert.Equal(t, uint64(3), binary.BigEndian.Uint64(w(3)[24:]))
 	assert.Equal(t, uint64(7), binary.BigEndian.Uint64(w(4)[24:]))
 	assert.Equal(t, uint64(11), binary.BigEndian.Uint64(w(5)[24:]))
 	assert.Equal(t, uint64(2), binary.BigEndian.Uint64(w(6)[24:]))
 	assert.Equal(t, uint64(0), binary.BigEndian.Uint64(w(7)[24:]))
-	assert.Equal(t, c.TxID[:], w(8))
+	assert.Equal(t, c.Txid[:], w(8))
 	assert.Equal(t, c.ProposerAddress.Bytes(), w(9)[12:])
 }
 
@@ -63,14 +64,14 @@ func TestConfirmedAttemptEveryFieldChangesTheHash(t *testing.T) {
 	base, err := confirmedSample().Hash(testChainID)
 	require.NoError(t, err)
 	mutations := map[string]func(*csp.ConfirmedAttempt){
-		"walletId":           func(c *csp.ConfirmedAttempt) { c.WalletID[31] ^= 1 },
-		"sourceId":           func(c *csp.ConfirmedAttempt) { c.SourceID[31] ^= 1 },
+		"walletId":           func(c *csp.ConfirmedAttempt) { c.WalletId[31] ^= 1 },
+		"sourceId":           func(c *csp.ConfirmedAttempt) { c.SourceId[31] ^= 1 },
 		"accountIndex":       func(c *csp.ConfirmedAttempt) { c.AccountIndex++ },
 		"sequencePosition":   func(c *csp.ConfirmedAttempt) { c.SequencePosition++ },
 		"eligibleGeneration": func(c *csp.ConfirmedAttempt) { c.EligibleGeneration++ },
 		"attempt":            func(c *csp.ConfirmedAttempt) { c.Attempt++ },
-		"confirmedAttempt":   func(c *csp.ConfirmedAttempt) { c.Confirmed++ },
-		"txid":               func(c *csp.ConfirmedAttempt) { c.TxID[0] ^= 1 },
+		"confirmedAttempt":   func(c *csp.ConfirmedAttempt) { c.ConfirmedAttempt++ },
+		"txid":               func(c *csp.ConfirmedAttempt) { c.Txid[0] ^= 1 },
 		"proposerAddress":    func(c *csp.ConfirmedAttempt) { c.ProposerAddress[0] ^= 1 },
 	}
 	for name, mutate := range mutations {
@@ -87,10 +88,12 @@ func TestConfirmedAttemptEveryFieldChangesTheHash(t *testing.T) {
 
 func TestConfirmedAttemptValidate(t *testing.T) {
 	cases := map[string]func(*csp.ConfirmedAttempt){
-		"attempt 0 is never open behind a reissue": func(c *csp.ConfirmedAttempt) { c.Attempt, c.Confirmed = 0, 0 },
-		"the open attempt itself":                  func(c *csp.ConfirmedAttempt) { c.Confirmed = c.Attempt },
-		"an attempt after the open one":            func(c *csp.ConfirmedAttempt) { c.Confirmed = c.Attempt + 1 },
-		"a zero txid":                              func(c *csp.ConfirmedAttempt) { c.TxID = chainhash.Hash{} },
+		"no tag":      func(c *csp.ConfirmedAttempt) { c.Tag = [32]byte{} },
+		"another tag": func(c *csp.ConfirmedAttempt) { c.Tag[31] ^= 1 },
+		"attempt 0 is never open behind a reissue": func(c *csp.ConfirmedAttempt) { c.Attempt, c.ConfirmedAttempt = 0, 0 },
+		"the open attempt itself":                  func(c *csp.ConfirmedAttempt) { c.ConfirmedAttempt = c.Attempt },
+		"an attempt after the open one":            func(c *csp.ConfirmedAttempt) { c.ConfirmedAttempt = c.Attempt + 1 },
+		"a zero txid":                              func(c *csp.ConfirmedAttempt) { c.Txid = [32]byte{} },
 		"no proposer":                              func(c *csp.ConfirmedAttempt) { c.ProposerAddress = common.Address{} },
 		"position 0, which names no instruction":   func(c *csp.ConfirmedAttempt) { c.SequencePosition = 0 },
 	}
@@ -182,13 +185,42 @@ func TestConfirmedAttemptIsNoEnvelope(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// The commitment is abi.encode(uint32 attempt, bytes32 txid): two words, the
-// CONTRACT's order, never a BtcProposalCommitment's five.
+// The commitment is abi.encode(uint32 confirmedAttempt, bytes32 txid): two
+// words, the CONTRACT's order, never a proposal's eight. The diamond hashes it
+// alone, with no fee reference: a confirmed attempt proposes no transaction.
 func TestConfirmedAttemptCommitmentPreimage(t *testing.T) {
-	c := csp.BtcConfirmedAttemptCommitment{Attempt: 5, Txid: [32]byte{0xcc}}
+	c := csp.BtcConfirmedAttemptCommitment{ConfirmedAttempt: 5, Txid: [32]byte{0xcc}}
 	pre := make([]byte, 64)
 	pre[31] = 5
 	pre[32] = 0xcc
 	assert.Equal(t, crypto.Keccak256Hash(pre), c.Hash())
-	assert.Equal(t, confirmedSample().Commitment(), csp.BtcConfirmedAttemptCommitment{Attempt: 0, Txid: [32]byte{0xaa, 0xbb}})
+
+	s := confirmedSample()
+	assert.Equal(t, csp.BtcConfirmedAttemptCommitment{ConfirmedAttempt: 0, Txid: [32]byte{0xaa, 0xbb}}, s.Commitment())
+	assert.Equal(t, s.Commitment().Hash(), s.ChainCommitmentHash())
+}
+
+// The contract's vector (BtcConfirmedAttemptStructTest): confirmedSample, its
+// tag and the keccak256 of its encoding, as Solidity's abi.encode and Foundry's
+// `cast abi-encode` produce them.
+const (
+	confirmedAttemptTagHex      = "0xcb02c1a4c027f44070cc139f886d648feefa494ba82277273af2fdad30920947"
+	confirmedAttemptEncodingHex = "0xc06f96de277b956386deb893439c8c0215a8bbc5360884a45786f443bc300235"
+)
+
+func TestConfirmedAttemptVector(t *testing.T) {
+	assert.Equal(t, confirmedAttemptTagHex, csp.ConfirmedAttemptTag.Hex())
+	b, err := confirmedSample().Encode()
+	require.NoError(t, err)
+	assert.Equal(t, confirmedAttemptEncodingHex, crypto.Keccak256Hash(b).Hex())
+}
+
+// The confirmed attempt's score is the largest a 96-bit score holds, and each
+// call returns a value of its own.
+func TestConfirmedAttemptScore(t *testing.T) {
+	const maxUint96 = "ffffffffffffffffffffffff"
+	s := csp.ConfirmedAttemptScore()
+	assert.Equal(t, maxUint96, s.Text(16))
+	s.SetInt64(0)
+	assert.Equal(t, maxUint96, csp.ConfirmedAttemptScore().Text(16))
 }

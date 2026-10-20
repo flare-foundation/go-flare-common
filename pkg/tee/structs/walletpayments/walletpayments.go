@@ -34,9 +34,14 @@ var MessageArguments map[op.Command]abi.Argument
 var CspMessageArgument abi.Argument
 
 // BtcProposalCommitmentArgument is the BtcProposalCommitment a Bitcoin CSP
-// proposal commits to, whose keccak256(abi.encode(...)) is the proposal's
-// chainCommitmentHash.
+// proposal commits to. With the proposal's fee reference
+// (BtcFeeReferenceArgument) it makes the proposal's chainCommitmentHash,
+// keccak256(abi.encode(commitment, feeReference)).
 var BtcProposalCommitmentArgument abi.Argument
+
+// BtcFeeReferenceArgument is the BtcFeeReference a Bitcoin CSP proposal names:
+// the block its fee is judged against and that block's reference rate.
+var BtcFeeReferenceArgument abi.Argument
 
 // BtcConfirmedAttemptCommitmentArgument is the BtcConfirmedAttemptCommitment a
 // confirmed-attempt proposal commits to, whose keccak256(abi.encode(...)) is
@@ -60,6 +65,7 @@ func init() {
 
 	CspMessageArgument = structArgument(paymentsABI, "cspInstructionMessageStruct")
 	BtcProposalCommitmentArgument = structArgument(paymentsABI, "btcProposalCommitmentStruct")
+	BtcFeeReferenceArgument = structArgument(paymentsABI, "btcFeeReferenceStruct")
 	BtcConfirmedAttemptCommitmentArgument = structArgument(paymentsABI, "btcConfirmedAttemptCommitmentStruct")
 }
 

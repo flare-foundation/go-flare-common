@@ -14,9 +14,12 @@ const (
 	VoteSequenceInit Struct = "voteSequenceInit"
 	VoteSequenceNext Struct = "voteSequenceNext"
 	VoteReceipt      Struct = "voteReceipt"
-	// CspEnvelope is the Bitcoin CSP proposal envelope, which a signer
+	// BtcEnvelope is the Bitcoin CSP proposal envelope, which a signer
 	// receives in Instruction.additionalFixedMessage.
-	CspEnvelope Struct = "cspEnvelope"
+	BtcEnvelope Struct = "btcEnvelope"
+	// BtcConfirmedAttempt is the Bitcoin confirmed-attempt proposal, a
+	// proposal that releases a reset whose original attempt is on Bitcoin.
+	BtcConfirmedAttempt Struct = "btcConfirmedAttempt"
 )
 
 var StructArg map[Struct]abi.Argument
@@ -30,7 +33,8 @@ func init() {
 		VoteSequenceInit,
 		VoteSequenceNext,
 		VoteReceipt,
-		CspEnvelope,
+		BtcEnvelope,
+		BtcConfirmedAttempt,
 	}
 
 	teeAbi := contracts.MustABI(TeeMetaData)

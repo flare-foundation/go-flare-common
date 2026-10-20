@@ -124,7 +124,7 @@ const (
 // value is not carried here either — the verifier reads it from the on-chain
 // UTXO and checks it against MinAnchorValueSat.
 //
-// GenesisAnchorTxid is the genesis funding txid in INTERNAL byte order: the
+// GenesisTxid is the genesis funding txid in INTERNAL byte order: the
 // order its bytes take in a spending input's outpoint and in a chainhash.Hash,
 // the reverse of what bitcoind and block explorers print. The request carries
 // it in that order, and so do the anchors the contract stores and the registry
@@ -136,7 +136,7 @@ type Anchor = fdc2.IBtcAccountConfiguredAnchor
 // outpoint is the anchor's outpoint. Its String is the form bitcoind and
 // explorers print, "<display-order txid>:<vout>".
 func outpoint(a Anchor) wire.OutPoint {
-	return wire.OutPoint{Hash: a.GenesisAnchorTxid, Index: a.GenesisAnchorVout}
+	return wire.OutPoint{Hash: a.GenesisTxid, Index: a.GenesisVout}
 }
 
 // ValidateAnchors enforces the invariant on the Anchors set:

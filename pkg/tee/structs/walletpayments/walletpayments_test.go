@@ -63,7 +63,15 @@ func TestBtcProposalCommitmentArgument(t *testing.T) {
 // confirmed-attempt proposal is bound by.
 func TestBtcConfirmedAttemptCommitmentArgument(t *testing.T) {
 	roundTrips(t, walletpayments.BtcConfirmedAttemptCommitmentArgument, walletpayments.IBtcAccountsBtcConfirmedAttemptCommitment{
-		Attempt: 1, Txid: [32]byte{2},
+		ConfirmedAttempt: 1, Txid: [32]byte{2},
+	})
+}
+
+// TestBtcFeeReferenceArgument pins the fee reference a Bitcoin proposal names
+// and hashes with its commitment.
+func TestBtcFeeReferenceArgument(t *testing.T) {
+	roundTrips(t, walletpayments.BtcFeeReferenceArgument, walletpayments.IBtcParamsBtcFeeReference{
+		BlockHash: [32]byte{1}, Height: 900_123, RateSatPerKvB: 3_456,
 	})
 }
 

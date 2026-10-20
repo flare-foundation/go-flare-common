@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/btcsuite/btcd/btcutil"
+	"github.com/btcsuite/btcd/btcutil/base58"
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
@@ -26,8 +27,8 @@ import (
 
 const testChainID = 31337
 
-// signerXpubs returns n distinct wallet-level keys at m/87'/coinType', raw — the
-// form an envelope carries.
+// signerXpubs returns n distinct wallet-level keys at m/87'/coinType' as the
+// registry publishes them, Base58Check text — the form an envelope carries.
 func signerXpubs(n int, coinType uint32, params *chaincfg.Params) [][]byte {
 	out := make([][]byte, n)
 	for i := range n {
@@ -42,13 +43,24 @@ func signerXpubs(n int, coinType uint32, params *chaincfg.Params) [][]byte {
 		purpose, _ := root.Derive(hdkeychain.HardenedKeyStart + 87)
 		coin, _ := purpose.Derive(hdkeychain.HardenedKeyStart + coinType)
 		pub, _ := coin.Neuter()
-		raw, err := csp.DecodeXpub(pub.String())
-		if err != nil {
-			panic(err)
-		}
-		out[i] = raw
+		out[i] = []byte(pub.String())
 	}
 	return out
+}
+
+// serialization is the 78-byte BIP-32 serialization a Base58Check extended
+// key carries, without its checksum.
+func serialization(key []byte) []byte {
+	b := base58.Decode(string(key))
+	return b[:len(b)-4]
+}
+
+// withBytesAt returns key, a Base58Check extended key, with b written at off
+// in its serialization and the checksum made to match.
+func withBytesAt(key []byte, off int, b ...byte) []byte {
+	raw := serialization(key)
+	copy(raw[off:], b)
+	return []byte(base58.Encode(append(raw, chainhash.DoubleHashB(raw)[:4]...)))
 }
 
 // unsignedTx is the non-witness serialization of a version-3 transaction that
@@ -73,26 +85,24 @@ func sample() csp.Envelope {
 		{Txid: [32]byte{0x22}, Vout: 1, ValueSat: 1_000, Chain: 1, Index: 5},
 	}
 	return csp.Envelope{
-		WalletId:              [32]byte([]byte("wallet-1\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")),
-		SourceId:              [32]byte([]byte("BTC\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")),
-		AccountIndex:          0,
-		SequencePosition:      7,
-		EligibleGeneration:    3,
-		InstructionType:       0,
-		PaymentCount:          2,
-		AnchorIndex:           1,
-		Nonce:                 42,
-		Attempt:               0,
-		FeeReferenceBlockHash: [32]byte{0x0f, 0xee},
-		FeeReferenceHeight:    880_000,
-		FeeReferenceRate:      2_000,
-		RawUnsignedTx:         unsignedTx(inputs),
-		Inputs:                inputs,
-		ProposerAddress:       common.HexToAddress("0xA11CE"),
-		ParentXpubs:           signerXpubs(3, account.CoinTypeTestnet, &chaincfg.RegressionNetParams),
-		Threshold:             2,
-		WalletRegistry:        common.HexToAddress("0x7EE"),
-		AccountHash:           csp.AccountHashOf([32]byte([]byte("BTC\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")), "bcrt1qanchor"),
+		WalletId:           [32]byte([]byte("wallet-1\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")),
+		SourceId:           [32]byte([]byte("BTC\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")),
+		AccountIndex:       0,
+		SequencePosition:   7,
+		EligibleGeneration: 3,
+		InstructionKind:    csp.KindPayment,
+		PaymentCount:       2,
+		AnchorIndex:        1,
+		Nonce:              42,
+		Attempt:            0,
+		FeeReference:       csp.FeeReference{BlockHash: [32]byte{0x0f, 0xee}, Height: 880_000, RateSatPerKvB: 2_000},
+		RawUnsignedTx:      unsignedTx(inputs),
+		Inputs:             inputs,
+		ProposerAddress:    common.HexToAddress("0xA11CE"),
+		PublicKeys:         signerXpubs(3, account.CoinTypeTestnet, &chaincfg.RegressionNetParams),
+		Threshold:          2,
+		WalletRegistry:     common.HexToAddress("0x7EE"),
+		AccountHash:        csp.AccountHashOf([32]byte([]byte("BTC\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")), "bcrt1qanchor"),
 	}
 }
 
@@ -120,34 +130,34 @@ func TestEveryFieldChangesTheHash(t *testing.T) {
 		setup  func(*csp.Envelope) // applied to both envelopes compared
 		mutate func(*csp.Envelope)
 	}{
-		"threshold":             {mutate: func(e *csp.Envelope) { e.Threshold = 3 }},
-		"parentXpubs.order":     {mutate: func(e *csp.Envelope) { e.ParentXpubs[0], e.ParentXpubs[1] = e.ParentXpubs[1], e.ParentXpubs[0] }},
-		"parentXpubs.count":     {mutate: func(e *csp.Envelope) { e.ParentXpubs = e.ParentXpubs[:2] }},
-		"walletId":              {mutate: func(e *csp.Envelope) { e.WalletId[0] ^= 0xff }},
-		"sourceId":              {mutate: func(e *csp.Envelope) { e.SourceId[0] ^= 0xff }},
-		"accountIndex":          {mutate: func(e *csp.Envelope) { e.AccountIndex = 1 }},
-		"sequencePosition":      {mutate: func(e *csp.Envelope) { e.SequencePosition++ }},
-		"eligibleGeneration":    {mutate: func(e *csp.Envelope) { e.EligibleGeneration++ }},
-		"instructionType":       {mutate: func(e *csp.Envelope) { e.InstructionType = 1 }},
-		"paymentCount":          {mutate: func(e *csp.Envelope) { e.PaymentCount++ }},
-		"anchorIndex":           {mutate: func(e *csp.Envelope) { e.AnchorIndex++ }},
-		"nonce":                 {mutate: func(e *csp.Envelope) { e.Nonce++ }},
-		"attempt":               {mutate: func(e *csp.Envelope) { e.Attempt++ }},
-		"feeReferenceBlockHash": {mutate: func(e *csp.Envelope) { e.FeeReferenceBlockHash[31] ^= 0xff }},
-		"feeReferenceHeight":    {mutate: func(e *csp.Envelope) { e.FeeReferenceHeight++ }},
-		"feeReferenceRate":      {mutate: func(e *csp.Envelope) { e.FeeReferenceRate++ }},
-		"rawUnsignedTx":         {mutate: func(e *csp.Envelope) { e.RawUnsignedTx[len(e.RawUnsignedTx)-1] ^= 0x01 }}, // the locktime
-		"input.txid":            {mutate: func(e *csp.Envelope) { e.Inputs[0].Txid[3] ^= 0xff }},
-		"input.vout":            {mutate: func(e *csp.Envelope) { e.Inputs[0].Vout++ }},
-		"input.valueSat":        {mutate: func(e *csp.Envelope) { e.Inputs[0].ValueSat++ }},
-		"input.chain":           {mutate: func(e *csp.Envelope) { e.Inputs[0].Chain = 1 }},
-		"input.index":           {mutate: func(e *csp.Envelope) { e.Inputs[0].Index++ }},
-		"input.isEscrow":        {setup: withEscrowInput, mutate: func(e *csp.Envelope) { e.Inputs[1].IsEscrow = true }},
-		"input.count":           {mutate: func(e *csp.Envelope) { e.Inputs = e.Inputs[:1] }},
-		"proposerAddress":       {mutate: func(e *csp.Envelope) { e.ProposerAddress = common.HexToAddress("0xB0B") }},
-		"walletRegistry":        {mutate: func(e *csp.Envelope) { e.WalletRegistry = common.HexToAddress("0xC057") }},
-		"accountHash":           {mutate: func(e *csp.Envelope) { e.AccountHash[0] ^= 0xff }},
-		"escrow.preimageHash":   {setup: withEscrow, mutate: func(e *csp.Envelope) { e.Escrow.PreimageHash[0] ^= 0xff }},
+		"threshold":              {mutate: func(e *csp.Envelope) { e.Threshold = 3 }},
+		"publicKeys.order":       {mutate: func(e *csp.Envelope) { e.PublicKeys[0], e.PublicKeys[1] = e.PublicKeys[1], e.PublicKeys[0] }},
+		"publicKeys.count":       {mutate: func(e *csp.Envelope) { e.PublicKeys = e.PublicKeys[:2] }},
+		"walletId":               {mutate: func(e *csp.Envelope) { e.WalletId[0] ^= 0xff }},
+		"sourceId":               {mutate: func(e *csp.Envelope) { e.SourceId[0] ^= 0xff }},
+		"accountIndex":           {mutate: func(e *csp.Envelope) { e.AccountIndex = 1 }},
+		"sequencePosition":       {mutate: func(e *csp.Envelope) { e.SequencePosition++ }},
+		"eligibleGeneration":     {mutate: func(e *csp.Envelope) { e.EligibleGeneration++ }},
+		"instructionKind":        {mutate: func(e *csp.Envelope) { e.InstructionKind = csp.KindConsolidation }},
+		"paymentCount":           {mutate: func(e *csp.Envelope) { e.PaymentCount++ }},
+		"anchorIndex":            {mutate: func(e *csp.Envelope) { e.AnchorIndex++ }},
+		"nonce":                  {mutate: func(e *csp.Envelope) { e.Nonce++ }},
+		"attempt":                {mutate: func(e *csp.Envelope) { e.Attempt++ }},
+		"feeReference.blockHash": {mutate: func(e *csp.Envelope) { e.FeeReference.BlockHash[31] ^= 0xff }},
+		"feeReference.height":    {mutate: func(e *csp.Envelope) { e.FeeReference.Height++ }},
+		"feeReference.rate":      {mutate: func(e *csp.Envelope) { e.FeeReference.RateSatPerKvB++ }},
+		"rawUnsignedTx":          {mutate: func(e *csp.Envelope) { e.RawUnsignedTx[len(e.RawUnsignedTx)-1] ^= 0x01 }}, // the locktime
+		"input.txid":             {mutate: func(e *csp.Envelope) { e.Inputs[0].Txid[3] ^= 0xff }},
+		"input.vout":             {mutate: func(e *csp.Envelope) { e.Inputs[0].Vout++ }},
+		"input.valueSat":         {mutate: func(e *csp.Envelope) { e.Inputs[0].ValueSat++ }},
+		"input.chain":            {mutate: func(e *csp.Envelope) { e.Inputs[0].Chain = 1 }},
+		"input.index":            {mutate: func(e *csp.Envelope) { e.Inputs[0].Index++ }},
+		"input.isEscrow":         {setup: withEscrowInput, mutate: func(e *csp.Envelope) { e.Inputs[1].IsEscrow = true }},
+		"input.count":            {mutate: func(e *csp.Envelope) { e.Inputs = e.Inputs[:1] }},
+		"proposerAddress":        {mutate: func(e *csp.Envelope) { e.ProposerAddress = common.HexToAddress("0xB0B") }},
+		"walletRegistry":         {mutate: func(e *csp.Envelope) { e.WalletRegistry = common.HexToAddress("0xC057") }},
+		"accountHash":            {mutate: func(e *csp.Envelope) { e.AccountHash[0] ^= 0xff }},
+		"escrow.preimageHash":    {setup: withEscrow, mutate: func(e *csp.Envelope) { e.Escrow.PreimageHash[0] ^= 0xff }},
 		"escrow.counterpartyPubKey": {setup: withEscrow, mutate: func(e *csp.Envelope) {
 			e.Escrow.CounterpartyPubKey = append([]byte{0x03}, e.Escrow.CounterpartyPubKey[1:]...)
 		}},
@@ -257,6 +267,9 @@ func TestValidateRejectsUnusableEnvelopes(t *testing.T) {
 		// Positions start at 1; 0 means "none" wherever the channel reads one.
 		"position 0": func(e *csp.Envelope) { e.SequencePosition = 0 },
 
+		// The contract's InstructionKind has four members.
+		"unknown instruction kind": func(e *csp.Envelope) { e.InstructionKind = csp.KindEscrowReclaim + 1 },
+
 		// The account in the chain's terms.
 		"no wallet registry": func(e *csp.Envelope) { e.WalletRegistry = common.Address{} },
 		"no account hash":    func(e *csp.Envelope) { e.AccountHash = [32]byte{} },
@@ -280,25 +293,23 @@ func TestValidateRejectsUnusableEnvelopes(t *testing.T) {
 		},
 
 		// A transaction is judged against the fee reference it names.
-		"no fee reference block":  func(e *csp.Envelope) { e.FeeReferenceBlockHash = [32]byte{} },
-		"no fee reference height": func(e *csp.Envelope) { e.FeeReferenceHeight = 0 },
-		"no fee reference rate":   func(e *csp.Envelope) { e.FeeReferenceRate = 0 },
+		"no fee reference block":  func(e *csp.Envelope) { e.FeeReference.BlockHash = [32]byte{} },
+		"no fee reference height": func(e *csp.Envelope) { e.FeeReference.Height = 0 },
+		"no fee reference rate":   func(e *csp.Envelope) { e.FeeReference.RateSatPerKvB = 0 },
 
 		// The wallet's shape.
-		"no signers":        func(e *csp.Envelope) { e.ParentXpubs = nil },
+		"no signers":        func(e *csp.Envelope) { e.PublicKeys = nil },
 		"threshold zero":    func(e *csp.Envelope) { e.Threshold = 0 },
 		"threshold above n": func(e *csp.Envelope) { e.Threshold = 4 },
-		"more than 20":      func(e *csp.Envelope) { e.ParentXpubs = signerXpubs(21, 1, &chaincfg.RegressionNetParams) },
-		"duplicate signer":  func(e *csp.Envelope) { e.ParentXpubs[2] = e.ParentXpubs[0] },
-		"short xpub":        func(e *csp.Envelope) { e.ParentXpubs[0] = e.ParentXpubs[0][:77] },
-		"wrong depth": func(e *csp.Envelope) {
-			e.ParentXpubs[1] = append([]byte{}, e.ParentXpubs[1]...)
-			e.ParentXpubs[1][4] = 3
+		"more than 20":      func(e *csp.Envelope) { e.PublicKeys = signerXpubs(21, 1, &chaincfg.RegressionNetParams) },
+		"duplicate signer":  func(e *csp.Envelope) { e.PublicKeys[2] = e.PublicKeys[0] },
+		"truncated key":     func(e *csp.Envelope) { e.PublicKeys[0] = e.PublicKeys[0][:len(e.PublicKeys[0])-1] },
+		"bad checksum": func(e *csp.Envelope) {
+			e.PublicKeys[0] = []byte(base58.Encode(append(serialization(e.PublicKeys[0]), 0, 0, 0, 0)))
 		},
-		"not a public key": func(e *csp.Envelope) {
-			e.ParentXpubs[1] = append([]byte{}, e.ParentXpubs[1]...)
-			e.ParentXpubs[1][45] = 0x00
-		},
+		"raw serialization": func(e *csp.Envelope) { e.PublicKeys[0] = serialization(e.PublicKeys[0]) },
+		"wrong depth":       func(e *csp.Envelope) { e.PublicKeys[1] = withBytesAt(e.PublicKeys[1], 4, 3) },
+		"not a public key":  func(e *csp.Envelope) { e.PublicKeys[1] = withBytesAt(e.PublicKeys[1], 45, 0x00) },
 	}
 	for name, mutate := range cases {
 		e := sample()
@@ -341,75 +352,70 @@ func TestAccountHashOf(t *testing.T) {
 
 const accountHashVector = "0x310e3b504099b279d5502b9e89f0691ed9a56286e3e799185ca5d9a5c4b76524"
 
-// withBytesAt returns a copy of key with b written at off.
-func withBytesAt(key []byte, off int, b ...byte) []byte {
-	out := append([]byte{}, key...)
-	copy(out[off:], b)
-	return out
-}
-
 // A signer is its public key up to sign. Each variant below carries
-// ParentXpubs[0]'s X coordinate under other bytes Validate does not constrain,
-// and is a valid key on its own; beside ParentXpubs[0] it is the same key holder
-// in a second slot. The negated variants flip the parity byte: -P, whose
-// private key is the negation of P's.
+// PublicKeys[0]'s X coordinate under other serialized bytes Validate does not
+// constrain, and is a valid key on its own; beside PublicKeys[0] it is the same
+// key holder in a second slot. The negated variants flip the parity byte: -P,
+// whose private key is the negation of P's.
 func TestSignerIsThePublicKey(t *testing.T) {
-	x0 := sample().ParentXpubs[0]
+	x0 := sample().PublicKeys[0]
+	parity := serialization(x0)[45]
 	variants := map[string][]byte{
 		"different chain code":         withBytesAt(x0, 13, bytes.Repeat([]byte{0x5a}, 32)...),
 		"different parent fingerprint": withBytesAt(x0, 5, 0xde, 0xad, 0xbe, 0xef),
 		"different fingerprint and chain code": withBytesAt(
 			withBytesAt(x0, 5, 0xde, 0xad, 0xbe, 0xef), 13, bytes.Repeat([]byte{0x5a}, 32)...),
-		"negated point": withBytesAt(x0, 45, x0[45]^0x01),
+		"negated point": withBytesAt(x0, 45, parity^0x01),
 		"negated point, different chain code": withBytesAt(
-			withBytesAt(x0, 45, x0[45]^0x01), 13, bytes.Repeat([]byte{0x5a}, 32)...),
+			withBytesAt(x0, 45, parity^0x01), 13, bytes.Repeat([]byte{0x5a}, 32)...),
 	}
 	for name, v := range variants {
-		// Validate reads only the parity byte, so parse the key to show the
-		// variant is a point on the curve.
-		_, err := hdkeychain.NewKeyFromString(csp.EncodeXpub(v))
-		require.NoError(t, err, "%s: the variant is not a key", name)
 		alone := sample()
-		alone.ParentXpubs[0] = v
+		alone.PublicKeys[0] = v
 		require.NoError(t, alone.Validate(), "%s: the variant is not a valid key by itself", name)
 
 		twice := sample()
-		twice.ParentXpubs[2] = v
+		twice.PublicKeys[2] = v
 		assert.ErrorContains(t, twice.Validate(), "key 2 duplicates key 0", "%s: Validate", name)
-		_, err = twice.Encode()
+		_, err := twice.Encode()
 		assert.Error(t, err, "%s: Encode accepted it - Validate must gate Encode", name)
 	}
 
-	// The converse: everything but the X coordinate equal to ParentXpubs[0],
+	// The converse: everything but the X coordinate equal to PublicKeys[0],
 	// parity byte included, is a different signer.
 	e := sample()
-	e.ParentXpubs[2] = withBytesAt(x0, 46, e.ParentXpubs[2][46:]...)
+	e.PublicKeys[2] = withBytesAt(x0, 46, serialization(e.PublicKeys[2])[46:]...)
 	require.NoError(t, e.Validate(), "two keys differing only in the X coordinate were refused")
 }
 
-// A base58 key round-trips through the raw form without change, and a private
-// key is refused: it would put a secret into a published hash preimage.
-func TestXpubEncoding(t *testing.T) {
+// The keys are the registry's text, compared byte for byte, so XpubStrings is
+// that text. A private key at the wallet level is refused: it would put a
+// secret into a published hash preimage.
+func TestPublicKeysAreTheRegistryText(t *testing.T) {
 	e := sample()
 	for i, s := range e.XpubStrings() {
-		raw, err := csp.DecodeXpub(s)
+		assert.Equal(t, string(e.PublicKeys[i]), s)
+		key, err := hdkeychain.NewKeyFromString(s)
 		require.NoError(t, err)
-		assert.Equal(t, e.ParentXpubs[i], raw)
-		assert.Equal(t, s, csp.EncodeXpub(raw))
+		assert.False(t, key.IsPrivate())
 	}
 
 	root, err := hdkeychain.NewMaster(make([]byte, 32), &chaincfg.RegressionNetParams)
 	require.NoError(t, err)
-	_, err = csp.DecodeXpub(root.String())
-	assert.ErrorContains(t, err, "PRIVATE")
+	purpose, err := root.Derive(hdkeychain.HardenedKeyStart + 87)
+	require.NoError(t, err)
+	coin, err := purpose.Derive(hdkeychain.HardenedKeyStart + account.CoinTypeTestnet)
+	require.NoError(t, err)
+	e.PublicKeys[1] = []byte(coin.String())
+	assert.ErrorContains(t, e.Validate(), "a private extended key")
 }
 
 // There is no coin-type field: the coin is the child number every key records
 // for its last derivation step, m/87'/coin'.
 func TestCoinTypeIsReadFromTheKeys(t *testing.T) {
 	e := sample()
-	for _, x := range e.ParentXpubs {
-		assert.Equal(t, 0x80000000+account.CoinTypeTestnet, binary.BigEndian.Uint32(x[9:13]))
+	for _, x := range e.PublicKeys {
+		assert.Equal(t, 0x80000000+account.CoinTypeTestnet, binary.BigEndian.Uint32(serialization(x)[9:13]))
 	}
 	ct, err := e.CoinType()
 	require.NoError(t, err)
@@ -424,7 +430,7 @@ func TestCoinTypeIsReadFromTheKeys(t *testing.T) {
 	}
 
 	mainnet := sample()
-	mainnet.ParentXpubs = signerXpubs(3, account.CoinTypeBitcoin, &chaincfg.MainNetParams)
+	mainnet.PublicKeys = signerXpubs(3, account.CoinTypeBitcoin, &chaincfg.MainNetParams)
 	require.NoError(t, mainnet.Validate())
 	ct, err = mainnet.CoinType()
 	require.NoError(t, err)
@@ -442,8 +448,7 @@ func TestCoinTypeIsReadFromTheKeys(t *testing.T) {
 func withChildNumber(keys [][]byte, child uint32) [][]byte {
 	out := make([][]byte, len(keys))
 	for i, k := range keys {
-		out[i] = append([]byte{}, k...)
-		binary.BigEndian.PutUint32(out[i][9:13], child)
+		out[i] = withBytesAt(k, 9, binary.BigEndian.AppendUint32(nil, child)...)
 	}
 	return out
 }
@@ -458,32 +463,32 @@ func TestCoinTypeRefusals(t *testing.T) {
 		// Every key individually valid, but not for one network.
 		"keys disagree on coin": {
 			func(e *csp.Envelope) {
-				e.ParentXpubs[1] = signerXpubs(1, account.CoinTypeBitcoin, &chaincfg.MainNetParams)[0]
+				e.PublicKeys[1] = signerXpubs(1, account.CoinTypeBitcoin, &chaincfg.MainNetParams)[0]
 			},
 			"disagree on the coin",
 		},
 		"unsupported coin in the child number": {
-			func(e *csp.Envelope) { e.ParentXpubs = withChildNumber(e.ParentXpubs, 0x80000000+3) },
+			func(e *csp.Envelope) { e.PublicKeys = withChildNumber(e.PublicKeys, 0x80000000+3) },
 			"coin type 3",
 		},
 		// A tpub whose child number says m/87'/0': the child number names the
 		// coin, and the version bytes must be that coin's.
 		"version bytes do not match the child number's coin": {
 			func(e *csp.Envelope) {
-				e.ParentXpubs = signerXpubs(3, account.CoinTypeBitcoin, &chaincfg.RegressionNetParams)
+				e.PublicKeys = signerXpubs(3, account.CoinTypeBitcoin, &chaincfg.RegressionNetParams)
 			},
 			"do not match coin type 0",
 		},
 		// And the converse: an xpub at m/87'/1'.
 		"mainnet version bytes on a coin-1 key": {
 			func(e *csp.Envelope) {
-				e.ParentXpubs = signerXpubs(3, account.CoinTypeTestnet, &chaincfg.MainNetParams)
+				e.PublicKeys = signerXpubs(3, account.CoinTypeTestnet, &chaincfg.MainNetParams)
 			},
 			"do not match coin type 1",
 		},
 		// m/87'/1 is not the wallet level: the coin step is hardened.
 		"child number not hardened": {
-			func(e *csp.Envelope) { e.ParentXpubs = withChildNumber(e.ParentXpubs, 1) },
+			func(e *csp.Envelope) { e.PublicKeys = withChildNumber(e.PublicKeys, 1) },
 			"not hardened",
 		},
 	}
@@ -515,27 +520,25 @@ func layoutFixture() csp.Envelope {
 		{Txid: [32]byte{0x22}, Vout: 1, ValueSat: 40_000, Chain: 1, Index: 0, IsEscrow: true},
 	}
 	return csp.Envelope{
-		WalletId:              wallet,
-		SourceId:              source,
-		AccountIndex:          7,
-		SequencePosition:      1001,
-		EligibleGeneration:    17,
-		InstructionType:       4,
-		PaymentCount:          6,
-		AnchorIndex:           5,
-		Nonce:                 42,
-		Attempt:               1,
-		FeeReferenceBlockHash: feeReferenceBlock(),
-		FeeReferenceHeight:    900_123,
-		FeeReferenceRate:      3_456,
-		RawUnsignedTx:         unsignedTx(inputs),
-		Inputs:                inputs,
-		ProposerAddress:       common.HexToAddress("0x00000000000000000000000000000000000A11CE"),
-		Escrow:                escrowTerms(),
-		ParentXpubs:           signerXpubs(4, account.CoinTypeTestnet, &chaincfg.RegressionNetParams),
-		Threshold:             3,
-		WalletRegistry:        common.HexToAddress("0x00000000000000000000000000000000000C0FFE"),
-		AccountHash:           [32]byte{0x44, 0x55},
+		WalletId:           wallet,
+		SourceId:           source,
+		AccountIndex:       7,
+		SequencePosition:   1001,
+		EligibleGeneration: 17,
+		InstructionKind:    csp.KindEscrowReclaim,
+		PaymentCount:       6,
+		AnchorIndex:        5,
+		Nonce:              42,
+		Attempt:            1,
+		FeeReference:       csp.FeeReference{BlockHash: feeReferenceBlock(), Height: 900_123, RateSatPerKvB: 3_456},
+		RawUnsignedTx:      unsignedTx(inputs),
+		Inputs:             inputs,
+		ProposerAddress:    common.HexToAddress("0x00000000000000000000000000000000000A11CE"),
+		Escrow:             escrowTerms(),
+		PublicKeys:         signerXpubs(4, account.CoinTypeTestnet, &chaincfg.RegressionNetParams),
+		Threshold:          2,
+		WalletRegistry:     common.HexToAddress("0x00000000000000000000000000000000000C0FFE"),
+		AccountHash:        [32]byte{0x44, 0x55},
 	}
 }
 
@@ -564,20 +567,21 @@ func TestRoundTripIsExact(t *testing.T) {
 // go-ethereum's) over the signature
 //
 //	f((bytes32,bytes32,uint32,uint64,uint64,uint8,uint32,uint32,uint64,uint32,
-//	   bytes32,uint32,uint64,bytes,(bytes32,uint32,uint64,uint8,uint32,bool)[],
-//	   address,(bytes32,bytes,uint64),bytes[],uint32,address,bytes32))
+//	   (bytes32,uint32,uint64),bytes,(bytes32,uint32,uint64,uint8,uint32,bool)[],
+//	   address,(bytes32,bytes,uint64),bytes[],uint64,address,bytes32))
 //
-// which is TeeStructs.CspEnvelope. The proposal hash is `cast keccak` over
+// which is TeeStructs.BtcEnvelope. The proposal hash is `cast keccak` over
 // abi.encode(CSP_PROPOSAL, 31337, keccak256(encoding)). Any other
 // implementation of the envelope can check itself against these three.
 const (
 	layoutVectorFile        = "testdata/envelope_layout.hex"
-	layoutVectorKeccak      = "0x1116b989de42175f6bae13f26dcf35c07aae93ca4ca0590e64dceea44e342660"
-	layoutVectorProposalHex = "0x5961dafa5f47d64a57605b80f95b0cc3b181811852a88340f646281b2e6c527d"
+	layoutVectorKeccak      = "0x3abf119a0efa6744c4a32f5d4566d53b50f5f9fd8ce8688779c17937fcfeaa8e"
+	layoutVectorProposalHex = "0xa63fbef0918445cd9cc948baa241a3a480cc78269017141b4be2be5b6c714b34"
 )
 
 // TestEnvelopeLayout pins the tuple: every field in Envelope's order, with the
-// escrow a tuple of three. A reorder, an insertion or a changed width fails
+// fee reference a static tuple of three, encoded in place, and the escrow a
+// dynamic tuple of three. A reorder, an insertion or a changed width fails
 // here, naming the field, rather than as a proposal the other implementations
 // never finalize.
 func TestEnvelopeLayout(t *testing.T) {
@@ -621,14 +625,15 @@ func TestEnvelopeLayout(t *testing.T) {
 		{"accountIndex", static(word(7))},
 		{"sequencePosition", static(word(1001))},
 		{"eligibleGeneration", static(word(17))},
-		{"instructionType", static(word(4))},
+		{"instructionKind", static(word(3))},
 		{"paymentCount", static(word(6))},
 		{"anchorIndex", static(word(5))},
 		{"nonce", static(word(42))},
 		{"attempt", static(word(1))},
-		{"feeReferenceBlockHash", static(e.FeeReferenceBlockHash[:])},
-		{"feeReferenceHeight", static(word(900_123))},
-		{"feeReferenceRate", static(word(3_456))},
+		// A static tuple's words sit in the head, in place.
+		{"feeReference.blockHash", static(e.FeeReference.BlockHash[:])},
+		{"feeReference.height", static(word(900_123))},
+		{"feeReference.rateSatPerKvB", static(word(3_456))},
 		{"rawUnsignedTx", func(t *testing.T, _ []byte, i int) {
 			t.Helper()
 			off := tail(t, i)
@@ -653,16 +658,17 @@ func TestEnvelopeLayout(t *testing.T) {
 			// past its three head words.
 			assert.Equal(t, word(3*32), at(t, off+32), "escrow.counterpartyPubKey offset")
 		}},
-		{"parentXpubs", func(t *testing.T, _ []byte, i int) {
+		{"publicKeys", func(t *testing.T, _ []byte, i int) {
 			t.Helper()
 			off := tail(t, i)
-			require.Equal(t, word(uint64(len(e.ParentXpubs))), at(t, off), "count")
-			// Element offsets are relative to the array's first element.
+			require.Equal(t, word(uint64(len(e.PublicKeys))), at(t, off), "count")
+			// Element offsets are relative to the array's first element. Each
+			// key is its Base58Check text, 111 characters for a tpub.
 			first := off + 32 + int(binary.BigEndian.Uint64(at(t, off+32)[24:]))
-			assert.Equal(t, word(csp.XpubLen), at(t, first), "parentXpubs[0] length")
-			assert.Equal(t, e.ParentXpubs[0][:32], at(t, first+32), "parentXpubs[0] bytes")
+			assert.Equal(t, word(111), at(t, first), "publicKeys[0] length")
+			assert.Equal(t, e.PublicKeys[0][:32], at(t, first+32), "publicKeys[0] bytes")
 		}},
-		{"threshold", static(word(3))},
+		{"threshold", static(word(2))},
 		{"walletRegistry", static(common.LeftPadBytes(e.WalletRegistry[:], 32))},
 		{"accountHash", static(e.AccountHash[:])},
 	}
@@ -670,8 +676,9 @@ func TestEnvelopeLayout(t *testing.T) {
 	for i, f := range fields {
 		t.Run(fmt.Sprintf("%02d_%s", i+1, f.name), func(t *testing.T) { f.check(t, head(t, i), i) })
 	}
-	// The head is exactly one word per field: the first tail — rawUnsignedTx's,
-	// since tails follow field order — begins where the head ends.
+	// The head is exactly one word per entry above: the first tail —
+	// rawUnsignedTx's, since tails follow field order — begins where the head
+	// ends.
 	assert.Equal(t, 32*len(fields), tail(t, 13), "the tuple head is not %d words: a field was added or dropped", len(fields))
 
 	// And the whole encoding, byte for byte, against the independent vector.
@@ -740,7 +747,6 @@ func TestInstructionKinds(t *testing.T) {
 // so a wallet naming it has fewer signers than it claims.
 func TestValidateRefusesAKeyOffTheCurve(t *testing.T) {
 	e := sample()
-	e.ParentXpubs[0] = bytes.Clone(e.ParentXpubs[0])
-	copy(e.ParentXpubs[0][46:], bytes.Repeat([]byte{0xff}, 32)) // x above the field prime
-	assert.ErrorContains(t, e.Validate(), "checking parentXpubs: parsing key 0")
+	e.PublicKeys[0] = withBytesAt(e.PublicKeys[0], 46, bytes.Repeat([]byte{0xff}, 32)...) // x above the field prime
+	assert.ErrorContains(t, e.Validate(), "publicKeys[0]: parsing")
 }

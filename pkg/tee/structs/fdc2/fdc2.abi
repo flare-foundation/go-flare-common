@@ -361,12 +361,12 @@
         "components": [
           {
             "internalType": "bytes32",
-            "name": "genesisAnchorTxid",
+            "name": "genesisTxid",
             "type": "bytes32"
           },
           {
             "internalType": "uint32",
-            "name": "genesisAnchorVout",
+            "name": "genesisVout",
             "type": "uint32"
           }
         ],
@@ -503,12 +503,12 @@
                 "components": [
                   {
                     "internalType": "bytes32",
-                    "name": "genesisAnchorTxid",
+                    "name": "genesisTxid",
                     "type": "bytes32"
                   },
                   {
                     "internalType": "uint32",
-                    "name": "genesisAnchorVout",
+                    "name": "genesisVout",
                     "type": "uint32"
                   }
                 ],
@@ -572,12 +572,12 @@
             "components": [
               {
                 "internalType": "bytes32",
-                "name": "genesisAnchorTxid",
+                "name": "genesisTxid",
                 "type": "bytes32"
               },
               {
                 "internalType": "uint32",
-                "name": "genesisAnchorVout",
+                "name": "genesisVout",
                 "type": "uint32"
               }
             ],
@@ -970,9 +970,9 @@
                 "type": "address"
               },
               {
-                "internalType": "uint64",
+                "internalType": "uint96",
                 "name": "score",
-                "type": "uint64"
+                "type": "uint96"
               },
               {
                 "internalType": "uint32",
@@ -983,21 +983,6 @@
                 "internalType": "bytes32",
                 "name": "chainCommitmentHash",
                 "type": "bytes32"
-              },
-              {
-                "internalType": "bytes32",
-                "name": "feeReferenceBlockHash",
-                "type": "bytes32"
-              },
-              {
-                "internalType": "uint64",
-                "name": "feeReferenceRate",
-                "type": "uint64"
-              },
-              {
-                "internalType": "uint32",
-                "name": "feeReferenceHeight",
-                "type": "uint32"
               }
             ],
             "internalType": "struct ICspProposalCheck.ResponseBody",
@@ -1065,9 +1050,9 @@
             "type": "address"
           },
           {
-            "internalType": "uint64",
+            "internalType": "uint96",
             "name": "score",
-            "type": "uint64"
+            "type": "uint96"
           },
           {
             "internalType": "uint32",
@@ -1078,21 +1063,6 @@
             "internalType": "bytes32",
             "name": "chainCommitmentHash",
             "type": "bytes32"
-          },
-          {
-            "internalType": "bytes32",
-            "name": "feeReferenceBlockHash",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "uint64",
-            "name": "feeReferenceRate",
-            "type": "uint64"
-          },
-          {
-            "internalType": "uint32",
-            "name": "feeReferenceHeight",
-            "type": "uint32"
           }
         ],
         "internalType": "struct ICspProposalCheck.ResponseBody",
@@ -1619,6 +1589,11 @@
                 "internalType": "bytes",
                 "name": "inputSighashTypes",
                 "type": "bytes"
+              },
+              {
+                "internalType": "bool",
+                "name": "hasForbiddenInputAddress",
+                "type": "bool"
               }
             ],
             "internalType": "struct IWalletDeposit.ResponseBody",
@@ -1719,6 +1694,11 @@
             "internalType": "bytes",
             "name": "inputSighashTypes",
             "type": "bytes"
+          },
+          {
+            "internalType": "bool",
+            "name": "hasForbiddenInputAddress",
+            "type": "bool"
           }
         ],
         "internalType": "struct IWalletDeposit.ResponseBody",
