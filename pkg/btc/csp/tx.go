@@ -6,6 +6,7 @@ import (
 
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
+	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/batch"
 )
@@ -75,6 +76,12 @@ func (e Envelope) InputSum() uint64 {
 // Change is never an OP_RETURN, so it cannot be counted as a payment however
 // many change outputs there are.
 //
+// A payment's outputs after the prefix are its groups, then change. Every other
+// kind pays its own outputs first — a consolidation's change, an escrow
+// create's escrow, a reclaim's change — so for those kinds the outputs between
+// the prefix and the first group are the instruction's own, set aside rather
+// than refused as value before a group.
+//
 // This is what binds the envelope's declared PaymentCount to the transaction.
 // The count decides the range the chain marks settled, so without this check a
 // proposal could claim more payments than it pays and the difference would be
@@ -84,9 +91,23 @@ func (e Envelope) PaymentGroups() (uint32, error) {
 	if err != nil {
 		return 0, err
 	}
-	b, err := batch.Parse(batch.FromMsgTx(tx), nil)
+	outputs := batch.FromMsgTx(tx)
+	if e.InstructionType != KindPayment && len(outputs) > batch.PrefixOutputs {
+		first := batch.PrefixOutputs
+		for first < len(outputs) && !isOpReturn(outputs[first].PkScript) {
+			first++
+		}
+		outputs = append(outputs[:batch.PrefixOutputs:batch.PrefixOutputs], outputs[first:]...)
+	}
+	b, err := batch.Parse(outputs, nil)
 	if err != nil {
 		return 0, fmt.Errorf("parsing the batch layout: %w", err)
 	}
 	return uint32(len(b.Groups)), nil
+}
+
+// isOpReturn reports whether pkScript is an OP_RETURN output, canonical or not:
+// batch.Parse judges its push.
+func isOpReturn(pkScript []byte) bool {
+	return len(pkScript) > 0 && pkScript[0] == txscript.OP_RETURN
 }

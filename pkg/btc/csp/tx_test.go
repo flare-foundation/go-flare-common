@@ -105,6 +105,52 @@ func TestPaymentGroupsRefusesAMalformedBatch(t *testing.T) {
 	assert.ErrorIs(t, err, batch.ErrValueBeforeGroup)
 }
 
+// Every kind but a payment pays its own outputs straight after the prefix: a
+// consolidation its change, an escrow create its escrow and then change. Those
+// are not value before a group; a nullified operation's void groups after them
+// still count, and a payment with value before its first group is still refused.
+func TestPaymentGroupsSetsAsideANonPaymentsOwnOutputs(t *testing.T) {
+	prefixed := func(outs ...*wire.TxOut) *wire.MsgTx {
+		tx := wire.NewMsgTx(3)
+		tx.AddTxIn(wire.NewTxIn(&wire.OutPoint{}, nil, nil))
+		tx.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20}))
+		tx.AddTxOut(wire.NewTxOut(batch.P2AValueSat, batch.P2AScript()))
+		tx.AddTxOut(wire.NewTxOut(0, batch.NonceScript(42)))
+		for _, o := range outs {
+			tx.AddTxOut(o)
+		}
+		return tx
+	}
+	change := wire.NewTxOut(5_000, []byte{0x00, 0x20})
+	escrowOut := wire.NewTxOut(2_000, []byte{0x00, 0x20, 0xee})
+	void := wire.NewTxOut(0, batch.ReferenceScript([32]byte{0x01}))
+
+	cases := []struct {
+		name string
+		kind uint8
+		tx   *wire.MsgTx
+		want uint32
+	}{
+		{"a consolidation", csp.KindConsolidation, prefixed(change), 0},
+		{"an escrow create", csp.KindEscrowCreate, prefixed(escrowOut, change), 0},
+		{"an escrow reclaim", csp.KindEscrowReclaim, prefixed(change), 0},
+		{"a consolidation carrying a void", csp.KindConsolidation, prefixed(void, change), 1},
+		{"the anchor grammar alone", csp.KindConsolidation, prefixed(), 0},
+	}
+	for _, c := range cases {
+		e := envelopeOf(t, c.tx)
+		e.InstructionType = c.kind
+		got, err := e.PaymentGroups()
+		require.NoError(t, err, c.name)
+		assert.Equal(t, c.want, got, c.name)
+	}
+
+	payment := envelopeOf(t, prefixed(change))
+	payment.InstructionType = csp.KindPayment
+	_, err := payment.PaymentGroups()
+	assert.ErrorIs(t, err, batch.ErrValueBeforeGroup, "a payment's value before its first group")
+}
+
 func TestOutputSum(t *testing.T) {
 	got, err := paying(t, 1_000, 2_500, 0).OutputSum()
 	require.NoError(t, err)
