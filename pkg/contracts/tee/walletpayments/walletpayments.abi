@@ -610,6 +610,17 @@
         "type": "uint256"
       }
     ],
+    "name": "SourceNetworkIdMismatch",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "index",
+        "type": "uint256"
+      }
+    ],
     "name": "SourceNetworkKeyTypeMismatch",
     "type": "error"
   },
