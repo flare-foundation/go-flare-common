@@ -56,6 +56,13 @@ STRUCTS=(
   "fdc2/structs/Fdc2Structs.sol/Fdc2Structs.json"
 )
 
+# Interfaces outside tee and fdc2 that are bound by themselves. Output goes to
+# pkg/contracts/<name>/<name>.abi, where <name> is the lowercased interface name
+# without its leading "I".
+INTERFACES=(
+  "userInterfaces/IForbiddenAddressList.sol/IForbiddenAddressList.json"
+)
+
 # Contracts that additionally need deployment bytecode extracted to <name>.bin.
 # Entries must match a value in CONTRACTS.
 BIN_CONTRACTS=(
@@ -126,6 +133,13 @@ for entry in "${CONTRACTS[@]}"; do
   if needsBin "$entry"; then
     extractBin "$entry" "pkg/contracts/${scope}/${name}/${name}.bin"
   fi
+done
+
+for entry in "${INTERFACES[@]}"; do
+  json="${entry##*/}"
+  name="$(lower "${json%.json}")"
+  name="${name#i}"
+  extract "$entry" "pkg/contracts/${name}/${name}.abi"
 done
 
 for entry in "${STRUCTS[@]}"; do

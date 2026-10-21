@@ -34,6 +34,7 @@ Outside `tee`, each package binds the contract of the same name, except:
 | `preregistry`      | `Preregistry`         | `VoterPreRegistry`           |
 | `registry`         | `Registry`            | `VoterRegistry`              |
 | `system`           | `FlareSystemsManager` | `FlareSystemsManager`        |
+| `forbiddenaddresslist` | `ForbiddenAddressList` | `IForbiddenAddressList` |
 
 Most `tee` packages bind a `<Name>Facet` of the `FlareTeeManager` diamond (EIP-2535), so call them at the diamond's address.
 The exceptions are `flareteemanagerinit`, the diamond's init contract, and `teepayments*`, `teerewardoffersmanager` and `vrfverifier`, which are standalone contracts.
@@ -67,7 +68,7 @@ addr, tx, err := bind.DeployContract(opts, common.FromHex(vrfverifier.VRFVerifie
 
 ABIs come from the Hardhat artifacts of `flare-smart-contracts-v2`, except `contractregistry`, which comes from `flare-smart-contracts`.
 
-[`abi_update.sh`](../../abi_update.sh) copies the `tee` and `fdc2` ABIs, the `vrfverifier` bytecode and the struct ABIs of [`pkg/tee/structs`](../tee/structs).
+[`abi_update.sh`](../../abi_update.sh) copies the `tee` and `fdc2` ABIs, the `forbiddenaddresslist` interface ABI (`contracts/userInterfaces/IForbiddenAddressList.sol`), the `vrfverifier` bytecode and the struct ABIs of [`pkg/tee/structs`](../tee/structs).
 It expects a checkout compiled with `pnpm hardhat compile` at `../../fsp/flare-smart-contracts-v2`, relative to the repo root.
 It skips missing artifacts with "File not found" and still exits 0, so check its output.
 
