@@ -16,7 +16,8 @@ import (
 //   - AccountIndex is the account's non-hardened index under the wallet-level
 //     keys.
 //   - PublicKeys are the wallet's published wallet-level (m/87'/coin') keys,
-//     each the bytes of its base58 extended-key string (XpubStrings).
+//     each in its serialized form, the 78-byte BIP-32 serialization the
+//     registry publishes (SerializedXpubLen).
 //   - Threshold is k in the k-of-n.
 //   - Anchors is the wallet's full anchor set (Anchor).
 //
@@ -43,16 +44,6 @@ import (
 // Validate runs the stateless full-body checks, for both a first
 // registration and a growth re-attestation.
 type Configured fdc2.IBtcAccountConfiguredRequestBody
-
-// XpubStrings returns the public keys as base58 extended-key strings, the form
-// DeriveAccountXpubs takes.
-func (c Configured) XpubStrings() []string {
-	out := make([]string, len(c.PublicKeys))
-	for i, k := range c.PublicKeys {
-		out[i] = string(k)
-	}
-	return out
-}
 
 // Anchor-chain layout constants.
 //
@@ -184,7 +175,8 @@ func ValidateAnchors(anchors []Anchor) error {
 //   - AccountIndex must be < 2^31 (BIP-32 non-hardened range; the account
 //     level is a NON-HARDENED CKDpub child of the parent xpub, so the index
 //     must be a real non-hardened index).
-//   - Each public key must be a base58 BIP-32 extended public key whose
+//   - Each public key must be the 78-byte serialization of a BIP-32 extended
+//     public key (Base58Check text is refused) whose
 //     version-byte network matches params, published at depth 2 (wallet/parent
 //     level) under this network's coin type. The mainnet/testnet boundary is
 //     enforced here so a mainnet xpub cannot be accepted under a testnet
@@ -199,7 +191,7 @@ func (c Configured) Validate(params *chaincfg.Params) error {
 	if c.AccountIndex >= hdkeychain.HardenedKeyStart {
 		return fmt.Errorf("accountIndex %d is in the BIP-32 hardened range (must be < 2^31; the account level is a non-hardened CKDpub child of the parent xpub)", c.AccountIndex)
 	}
-	if err := ValidateSigners(c.XpubStrings(), c.Threshold, params); err != nil {
+	if err := ValidateSigners(c.PublicKeys, c.Threshold, params); err != nil {
 		return fmt.Errorf("checking publicKeys: %w", err)
 	}
 	// Every wallet declares N funded anchor chains at registration, so no

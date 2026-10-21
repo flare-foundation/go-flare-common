@@ -28,7 +28,7 @@ var params = &chaincfg.RegressionNetParams
 // three signers.
 type wallet struct {
 	masters []*hdkeychain.ExtendedKey
-	parents []string
+	parents [][]byte // the published keys, serialized
 	k       int
 }
 
@@ -54,8 +54,10 @@ func newWallet(t *testing.T, n, k int, salt byte) wallet {
 		require.NoError(t, err)
 		pub, err := m.Neuter()
 		require.NoError(t, err)
+		serialized, err := account.SerializeXpub(pub)
+		require.NoError(t, err)
 		w.masters = append(w.masters, m)
-		w.parents = append(w.parents, pub.String())
+		w.parents = append(w.parents, serialized)
 	}
 	return w
 }
@@ -93,23 +95,13 @@ func spendable(t *testing.T, w wallet, valueSat int64) (csp.Envelope, []byte) {
 	require.NoError(t, err)
 
 	return csp.Envelope{
-		Threshold: uint64(w.k), PublicKeys: publicKeys(w.parents),
+		Threshold: uint64(w.k), PublicKeys: w.parents,
 		AccountIndex: 0, RawUnsignedTx: buf,
 		Inputs: []csp.Input{{
 			Txid: [32]byte(prev), Vout: 0, ValueSat: uint64(valueSat),
 			Chain: uint8(account.External), Index: 0,
 		}},
 	}, script
-}
-
-// publicKeys is parents as an envelope carries them: the Base58Check text, as
-// bytes.
-func publicKeys(parents []string) [][]byte {
-	out := make([][]byte, len(parents))
-	for i, p := range parents {
-		out[i] = []byte(p)
-	}
-	return out
 }
 
 func serializeNoWitness(tx *wire.MsgTx) ([]byte, error) {
@@ -220,7 +212,7 @@ func TestEscrowReclaimSatisfiesTheScript(t *testing.T) {
 	raw, err := serializeNoWitness(tx)
 	require.NoError(t, err)
 	env := csp.Envelope{
-		Threshold: uint64(w.k), PublicKeys: publicKeys(w.parents), RawUnsignedTx: raw,
+		Threshold: uint64(w.k), PublicKeys: w.parents, RawUnsignedTx: raw,
 		Inputs: []csp.Input{{
 			Txid: [32]byte(prev), ValueSat: 100_000,
 			Chain: uint8(escrow.TimeoutChain), Index: escrow.TimeoutIndex, IsEscrow: true,
@@ -370,7 +362,7 @@ func TestAssemblyUsesTheEnvelopesKeys(t *testing.T) {
 	answers := []multisig.Answer{signAll(t, w, env, script, 0), signAll(t, w, env, script, 1)}
 
 	swapped := env
-	swapped.PublicKeys = publicKeys(other.parents)
+	swapped.PublicKeys = other.parents
 	_, err := multisig.Assemble(swapped, answers)
 	require.ErrorContains(t, err, "is not in the wallet's script",
 		"signatures by the real wallet's keys were placed in another wallet's script")

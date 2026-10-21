@@ -30,7 +30,7 @@ func (e Envelope) InputScripts() ([]InputScript, error) {
 	if err != nil {
 		return nil, err
 	}
-	accountXpubs, err := account.DeriveAccountXpubs(e.XpubStrings(), e.AccountIndex, params)
+	accountXpubs, err := account.DeriveAccountXpubs(e.PublicKeys, e.AccountIndex, params)
 	if err != nil {
 		return nil, fmt.Errorf("deriving the account keys: %w", err)
 	}

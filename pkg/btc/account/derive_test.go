@@ -7,8 +7,10 @@ import (
 	"testing"
 
 	"github.com/btcsuite/btcd/btcutil"
+	"github.com/btcsuite/btcd/btcutil/base58"
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
+	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/btcsuite/btcd/txscript"
 
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
@@ -19,9 +21,9 @@ import (
 // two hardened levels to the wallet-level parent m/87'/0', then the
 // NON-hardened account child via DeriveAccountXpubs — the production shape.
 // Reproducible across test runs.
-func generateTestXpubs(t *testing.T, params *chaincfg.Params, n int) []string {
+func generateTestXpubs(t *testing.T, params *chaincfg.Params, n int) [][]byte {
 	t.Helper()
-	parents := make([]string, n)
+	parents := make([][]byte, n)
 	for i := range n {
 		seed := bytes.Repeat([]byte{byte(i + 1)}, 32)
 		master, err := hdkeychain.NewMaster(seed, params)
@@ -39,7 +41,7 @@ func generateTestXpubs(t *testing.T, params *chaincfg.Params, n int) []string {
 		if err != nil {
 			t.Fatalf("neuter[%d]: %v", i, err)
 		}
-		parents[i] = xpub.String()
+		parents[i] = btcdSerialization(xpub)
 	}
 	acctXpubs, err := DeriveAccountXpubs(parents, 0, params) // account 0, NON-hardened
 	if err != nil {
@@ -73,7 +75,7 @@ func TestDeriveAccountXpubsNonHardenedStep(t *testing.T) {
 		t.Fatalf("neuter: %v", err)
 	}
 
-	got, err := DeriveAccountXpubs([]string{parentXpub.String()}, accountIndex, params)
+	got, err := DeriveAccountXpubs([][]byte{btcdSerialization(parentXpub)}, accountIndex, params)
 	if err != nil {
 		t.Fatalf("DeriveAccountXpubs: %v", err)
 	}
@@ -84,8 +86,8 @@ func TestDeriveAccountXpubsNonHardenedStep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("manual non-hardened account derive: %v", err)
 	}
-	if got[0] != wantAcct.String() {
-		t.Errorf("account xpub = %q, want non-hardened child %q", got[0], wantAcct.String())
+	if want := btcdSerialization(wantAcct); !bytes.Equal(got[0], want) {
+		t.Errorf("account xpub = %x, want non-hardened child %x", got[0], want)
 	}
 
 	// The derived account xpub must feed DeriveScript cleanly.
@@ -94,7 +96,7 @@ func TestDeriveAccountXpubsNonHardenedStep(t *testing.T) {
 	}
 
 	// accountIndex in the hardened range is unreachable from a public parent.
-	if _, err := DeriveAccountXpubs([]string{parentXpub.String()}, 1<<31, params); err == nil {
+	if _, err := DeriveAccountXpubs([][]byte{btcdSerialization(parentXpub)}, 1<<31, params); err == nil {
 		t.Error("expected reject for accountIndex >= 2^31 (hardened range)")
 	}
 }
@@ -211,9 +213,9 @@ func TestDeriveScriptDeterministicAndDifferentIndices(t *testing.T) {
 // derive stack unchanged. DeriveScript takes xpubs as strings — it does not
 // see the path — so this test guards against any future change that would
 // implicitly bind DeriveScript to a particular purpose level.
-func generateLegacyBIP44Xpubs(t *testing.T, params *chaincfg.Params, n int) []string {
+func generateLegacyBIP44Xpubs(t *testing.T, params *chaincfg.Params, n int) [][]byte {
 	t.Helper()
-	out := make([]string, n)
+	out := make([][]byte, n)
 	for i := range n {
 		seed := bytes.Repeat([]byte{byte(i + 1)}, 32)
 		master, err := hdkeychain.NewMaster(seed, params)
@@ -231,9 +233,15 @@ func generateLegacyBIP44Xpubs(t *testing.T, params *chaincfg.Params, n int) []st
 		if err != nil {
 			t.Fatalf("neuter[%d]: %v", i, err)
 		}
-		out[i] = xpub.String()
+		out[i] = btcdSerialization(xpub)
 	}
 	return out
+}
+
+// btcdSerialization is k's 78-byte BIP-32 serialization as btcd writes it: its
+// Base58Check text decoded, without the checksum.
+func btcdSerialization(k *hdkeychain.ExtendedKey) []byte {
+	return base58.Decode(k.String())[:SerializedXpubLen]
 }
 
 func TestDeriveScriptLegacyBIP44Compat(t *testing.T) {
@@ -245,7 +253,7 @@ func TestDeriveScriptLegacyBIP44Compat(t *testing.T) {
 	// BIP-44 and BIP-87 must produce different xpubs from the same seeds
 	// (otherwise the migration would be a no-op).
 	for i := range bip87 {
-		if bip87[i] == bip44[i] {
+		if bytes.Equal(bip87[i], bip44[i]) {
 			t.Fatalf("xpub[%d] is identical across BIP-44 and BIP-87 paths — derivation is not path-sensitive", i)
 		}
 	}
@@ -283,7 +291,7 @@ func TestDeriveScriptValidationErrors(t *testing.T) {
 	}
 
 	// invalid xpub string
-	_, _, err = DeriveScript([]string{"not-a-valid-xpub"}, 1, External, 0, params)
+	_, _, err = DeriveScript([][]byte{[]byte("not-a-valid-xpub")}, 1, External, 0, params)
 	if err == nil {
 		t.Error("expected error for invalid xpub")
 	}
@@ -294,10 +302,20 @@ func TestDeriveScriptValidationErrors(t *testing.T) {
 		t.Error("expected error for n > 20")
 	}
 
-	// well-formed xpub for the wrong network fails the IsForNet check.
+	// well-formed xpub for the wrong network fails the version check.
 	mainnetXpubs := generateTestXpubs(t, &chaincfg.MainNetParams, 1)
 	if _, _, err = DeriveScript(mainnetXpubs, 1, External, 0, params); err == nil {
 		t.Error("expected error for xpub whose network version does not match params")
+	}
+
+	// The network's PRIVATE version bytes on public key data are refused too.
+	asTprv := bytes.Clone(xpubs[0])
+	copy(asTprv, params.HDPrivateKeyID[:])
+	if _, _, err = DeriveScript([][]byte{asTprv}, 1, External, 0, params); err == nil {
+		t.Error("expected error for a public key under the private version bytes")
+	}
+	if _, err = DeriveAccountXpubs([][]byte{asTprv}, 0, params); err == nil {
+		t.Error("DeriveAccountXpubs: expected error for a public key under the private version bytes")
 	}
 }
 
@@ -308,7 +326,7 @@ func TestDeriveScriptValidationErrors(t *testing.T) {
 func TestDeriveAccountXpubsErrors(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 
-	if _, err := DeriveAccountXpubs([]string{"not-a-valid-xpub"}, 0, params); err == nil {
+	if _, err := DeriveAccountXpubs([][]byte{[]byte("not-a-valid-xpub")}, 0, params); err == nil {
 		t.Error("expected error for unparseable parent xpub")
 	}
 
@@ -335,12 +353,12 @@ func TestDeriveScriptRejectsPrivateKey(t *testing.T) {
 			t.Fatalf("derive %d': %v", h, err)
 		}
 	}
-	privStr := priv.String() // xprv/tprv form
+	privSerialized := btcdSerialization(priv) // xprv/tprv payload, key data 0x00 ‖ k
 
-	if _, _, err := DeriveScript([]string{privStr}, 1, External, 0, params); err == nil {
+	if _, _, err := DeriveScript([][]byte{privSerialized}, 1, External, 0, params); err == nil {
 		t.Error("DeriveScript: expected rejection of a private extended key")
 	}
-	if _, err := DeriveAccountXpubs([]string{privStr}, 0, params); err == nil {
+	if _, err := DeriveAccountXpubs([][]byte{privSerialized}, 0, params); err == nil {
 		t.Error("DeriveAccountXpubs: expected rejection of a private extended key")
 	}
 }
@@ -351,7 +369,7 @@ func TestDeriveScriptRejectsPrivateKey(t *testing.T) {
 func TestDeriveScriptRejectsDuplicateKeys(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 3)
-	dup := []string{xpubs[0], xpubs[0], xpubs[1]} // repeat signer 0
+	dup := [][]byte{xpubs[0], xpubs[0], xpubs[1]} // repeat signer 0
 
 	if _, _, err := DeriveScript(dup, 2, External, 0, params); err == nil {
 		t.Error("DeriveScript: expected rejection of duplicate signer keys")
@@ -399,11 +417,12 @@ func TestDeriveScriptKnownAnswerAddress(t *testing.T) {
 // CKDpubs each account xpub to (chain, leaf), BIP-67 sorts the compressed
 // pubkeys, hand-assembles `OP_k <pk...> OP_n OP_CHECKMULTISIG` as raw bytes,
 // SHA256s it, and bech32-encodes the witness-v0 program.
-func independentP2WSHAddress(t *testing.T, acctXpubs []string, k int, chain Chain, leaf uint32, params *chaincfg.Params) string {
+func independentP2WSHAddress(t *testing.T, acctXpubs [][]byte, k int, chain Chain, leaf uint32, params *chaincfg.Params) string {
 	t.Helper()
 	pubs := make([][]byte, len(acctXpubs))
-	for i, xs := range acctXpubs {
-		key, err := hdkeychain.NewKeyFromString(xs)
+	for i, x := range acctXpubs {
+		// btcd parses the text form; the checksum is the serialization's.
+		key, err := hdkeychain.NewKeyFromString(base58.Encode(append(bytes.Clone(x), chainhash.DoubleHashB(x)[:4]...)))
 		if err != nil {
 			t.Fatalf("parse[%d]: %v", i, err)
 		}

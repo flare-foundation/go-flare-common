@@ -46,7 +46,8 @@ const (
 )
 
 // ForWallet builds the escrow's witness script from a wallet's published
-// parent xpubs, the account index and the terms. The timeout path's keys are
+// parent xpubs (each the 78-byte serialization the registry publishes), the
+// account index and the terms. The timeout path's keys are
 // the account's k-of-n at (TimeoutChain, TimeoutIndex).
 //
 // It takes the parent keys and applies the account step itself. The published
@@ -58,7 +59,7 @@ const (
 // escrow's address encodes the script for its own network
 // (utils.P2WSHAddress).
 func ForWallet(
-	parentXpubs []string,
+	parentXpubs [][]byte,
 	accountIndex uint32,
 	threshold int,
 	t Terms,

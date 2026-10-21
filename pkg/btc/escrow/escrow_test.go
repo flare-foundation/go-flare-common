@@ -39,16 +39,18 @@ func fakePubKey(seed byte) []byte {
 	return fakeKey(seed).PubKey().SerializeCompressed()
 }
 
-// parentXpubs is n published wallet-level keys, the form ForWallet takes.
-func parentXpubs(t *testing.T, n int) []string {
+// parentXpubs is n published keys, serialized: the form ForWallet takes.
+func parentXpubs(t *testing.T, n int) [][]byte {
 	t.Helper()
-	out := make([]string, 0, n)
+	out := make([][]byte, 0, n)
 	for i := range n {
 		master, err := hdkeychain.NewMaster(bytes.Repeat([]byte{byte(i + 1)}, 32), params)
 		require.NoError(t, err)
 		pub, err := master.Neuter()
 		require.NoError(t, err)
-		out = append(out, pub.String())
+		serialized, err := account.SerializeXpub(pub)
+		require.NoError(t, err)
+		out = append(out, serialized)
 	}
 	return out
 }

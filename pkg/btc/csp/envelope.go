@@ -46,8 +46,12 @@
 // from supplying a script.
 //
 // The keys are carried exactly as the registry publishes them — for Bitcoin the
-// Base58Check xpub or tpub text — the bytes the BtcAccountConfigured attestation
-// carries too, so every comparison with the registry is byte for byte.
+// 78-byte BIP-32 serialization of each wallet-level key (account.SerializedXpubLen),
+// the bytes inside its Base58Check text without the checksum — the bytes the
+// BtcAccountConfigured attestation carries too, so every comparison with the
+// registry is byte for byte, and pkg/btc/account derives from them as they
+// are. The text form is for people and configurations
+// (account.SerializedXpubToText), never for the hash.
 //
 // There is no coin-type field. Each key is the wallet level m/87'/coin', and a
 // BIP-32 key records the index of its last derivation step in its own
@@ -157,7 +161,8 @@ type FeeReference = tee.IBtcParamsBtcFeeReference
 //     and the envelope's signer set (escrow.Script), never from a script the
 //     proposal supplies.
 //   - PublicKeys are the wallet's n published keys at m/87'/coin', exactly as
-//     the registry publishes them (Base58Check text), in REGISTRY order. Order
+//     the registry publishes them (the 78-byte BIP-32 serialization), in
+//     REGISTRY order. Order
 //     does not change any script — BIP-67 sorts the leaf keys — but it is
 //     committed, so it has one canonical value. The keys also name the coin
 //     (CoinType).
@@ -380,7 +385,7 @@ func (e Envelope) validateSigners() error {
 	if err != nil {
 		return err
 	}
-	if err := account.ValidateSigners(e.XpubStrings(), e.Threshold, params); err != nil {
+	if err := account.ValidateSigners(e.PublicKeys, e.Threshold, params); err != nil {
 		return fmt.Errorf("checking publicKeys: %w", err)
 	}
 	return nil
@@ -390,10 +395,10 @@ func (e Envelope) validateSigners() error {
 //
 // There is no field for it: a key at m/87'/coin' names its coin in its own
 // child number, which the signer's BIP-32 library wrote when it generated the
-// key. Every key must be a public extended key in canonical Base58Check form,
-// at depth 2, naming the same hardened coin with the version bytes of that
-// coin — xpub for 0, tpub for 1. Any other coin is refused until something
-// supports it.
+// key. Every key must be the 78-byte serialization of a public extended key
+// (account.ParseSerializedXpub; Base58Check text is refused), at depth 2,
+// naming the same hardened coin with the version bytes of that coin — xpub for
+// 0, tpub for 1. Any other coin is refused until something supports it.
 //
 // The child number is a label, not a proof: it does not enter child
 // derivation, so a key with a rewritten one still derives. It is trustworthy
@@ -425,19 +430,13 @@ func (e Envelope) CoinType() (uint32, error) {
 }
 
 // walletKeyCoinType reads the coin a wallet-level key names, and requires the
-// key's version bytes to be that coin's.
+// key's version bytes to be that coin's public ones.
 func walletKeyCoinType(k []byte) (uint32, error) {
-	key, err := hdkeychain.NewKeyFromString(string(k))
+	// The serialization has one spelling, so the registry's bytes and the
+	// envelope's compare byte for byte.
+	key, err := account.ParseSerializedXpub(k)
 	if err != nil {
-		return 0, fmt.Errorf("parsing as a Base58Check extended key: %w", err)
-	}
-	// One key has one spelling, so the registry's bytes and the envelope's
-	// compare byte for byte.
-	if key.String() != string(k) {
-		return 0, errors.New("not in canonical Base58Check form")
-	}
-	if key.IsPrivate() {
-		return 0, errors.New("a private extended key; signers are public keys")
+		return 0, fmt.Errorf("parsing: %w", err)
 	}
 	if d := key.Depth(); d != parentXpubDepth {
 		return 0, fmt.Errorf("at depth %d, want %d (m/87'/coin')", d, parentXpubDepth)
@@ -451,20 +450,10 @@ func walletKeyCoinType(k []byte) (uint32, error) {
 	if err != nil {
 		return 0, fmt.Errorf("coin type %d (child number %#x) is not supported", coin, child)
 	}
-	if !key.IsForNet(params) {
+	if !account.HasPublicVersion(key, params) {
 		return 0, fmt.Errorf("version bytes do not match coin type %d", coin)
 	}
 	return coin, nil
-}
-
-// XpubStrings returns PublicKeys as strings, in the same order — the form
-// pkg/btc/account derives from.
-func (e Envelope) XpubStrings() []string {
-	out := make([]string, len(e.PublicKeys))
-	for i, k := range e.PublicKeys {
-		out[i] = string(k)
-	}
-	return out
 }
 
 // KeyParams returns chain parameters whose extended-key version bytes match

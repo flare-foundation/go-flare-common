@@ -18,7 +18,7 @@ func TestInputScripts(t *testing.T) {
 	e := sample()
 	params, err := e.KeyParams()
 	require.NoError(t, err)
-	accountXpubs, err := account.DeriveAccountXpubs(e.XpubStrings(), e.AccountIndex, params)
+	accountXpubs, err := account.DeriveAccountXpubs(e.PublicKeys, e.AccountIndex, params)
 	require.NoError(t, err)
 
 	ins, err := e.InputScripts()
@@ -48,9 +48,9 @@ func TestInputScriptsOfAnEscrowInput(t *testing.T) {
 	params, err := e.KeyParams()
 	require.NoError(t, err)
 
-	want, err := escrow.ForWallet(e.XpubStrings(), e.AccountIndex, int(e.Threshold), e.Escrow, params)
+	want, err := escrow.ForWallet(e.PublicKeys, e.AccountIndex, int(e.Threshold), e.Escrow, params)
 	require.NoError(t, err)
-	accountXpubs, err := account.DeriveAccountXpubs(e.XpubStrings(), e.AccountIndex, params)
+	accountXpubs, err := account.DeriveAccountXpubs(e.PublicKeys, e.AccountIndex, params)
 	require.NoError(t, err)
 	timeoutKeys, err := account.DeriveKeys(accountXpubs, escrow.TimeoutChain, escrow.TimeoutIndex, params)
 	require.NoError(t, err)

@@ -4,6 +4,11 @@
 // BtcAccountConfigured attestation that registers the account with its anchor
 // UTXOs.
 //
+// Every key this package takes or returns is the 78-byte BIP-32 serialization
+// of an extended public key (SerializedXpubLen), the form the chain carries;
+// Base58Check text is for people and configuration files only
+// (SerializedXpubFromText, SerializedXpubToText).
+//
 // Every script is a k-of-n multisig: BIP-32 child derivation from n extended
 // public keys and BIP-67 lexicographic key sorting. It is spent as P2WSH, so
 // its address is the BIP-141 witness script hash, Bech32-encoded (BIP-173) for
@@ -47,11 +52,12 @@ const (
 // BIP-67 order, which is the order a script lists them and its signatures
 // must take.
 //
-// Each xpub must be at the account level — i.e. the non-hardened child of the
-// published wallet-level (parent) xpub at accountIndex (m/87'/coin_type'/account,
-// account NON-hardened; see DeriveAccountXpubs and the package doc). The older
-// BIP-44 leaf shape is also accepted. Callers that hold the published parent
-// xpubs derive the account-level xpubs with DeriveAccountXpubs first.
+// Each xpub must be the serialization of an account-level key — i.e. the
+// non-hardened child of the published wallet-level (parent) xpub at
+// accountIndex (m/87'/coin_type'/account, account NON-hardened; see
+// DeriveAccountXpubs and the package doc). The older BIP-44 leaf shape is also
+// accepted. Callers that hold the published parent xpubs derive the
+// account-level xpubs with DeriveAccountXpubs first.
 // The procedure applies CKDpub twice -- once for the chain (0 external,
 // 1 internal), once for the leaf index -- then BIP-67-sorts the resulting
 // compressed pubkeys.
@@ -59,7 +65,7 @@ const (
 // params supplies only the extended-key version bytes the xpubs must carry,
 // so key parameters (csp.Envelope.KeyParams) suffice.
 func DeriveKeys(
-	xpubs []string,
+	xpubs [][]byte,
 	chain Chain,
 	leafIndex uint32,
 	params *chaincfg.Params,
@@ -71,16 +77,10 @@ func DeriveKeys(
 	}
 
 	pubKeys := make([][]byte, len(xpubs))
-	for i, xs := range xpubs {
-		acct, err := hdkeychain.NewKeyFromString(xs)
+	for i, x := range xpubs {
+		acct, err := parseForNet(x, params)
 		if err != nil {
-			return nil, fmt.Errorf("parsing xpub[%d]: %w", i, err)
-		}
-		if !acct.IsForNet(params) {
-			return nil, fmt.Errorf("xpub[%d] version byte does not match network %q", i, params.Name)
-		}
-		if acct.IsPrivate() {
-			return nil, fmt.Errorf("xpub[%d] is a private extended key; public keys only", i)
+			return nil, fmt.Errorf("xpub[%d]: %w", i, err)
 		}
 		chainKey, err := acct.Derive(uint32(chain))
 		if err != nil {
@@ -124,7 +124,7 @@ func DeriveKeys(
 // prefix, so a caller that needs the address encodes the script for its own
 // network (utils.P2WSHAddress).
 func DeriveScript(
-	xpubs []string,
+	xpubs [][]byte,
 	threshold int,
 	chain Chain,
 	leafIndex uint32,
@@ -162,38 +162,48 @@ func DeriveScript(
 // account-level xpubs by applying a single NON-HARDENED CKDpub step at
 // accountIndex, as IBtcAccountConfigured defines the account-level keys.
 //
-// Each input must be a wallet-level (parent) xpub, i.e. one level above the
-// account (BIP-87 m/87'/coin'); the returned strings are the account-level
-// xpubs (m/87'/coin'/accountIndex), in the same order, that DeriveKeys and
+// Each input must be the serialization of a wallet-level (parent) xpub, i.e.
+// one level above the account (BIP-87 m/87'/coin'), as the registry publishes
+// it. The results are the serializations of the account-level xpubs
+// (m/87'/coin'/accountIndex), in the same order, that DeriveKeys and
 // DeriveScript consume.
 // accountIndex must be in the BIP-32 non-hardened range (< 2^31) — the account
 // level is not hardened, so it is derivable from the public parent xpub
 // alone, which is exactly what lets one published parent serve every account.
 func DeriveAccountXpubs(
-	parentXpubs []string,
+	parentXpubs [][]byte,
 	accountIndex uint32,
 	params *chaincfg.Params,
-) ([]string, error) {
-	if accountIndex >= 1<<31 {
+) ([][]byte, error) {
+	if accountIndex >= hdkeychain.HardenedKeyStart {
 		return nil, fmt.Errorf("accountIndex %d is in the BIP-32 hardened range (must be < 2^31 for non-hardened account derivation)", accountIndex)
 	}
-	out := make([]string, len(parentXpubs))
-	for i, xs := range parentXpubs {
-		parent, err := hdkeychain.NewKeyFromString(xs)
+	out := make([][]byte, len(parentXpubs))
+	for i, x := range parentXpubs {
+		parent, err := parseForNet(x, params)
 		if err != nil {
-			return nil, fmt.Errorf("parsing parent xpub[%d]: %w", i, err)
-		}
-		if !parent.IsForNet(params) {
-			return nil, fmt.Errorf("parent xpub[%d] version byte does not match network %q", i, params.Name)
-		}
-		if parent.IsPrivate() {
-			return nil, fmt.Errorf("parent xpub[%d] is a private extended key; public keys only", i)
+			return nil, fmt.Errorf("parent xpub[%d]: %w", i, err)
 		}
 		acct, err := parent.Derive(accountIndex)
 		if err != nil {
 			return nil, fmt.Errorf("deriving account %d of parent xpub[%d]: %w", accountIndex, i, err)
 		}
-		out[i] = acct.String()
+		if out[i], err = SerializeXpub(acct); err != nil {
+			return nil, fmt.Errorf("serializing account %d of parent xpub[%d]: %w", accountIndex, i, err)
+		}
 	}
 	return out, nil
+}
+
+// parseForNet parses a serialized extended public key (ParseSerializedXpub)
+// and requires params' public version bytes (HasPublicVersion).
+func parseForNet(serialized []byte, params *chaincfg.Params) (*hdkeychain.ExtendedKey, error) {
+	key, err := ParseSerializedXpub(serialized)
+	if err != nil {
+		return nil, err
+	}
+	if !HasPublicVersion(key, params) {
+		return nil, fmt.Errorf("version bytes do not match network %q", params.Name)
+	}
+	return key, nil
 }

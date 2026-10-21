@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
-	"slices"
 	"strings"
 	"testing"
 
@@ -33,32 +32,21 @@ func validXpubs() []string {
 	}
 }
 
-// publicKeys is xpubs as the request carries them: the bytes of each base58
-// string.
+// publicKeys is xpubs as the request carries them: the 78-byte serialization
+// of each, the Base58Check payload without its checksum. A string that does
+// not decode to one is carried as its own bytes, so a malformed key still
+// reaches Validate.
 func publicKeys(xpubs []string) [][]byte {
 	out := make([][]byte, len(xpubs))
 	for i, x := range xpubs {
-		out[i] = []byte(x)
+		decoded := base58.Decode(x)
+		if len(decoded) != SerializedXpubLen+4 {
+			out[i] = []byte(x)
+			continue
+		}
+		out[i] = decoded[:SerializedXpubLen]
 	}
 	return out
-}
-
-// rawXpub is the raw 78-byte serialization of a base58 xpub, as a string so it
-// can stand in a list of xpubs.
-func rawXpub(t *testing.T, xpub string) string {
-	t.Helper()
-	decoded := base58.Decode(xpub)
-	if len(decoded) != 82 {
-		t.Fatalf("%s decodes to %d bytes, want 82", xpub, len(decoded))
-	}
-	return string(decoded[:78])
-}
-
-func TestXpubStrings(t *testing.T) {
-	c := Configured{PublicKeys: publicKeys(validXpubs())}
-	if got := c.XpubStrings(); !slices.Equal(got, validXpubs()) {
-		t.Fatalf("XpubStrings() = %v, want %v", got, validXpubs())
-	}
 }
 
 // solidityReservedTagsCount mirrors MintingTagManager._reservedTagsCount in
@@ -235,7 +223,7 @@ func TestValidateSignersRejectsNonParentLevelDepth(t *testing.T) {
 	// Single key with threshold 1 so the depth check (not a count/duplicate check)
 	// is what rejects it.
 	deep := xpubAtDepth(t, params, 87, 0, 0)
-	err := ValidateSigners([]string{deep}, 1, params)
+	err := ValidateSigners(publicKeys([]string{deep}), 1, params)
 	if err == nil {
 		t.Fatal("expected rejection of a depth-3 xpub, got nil")
 	}
@@ -245,7 +233,7 @@ func TestValidateSignersRejectsNonParentLevelDepth(t *testing.T) {
 
 	// Distinct depth-2 xpubs: m/87'/0' — the wallet (parent) level — must pass.
 	good := validXpubs()
-	if err := ValidateSigners(good[:2], 2, params); err != nil {
+	if err := ValidateSigners(publicKeys(good[:2]), 2, params); err != nil {
 		t.Fatalf("wallet-level (depth-2) parent xpubs should validate: %v", err)
 	}
 }
@@ -265,27 +253,37 @@ func TestValidateRejectsKeysThreshold(t *testing.T) {
 	cases := []struct {
 		name      string
 		xpubs     []string
+		keys      [][]byte // the request's bytes, when they are not publicKeys(xpubs)
 		threshold uint64
 		params    *chaincfg.Params
 		want      string
 	}{
-		{"empty xpubs", nil, 1, &chaincfg.MainNetParams, "no keys"},
-		{"n=21 exceeds CHECKMULTISIG cap", manyXpubs, 11, &chaincfg.MainNetParams, "exceed the OP_CHECKMULTISIG limit"},
-		{"threshold 0", good, 0, &chaincfg.MainNetParams, "threshold 0 is not a k of 3"},
-		{"threshold > n", good, 4, &chaincfg.MainNetParams, "threshold 4 is not a k of 3"},
-		{"threshold beyond any int", good, 1<<63 + 2, &chaincfg.MainNetParams, "is not a k of 3"},
-		{"malformed xpub", []string{"not-an-xpub", testMainnetXpub, testMainnetXpub}, 2, &chaincfg.MainNetParams, "parsing key 0"},
-		{"raw serialization instead of base58", []string{rawXpub(t, good[0]), good[1], good[2]}, 2, &chaincfg.MainNetParams, "parsing key 0 as a base58 extended key"},
-		{"duplicate signer", []string{good[0], good[0], good[1]}, 2, &chaincfg.MainNetParams, "duplicates key 0"},
+		{"empty xpubs", nil, nil, 1, &chaincfg.MainNetParams, "no keys"},
+		{"n=21 exceeds CHECKMULTISIG cap", manyXpubs, nil, 11, &chaincfg.MainNetParams, "exceed the OP_CHECKMULTISIG limit"},
+		{"threshold 0", good, nil, 0, &chaincfg.MainNetParams, "threshold 0 is not a k of 3"},
+		{"threshold > n", good, nil, 4, &chaincfg.MainNetParams, "threshold 4 is not a k of 3"},
+		{"threshold beyond any int", good, nil, 1<<63 + 2, &chaincfg.MainNetParams, "is not a k of 3"},
+		{"malformed xpub", []string{"not-an-xpub", testMainnetXpub, testMainnetXpub}, nil, 2, &chaincfg.MainNetParams, "parsing key 0"},
+		{name: "Base58Check text instead of the serialization", keys: [][]byte{[]byte(good[0]), publicKeys(good)[1], publicKeys(good)[2]},
+			threshold: 2, params: &chaincfg.MainNetParams, want: "parsing key 0 as a serialized extended key: 111 bytes"},
+		{"duplicate signer", []string{good[0], good[0], good[1]}, nil, 2, &chaincfg.MainNetParams, "duplicates key 0"},
 		// Mainnet xpub bound to a testnet wallet — the version-byte check
 		// must catch this even though every other field is well-formed.
-		{"network mismatch", good, 2, &chaincfg.TestNet3Params, "do not match network"},
+		{"network mismatch", good, nil, 2, &chaincfg.TestNet3Params, "do not match network"},
+		// The private version bytes on public key data: btcd's IsForNet counts
+		// them as the network's, the registry does not.
+		{name: "xprv version bytes on a public key", keys: [][]byte{withVersion(publicKeys(good)[0], chaincfg.MainNetParams.HDPrivateKeyID),
+			publicKeys(good)[1], publicKeys(good)[2]}, threshold: 2, params: &chaincfg.MainNetParams, want: "key 0 version bytes do not match network"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			keys := c.keys
+			if keys == nil {
+				keys = publicKeys(c.xpubs)
+			}
 			b := &Configured{
 				AccountIndex: 0,
-				PublicKeys:   publicKeys(c.xpubs),
+				PublicKeys:   keys,
 				Threshold:    c.threshold,
 				Anchors:      defaultAnchorSet(),
 			}
@@ -298,6 +296,14 @@ func TestValidateRejectsKeysThreshold(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withVersion returns a copy of a serialized key with its version bytes set to
+// version.
+func withVersion(serialized []byte, version [4]byte) []byte {
+	out := bytes.Clone(serialized)
+	copy(out, version[:])
+	return out
 }
 
 // respell serializes an xpub carrying keyOf's public key and every other field
@@ -419,7 +425,7 @@ func TestValidateRoundTripsToDeriveScript(t *testing.T) {
 	// The same parent xpubs must round-trip through the non-hardened account
 	// step (DeriveAccountXpubs) and then DeriveScript cleanly — proving the
 	// attestation accepts exactly what the script-derivation path consumes.
-	acctXpubs, err := DeriveAccountXpubs(parentXpubs, accountIndex, params)
+	acctXpubs, err := DeriveAccountXpubs(publicKeys(parentXpubs), accountIndex, params)
 	if err != nil {
 		t.Fatalf("DeriveAccountXpubs: %v", err)
 	}

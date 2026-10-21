@@ -28,7 +28,8 @@ import (
 const testChainID = 31337
 
 // signerXpubs returns n distinct wallet-level keys at m/87'/coinType' as the
-// registry publishes them, Base58Check text — the form an envelope carries.
+// registry publishes them, the 78-byte BIP-32 serialization — the form an
+// envelope carries.
 func signerXpubs(n int, coinType uint32, params *chaincfg.Params) [][]byte {
 	out := make([][]byte, n)
 	for i := range n {
@@ -43,24 +44,27 @@ func signerXpubs(n int, coinType uint32, params *chaincfg.Params) [][]byte {
 		purpose, _ := root.Derive(hdkeychain.HardenedKeyStart + 87)
 		coin, _ := purpose.Derive(hdkeychain.HardenedKeyStart + coinType)
 		pub, _ := coin.Neuter()
-		out[i] = []byte(pub.String())
+		raw, err := account.SerializeXpub(pub)
+		if err != nil {
+			panic(err)
+		}
+		out[i] = raw
 	}
 	return out
 }
 
-// serialization is the 78-byte BIP-32 serialization a Base58Check extended
-// key carries, without its checksum.
-func serialization(key []byte) []byte {
-	b := base58.Decode(string(key))
-	return b[:len(b)-4]
+// asText is key's Base58Check text, as bytes: the form a person reads, which
+// an envelope must not carry.
+func asText(key []byte) []byte {
+	return []byte(base58.Encode(append(append([]byte(nil), key...), chainhash.DoubleHashB(key)[:4]...)))
 }
 
-// withBytesAt returns key, a Base58Check extended key, with b written at off
-// in its serialization and the checksum made to match.
+// withBytesAt returns a copy of key, a serialized extended key, with b
+// written at off.
 func withBytesAt(key []byte, off int, b ...byte) []byte {
-	raw := serialization(key)
+	raw := append([]byte(nil), key...)
 	copy(raw[off:], b)
-	return []byte(base58.Encode(append(raw, chainhash.DoubleHashB(raw)[:4]...)))
+	return raw
 }
 
 // unsignedTx is the non-witness serialization of a version-3 transaction that
@@ -298,18 +302,21 @@ func TestValidateRejectsUnusableEnvelopes(t *testing.T) {
 		"no fee reference rate":   func(e *csp.Envelope) { e.FeeReference.RateSatPerKvB = 0 },
 
 		// The wallet's shape.
-		"no signers":        func(e *csp.Envelope) { e.PublicKeys = nil },
-		"threshold zero":    func(e *csp.Envelope) { e.Threshold = 0 },
-		"threshold above n": func(e *csp.Envelope) { e.Threshold = 4 },
-		"more than 20":      func(e *csp.Envelope) { e.PublicKeys = signerXpubs(21, 1, &chaincfg.RegressionNetParams) },
-		"duplicate signer":  func(e *csp.Envelope) { e.PublicKeys[2] = e.PublicKeys[0] },
-		"truncated key":     func(e *csp.Envelope) { e.PublicKeys[0] = e.PublicKeys[0][:len(e.PublicKeys[0])-1] },
-		"bad checksum": func(e *csp.Envelope) {
-			e.PublicKeys[0] = []byte(base58.Encode(append(serialization(e.PublicKeys[0]), 0, 0, 0, 0)))
+		"no signers":         func(e *csp.Envelope) { e.PublicKeys = nil },
+		"threshold zero":     func(e *csp.Envelope) { e.Threshold = 0 },
+		"threshold above n":  func(e *csp.Envelope) { e.Threshold = 4 },
+		"more than 20":       func(e *csp.Envelope) { e.PublicKeys = signerXpubs(21, 1, &chaincfg.RegressionNetParams) },
+		"duplicate signer":   func(e *csp.Envelope) { e.PublicKeys[2] = e.PublicKeys[0] },
+		"truncated key":      func(e *csp.Envelope) { e.PublicKeys[0] = e.PublicKeys[0][:len(e.PublicKeys[0])-1] },
+		"extended by a byte": func(e *csp.Envelope) { e.PublicKeys[0] = append(e.PublicKeys[0], 0) },
+		"with its checksum": func(e *csp.Envelope) {
+			e.PublicKeys[0] = append(e.PublicKeys[0], chainhash.DoubleHashB(e.PublicKeys[0])[:4]...)
 		},
-		"raw serialization": func(e *csp.Envelope) { e.PublicKeys[0] = serialization(e.PublicKeys[0]) },
-		"wrong depth":       func(e *csp.Envelope) { e.PublicKeys[1] = withBytesAt(e.PublicKeys[1], 4, 3) },
-		"not a public key":  func(e *csp.Envelope) { e.PublicKeys[1] = withBytesAt(e.PublicKeys[1], 45, 0x00) },
+		"Base58Check text": func(e *csp.Envelope) { e.PublicKeys[0] = asText(e.PublicKeys[0]) },
+		"a bare point":     func(e *csp.Envelope) { e.PublicKeys[0] = e.PublicKeys[0][45:] },
+		"bad key marker":   func(e *csp.Envelope) { e.PublicKeys[1] = withBytesAt(e.PublicKeys[1], 45, 0x04) },
+		"wrong depth":      func(e *csp.Envelope) { e.PublicKeys[1] = withBytesAt(e.PublicKeys[1], 4, 3) },
+		"not a public key": func(e *csp.Envelope) { e.PublicKeys[1] = withBytesAt(e.PublicKeys[1], 45, 0x00) },
 	}
 	for name, mutate := range cases {
 		e := sample()
@@ -359,7 +366,7 @@ const accountHashVector = "0x310e3b504099b279d5502b9e89f0691ed9a56286e3e799185ca
 // whose private key is the negation of P's.
 func TestSignerIsThePublicKey(t *testing.T) {
 	x0 := sample().PublicKeys[0]
-	parity := serialization(x0)[45]
+	parity := x0[45]
 	variants := map[string][]byte{
 		"different chain code":         withBytesAt(x0, 13, bytes.Repeat([]byte{0x5a}, 32)...),
 		"different parent fingerprint": withBytesAt(x0, 5, 0xde, 0xad, 0xbe, 0xef),
@@ -384,20 +391,24 @@ func TestSignerIsThePublicKey(t *testing.T) {
 	// The converse: everything but the X coordinate equal to PublicKeys[0],
 	// parity byte included, is a different signer.
 	e := sample()
-	e.PublicKeys[2] = withBytesAt(x0, 46, serialization(e.PublicKeys[2])[46:]...)
+	e.PublicKeys[2] = withBytesAt(x0, 46, e.PublicKeys[2][46:]...)
 	require.NoError(t, e.Validate(), "two keys differing only in the X coordinate were refused")
 }
 
-// The keys are the registry's text, compared byte for byte, so XpubStrings is
-// that text. A private key at the wallet level is refused: it would put a
-// secret into a published hash preimage.
-func TestPublicKeysAreTheRegistryText(t *testing.T) {
+// The keys are the registry's serialization, compared byte for byte: the
+// bytes inside each key's text, without the checksum. A private key at the
+// wallet level is refused: it would put a secret into a published hash
+// preimage.
+func TestPublicKeysAreTheRegistrySerialization(t *testing.T) {
 	e := sample()
-	for i, s := range e.XpubStrings() {
-		assert.Equal(t, string(e.PublicKeys[i]), s)
+	for i, k := range e.PublicKeys {
+		require.Len(t, k, account.SerializedXpubLen)
+		s, err := account.SerializedXpubToText(k)
+		require.NoError(t, err)
 		key, err := hdkeychain.NewKeyFromString(s)
 		require.NoError(t, err)
 		assert.False(t, key.IsPrivate())
+		assert.Equal(t, base58.Decode(s)[:account.SerializedXpubLen], e.PublicKeys[i], "the text is not the serialization's")
 	}
 
 	root, err := hdkeychain.NewMaster(make([]byte, 32), &chaincfg.RegressionNetParams)
@@ -406,7 +417,9 @@ func TestPublicKeysAreTheRegistryText(t *testing.T) {
 	require.NoError(t, err)
 	coin, err := purpose.Derive(hdkeychain.HardenedKeyStart + account.CoinTypeTestnet)
 	require.NoError(t, err)
-	e.PublicKeys[1] = []byte(coin.String())
+	// The private serialization: the 78 bytes of an xprv, marker 0x00.
+	decoded := base58.Decode(coin.String())
+	e.PublicKeys[1] = decoded[:len(decoded)-4]
 	assert.ErrorContains(t, e.Validate(), "a private extended key")
 }
 
@@ -415,7 +428,7 @@ func TestPublicKeysAreTheRegistryText(t *testing.T) {
 func TestCoinTypeIsReadFromTheKeys(t *testing.T) {
 	e := sample()
 	for _, x := range e.PublicKeys {
-		assert.Equal(t, 0x80000000+account.CoinTypeTestnet, binary.BigEndian.Uint32(serialization(x)[9:13]))
+		assert.Equal(t, 0x80000000+account.CoinTypeTestnet, binary.BigEndian.Uint32(x[9:13]))
 	}
 	ct, err := e.CoinType()
 	require.NoError(t, err)
@@ -483,6 +496,15 @@ func TestCoinTypeRefusals(t *testing.T) {
 		"mainnet version bytes on a coin-1 key": {
 			func(e *csp.Envelope) {
 				e.PublicKeys = signerXpubs(3, account.CoinTypeTestnet, &chaincfg.MainNetParams)
+			},
+			"do not match coin type 1",
+		},
+		// The private version bytes on public key data: btcd counts them as
+		// the network's, but a published key carries the public ones, so one
+		// key has one spelling.
+		"tprv version bytes on a public key": {
+			func(e *csp.Envelope) {
+				e.PublicKeys[1] = withBytesAt(e.PublicKeys[1], 0, chaincfg.RegressionNetParams.HDPrivateKeyID[:]...)
 			},
 			"do not match coin type 1",
 		},
@@ -575,8 +597,8 @@ func TestRoundTripIsExact(t *testing.T) {
 // implementation of the envelope can check itself against these three.
 const (
 	layoutVectorFile        = "testdata/envelope_layout.hex"
-	layoutVectorKeccak      = "0x3abf119a0efa6744c4a32f5d4566d53b50f5f9fd8ce8688779c17937fcfeaa8e"
-	layoutVectorProposalHex = "0xa63fbef0918445cd9cc948baa241a3a480cc78269017141b4be2be5b6c714b34"
+	layoutVectorKeccak      = "0x2e1d66ca85ae38934ae0801da190ad21ae53513be64b795ef2e410f881961550"
+	layoutVectorProposalHex = "0xf86941793fb469d1341e46eea95ece7542a5d04da9a155cb449933fa1d4894e9"
 )
 
 // TestEnvelopeLayout pins the tuple: every field in Envelope's order, with the
@@ -663,9 +685,9 @@ func TestEnvelopeLayout(t *testing.T) {
 			off := tail(t, i)
 			require.Equal(t, word(uint64(len(e.PublicKeys))), at(t, off), "count")
 			// Element offsets are relative to the array's first element. Each
-			// key is its Base58Check text, 111 characters for a tpub.
+			// key is its 78-byte serialization.
 			first := off + 32 + int(binary.BigEndian.Uint64(at(t, off+32)[24:]))
-			assert.Equal(t, word(111), at(t, first), "publicKeys[0] length")
+			assert.Equal(t, word(78), at(t, first), "publicKeys[0] length")
 			assert.Equal(t, e.PublicKeys[0][:32], at(t, first+32), "publicKeys[0] bytes")
 		}},
 		{"threshold", static(word(2))},
@@ -733,7 +755,7 @@ func TestDecodeRefusesSharedVectors(t *testing.T) {
 			require.Error(t, err, "%s decoded as a package", entry.Name())
 		})
 	}
-	require.Equal(t, 6, n, "the refusal vectors in %s", refusalVectorDir)
+	require.Equal(t, 7, n, "the refusal vectors in %s", refusalVectorDir)
 }
 
 // The kinds are the contract's ICspInstructions.InstructionKind, in order:
@@ -749,4 +771,66 @@ func TestValidateRefusesAKeyOffTheCurve(t *testing.T) {
 	e := sample()
 	e.PublicKeys[0] = withBytesAt(e.PublicKeys[0], 46, bytes.Repeat([]byte{0xff}, 32)...) // x above the field prime
 	assert.ErrorContains(t, e.Validate(), "publicKeys[0]: parsing")
+}
+
+// contractsPackageVector is flare-smart-contracts-v2's BtcEnvelope vector
+// (test-forge/unit/tee/structs/BtcEnvelope.t.sol, `_package()`): a version-3
+// proposal package, the envelope followed by the proposer's 65-byte signature,
+// whose keys are the raw 78-byte serialization the registries publish.
+const (
+	contractsPackageVectorFile = "testdata/contracts_btc_envelope_v3_package.hex"
+	contractsPackageHash       = "0x4333e2f2b90446877a32ec0f7ebdda56a2efb00db0e98acff86de9286f5c8de2"
+	contractsEnvelopeLength    = 1760
+)
+
+// The contracts' vector decodes here. BtcEnvelope.t.sol turns the version-3
+// envelope into a BtcEnvelope — the version word removed, the three fee
+// reference words inserted after attempt, every head offset 64 higher — and
+// requires abi.decode and abi.encode to agree with it byte for byte; this test
+// makes the same bytes and requires Decode, which also validates, to accept
+// them. Its keys are the serialization, so a decoder that wanted text would
+// refuse it.
+func TestDecodesTheContractsEnvelopeVector(t *testing.T) {
+	raw, err := os.ReadFile(contractsPackageVectorFile)
+	require.NoError(t, err)
+	pkg, err := hex.DecodeString(strings.Join(strings.Fields(string(raw)), ""))
+	require.NoError(t, err)
+	require.Equal(t, contractsPackageHash, crypto.Keccak256Hash(pkg).Hex())
+	versioned := pkg[:contractsEnvelopeLength]
+	require.Equal(t, word(3), versioned[32:64], "the vector is version 3")
+
+	// The transformation, as the Solidity test writes it.
+	const fields, attempt = 19, 10
+	feeBlock := crypto.Keccak256Hash([]byte("fee reference block"))
+	envelope := make([]byte, len(versioned)+64)
+	copy(envelope, word(32))
+	for f := 1; f < fields; f++ {
+		v := versioned[32+32*f : 64+32*f]
+		slot := f
+		if f > attempt {
+			slot = f + 3
+		}
+		if f == 11 || f == 12 || f == 14 || f == 15 {
+			v = word(binary.BigEndian.Uint64(v[24:]) + 64)
+		}
+		copy(envelope[32*slot:], v)
+	}
+	copy(envelope[32*(attempt+1):], feeBlock[:])
+	copy(envelope[32*(attempt+2):], word(101))
+	copy(envelope[32*(attempt+3):], word(1000))
+	copy(envelope[32+32*fields+64:], versioned[32+32*fields:])
+
+	e, err := csp.Decode(envelope)
+	require.NoError(t, err, "the contracts' envelope vector is refused")
+	assert.Equal(t, uint64(1), e.SequencePosition)
+	assert.Equal(t, csp.KindPayment, e.InstructionKind)
+	assert.Equal(t, [32]byte(feeBlock), e.FeeReference.BlockHash)
+	assert.Equal(t, common.HexToAddress("0x00000000000000000000000000000000000c057D"), e.WalletRegistry)
+	require.NotEmpty(t, e.PublicKeys)
+	for i, k := range e.PublicKeys {
+		assert.Len(t, k, account.SerializedXpubLen, "publicKeys[%d]", i)
+	}
+	ct, err := e.CoinType()
+	require.NoError(t, err)
+	assert.Equal(t, account.CoinTypeTestnet, ct)
 }
