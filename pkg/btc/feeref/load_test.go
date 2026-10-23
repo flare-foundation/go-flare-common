@@ -112,6 +112,7 @@ func TestParseBlock(t *testing.T) {
 		"a transaction without a fee":     `[{"txid":"cb","vsize":1},{"txid":"01","vsize":100}]`,
 		"a negative fee":                  `[{"txid":"cb","vsize":1},{"txid":"01","fee":-0.00000100,"vsize":100}]`,
 		"a zero vsize":                    `[{"txid":"cb","vsize":1},{"txid":"01","fee":0.00000100,"vsize":0}]`,
+		"a vsize over the consensus max":  `[{"txid":"cb","vsize":1},{"txid":"01","fee":0.00000100,"vsize":1000001}]`,
 		"no coinbase":                     `[]`,
 	} {
 		_, _, err := parseBlock(fmt.Appendf(nil, `{"hash":"%s","height":7,"tx":%s}`, hash, body))

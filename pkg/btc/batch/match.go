@@ -3,6 +3,8 @@ package batch
 import (
 	"bytes"
 	"errors"
+
+	"github.com/btcsuite/btcd/btcutil"
 )
 
 // Status mirrors the attestation's transactionStatus field.
@@ -37,6 +39,10 @@ type Expected struct {
 var (
 	ErrReferenceMismatch = errors.New("group reference does not match the instruction")
 	ErrAmountMismatch    = errors.New("value to recipient does not equal the instruction amount")
+	// ErrValueOutOfRange — an output value, or the sum to the recipient, is
+	// negative or above the total bitcoin supply. No confirmed transaction
+	// carries one, so the group does not describe a real transaction.
+	ErrValueOutOfRange = errors.New("output value outside the valid satoshi range")
 )
 
 // Match evaluates a payment group against its expected instruction and returns
@@ -44,6 +50,8 @@ var (
 //
 //   - The group's reference must equal the instruction's reference (otherwise
 //     the caller mapped the wrong group / batch) → ErrReferenceMismatch.
+//   - Every output value must lie in [0, btcutil.MaxSatoshi], and so must the
+//     recipient sum → ErrValueOutOfRange otherwise.
 //   - Value outputs paying the expected recipient are summed (outputs to any
 //     other script — e.g. the trailing change — are ignored):
 //   - sum > 0 and == amount → StatusSuccess, receivedAmount = sum.
@@ -57,13 +65,25 @@ func Match(g Group, exp Expected) (Status, int64, error) {
 	if !bytes.Equal(g.Reference, exp.Reference) {
 		return StatusNotFound, 0, ErrReferenceMismatch
 	}
+	// Values are vetted before any status can be reached, so a group that does
+	// not describe a real transaction never gets one — not even Undeliverable.
+	for _, o := range g.Outputs {
+		if o.Value < 0 || o.Value > btcutil.MaxSatoshi {
+			return StatusNotFound, 0, ErrValueOutOfRange
+		}
+	}
 	if len(exp.Recipient) == 0 {
 		return StatusUndeliverable, 0, nil
 	}
 	var received int64
 	for _, o := range g.Outputs {
 		if bytes.Equal(o.PkScript, exp.Recipient) {
+			// Both terms are at most MaxSatoshi, so the sum cannot wrap an
+			// int64; the check keeps it a real amount.
 			received += o.Value
+			if received > btcutil.MaxSatoshi {
+				return StatusNotFound, 0, ErrValueOutOfRange
+			}
 		}
 	}
 	if received == 0 {

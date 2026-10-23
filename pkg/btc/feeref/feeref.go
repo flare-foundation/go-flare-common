@@ -58,9 +58,23 @@ type Block struct {
 	Txs    []TxSample
 }
 
+// MaxTxVsize is the largest virtual size a transaction can have: the
+// 4,000,000-weight consensus block limit divided by the witness scale factor.
+const MaxTxVsize = 1_000_000
+
 // ErrZeroVsize is returned for a transaction sample with no size; no real
 // transaction has one, and it has no rate.
 var ErrZeroVsize = errors.New("transaction with zero vsize")
+
+// ErrVsizeTooLarge is returned for a transaction sample larger than
+// MaxTxVsize. No real transaction is, so corrupt node data becomes an error
+// rather than a wrong R.
+var ErrVsizeTooLarge = errors.New("transaction vsize exceeds the consensus maximum")
+
+// ErrVsizeSumOverflow is returned when the samples' total vsize does not fit
+// in a uint64. Valid block data cannot reach it; the explicit check keeps the
+// public helper safe for arbitrary input.
+var ErrVsizeSumOverflow = errors.New("total vsize overflows")
 
 // Rate is floor(fee × 1000 / vsize) in sat/kvB — the rate a block sample is
 // measured by and a proposal's fee is judged by. vsize must be positive; a zero
@@ -88,18 +102,26 @@ func BlockMedian(txs []TxSample) (median uint64, ok bool, err error) {
 		if tx.Vsize == 0 {
 			return 0, false, ErrZeroVsize
 		}
+		if tx.Vsize > MaxTxVsize {
+			return 0, false, ErrVsizeTooLarge
+		}
 		rs[i] = rated{Rate(tx.Fee, tx.Vsize), tx.Vsize}
+		if total > math.MaxUint64-tx.Vsize {
+			return 0, false, ErrVsizeSumOverflow
+		}
 		total += tx.Vsize
 	}
 	slices.SortFunc(rs, func(a, b rated) int { return cmp.Compare(a.rate, b.rate) })
-	var cum uint64
+	var covered uint64
 	for _, r := range rs {
-		cum += r.vsize
-		if 2*cum >= total {
+		covered += r.vsize
+		// 2×covered ≥ total, written without the doubling so no vsize data,
+		// however large, can wrap it.
+		if covered >= total-covered {
 			return r.rate, true, nil
 		}
 	}
-	// Unreachable: the last transaction brings cum to total.
+	// Unreachable: the last transaction brings covered to total.
 	return rs[len(rs)-1].rate, true, nil
 }
 

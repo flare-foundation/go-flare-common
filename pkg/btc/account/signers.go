@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/txscript"
 )
@@ -60,17 +59,8 @@ func ValidateSigners(keys [][]byte, threshold uint64, params *chaincfg.Params) e
 		if !HasPublicVersion(key, params) {
 			return fmt.Errorf("key %d version bytes do not match network %q", i, params.Name)
 		}
-		if d := key.Depth(); d != 2 {
-			return fmt.Errorf("key %d is at BIP-32 depth %d, want the wallet level, depth 2 (m/87'/coin')", i, d)
-		}
-		// The depth says the level; the child number says WHICH coin. A key at
-		// m/87'/0' re-serialized as a tpub passes the version check on a test
-		// network and is still a mainnet key: the coin level is hardened, so it
-		// is the child number, not the version bytes, that separates one
-		// network's keys from another's.
-		if ci, want := key.ChildIndex(), hdkeychain.HardenedKeyStart+coin; ci != want {
-			return fmt.Errorf("key %d is published under child number %d, not coin %d' (%d): the wallet-level key on %s is m/87'/%d'",
-				i, ci, coin, want, params.Name, coin)
+		if err := requireWalletLevel(key, coin, params); err != nil {
+			return fmt.Errorf("key %d is %w", i, err)
 		}
 		pub, err := key.ECPubKey()
 		if err != nil {

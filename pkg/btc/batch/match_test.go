@@ -1,8 +1,10 @@
 package batch
 
 import (
+	"math"
 	"testing"
 
+	"github.com/btcsuite/btcd/btcutil"
 	"github.com/stretchr/testify/require"
 )
 
@@ -75,4 +77,45 @@ func TestMatchEmptyRecipientIsUndeliverable(t *testing.T) {
 		require.Equal(t, StatusUndeliverable, st)
 		require.Zero(t, recv)
 	}
+}
+
+// A value no confirmed transaction can carry is an error, never a status: a
+// negative output could otherwise cancel a real one, and summing unchecked
+// values could wrap an int64 into a "success".
+func TestMatchRefusesValuesOutOfRange(t *testing.T) {
+	recip := pkScript(0xAA)
+	change := pkScript(0xFF)
+	for name, outputs := range map[string][]Output{
+		"negative value to the recipient":     {out(recip, 1500), out(recip, -500)},
+		"negative value on another script":    {out(recip, 1000), out(change, -1)},
+		"value above the supply":              {out(recip, btcutil.MaxSatoshi+1)},
+		"recipient sum above the supply":      {out(recip, btcutil.MaxSatoshi), out(recip, btcutil.MaxSatoshi)},
+		"int64 min value (would wrap a sum)":  {out(recip, math.MinInt64)},
+		"huge values whose sum wraps to 1000": {out(recip, math.MaxInt64), out(recip, math.MinInt64+1001)},
+	} {
+		st, recv, err := Match(Group{Reference: refA, Outputs: outputs},
+			Expected{Reference: refA, Recipient: recip, Amount: 1000})
+		require.ErrorIs(t, err, ErrValueOutOfRange, name)
+		require.Equal(t, StatusNotFound, st, name)
+		require.Zero(t, recv, name)
+	}
+
+	// An empty recipient must not short-circuit the vetting: a group with an
+	// impossible value gets the error, not Undeliverable.
+	for _, recipient := range [][]byte{nil, {}} {
+		st, recv, err := Match(
+			Group{Reference: refA, Outputs: []Output{out(change, -5)}},
+			Expected{Reference: refA, Recipient: recipient, Amount: 1000})
+		require.ErrorIs(t, err, ErrValueOutOfRange)
+		require.Equal(t, StatusNotFound, st)
+		require.Zero(t, recv)
+	}
+
+	// The supply itself is still a valid amount.
+	st, recv, err := Match(
+		Group{Reference: refA, Outputs: []Output{out(recip, btcutil.MaxSatoshi)}},
+		Expected{Reference: refA, Recipient: recip, Amount: btcutil.MaxSatoshi})
+	require.NoError(t, err)
+	require.Equal(t, StatusSuccess, st)
+	require.Equal(t, int64(btcutil.MaxSatoshi), recv)
 }

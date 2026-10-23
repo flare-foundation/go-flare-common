@@ -164,7 +164,11 @@ func DeriveScript(
 //
 // Each input must be the serialization of a wallet-level (parent) xpub, i.e.
 // one level above the account (BIP-87 m/87'/coin'), as the registry publishes
-// it. The results are the serializations of the account-level xpubs
+// it, and that is enforced: a key at any other depth, or under another coin's
+// child number, is refused rather than silently derived one level off (an
+// account-level input would otherwise yield plausible but wrong keys —
+// see ValidateSigners for why the coin is the child number, not the version
+// bytes). The results are the serializations of the account-level xpubs
 // (m/87'/coin'/accountIndex), in the same order, that DeriveKeys and
 // DeriveScript consume.
 // accountIndex must be in the BIP-32 non-hardened range (< 2^31) — the account
@@ -178,11 +182,18 @@ func DeriveAccountXpubs(
 	if accountIndex >= hdkeychain.HardenedKeyStart {
 		return nil, fmt.Errorf("accountIndex %d is in the BIP-32 hardened range (must be < 2^31 for non-hardened account derivation)", accountIndex)
 	}
+	coin, err := CoinTypeFor(params)
+	if err != nil {
+		return nil, err
+	}
 	out := make([][]byte, len(parentXpubs))
 	for i, x := range parentXpubs {
 		parent, err := parseForNet(x, params)
 		if err != nil {
 			return nil, fmt.Errorf("parent xpub[%d]: %w", i, err)
+		}
+		if err := requireWalletLevel(parent, coin, params); err != nil {
+			return nil, fmt.Errorf("parent xpub[%d] is %w", i, err)
 		}
 		acct, err := parent.Derive(accountIndex)
 		if err != nil {
@@ -193,6 +204,24 @@ func DeriveAccountXpubs(
 		}
 	}
 	return out, nil
+}
+
+// requireWalletLevel checks that key is at the wallet level m/87'/coin'
+// (BIP-32 depth 2) under coin. The depth says the level; the child number says
+// WHICH coin. A key at m/87'/0' re-serialized as a tpub passes the version
+// check on a test network and is still a mainnet key: the coin level is
+// hardened, so it is the child number, not the version bytes, that separates
+// one network's keys from another's.
+// The message reads as a predicate of its subject ("key 0 is …").
+func requireWalletLevel(key *hdkeychain.ExtendedKey, coin uint32, params *chaincfg.Params) error {
+	if d := key.Depth(); d != 2 {
+		return fmt.Errorf("at BIP-32 depth %d, want the wallet level, depth 2 (m/87'/coin')", d)
+	}
+	if ci, want := key.ChildIndex(), hdkeychain.HardenedKeyStart+coin; ci != want {
+		return fmt.Errorf("published under child number %d, not coin %d' (%d): the wallet-level key on %s is m/87'/%d'",
+			ci, coin, want, params.Name, coin)
+	}
+	return nil
 }
 
 // parseForNet parses a serialized extended public key (ParseSerializedXpub)

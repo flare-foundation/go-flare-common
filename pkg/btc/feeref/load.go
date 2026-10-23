@@ -70,6 +70,9 @@ func parseBlock(raw []byte) (Block, string, error) {
 		if tx.Vsize == 0 {
 			return Block{}, "", fmt.Errorf("block %s: transaction %s: %w", rb.Hash, tx.TxID, ErrZeroVsize)
 		}
+		if tx.Vsize > MaxTxVsize {
+			return Block{}, "", fmt.Errorf("block %s: transaction %s: vsize %d: %w", rb.Hash, tx.TxID, tx.Vsize, ErrVsizeTooLarge)
+		}
 		b.Txs = append(b.Txs, TxSample{Fee: fee, Vsize: tx.Vsize})
 	}
 	return b, rb.PreviousBlockHash, nil

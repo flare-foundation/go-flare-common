@@ -39,14 +39,20 @@ func fakePubKey(seed byte) []byte {
 	return fakeKey(seed).PubKey().SerializeCompressed()
 }
 
-// parentXpubs is n published keys, serialized: the form ForWallet takes.
+// parentXpubs is n published wallet-level keys at m/87'/1' (regtest's coin),
+// serialized: the form ForWallet takes.
 func parentXpubs(t *testing.T, n int) [][]byte {
 	t.Helper()
 	out := make([][]byte, 0, n)
 	for i := range n {
 		master, err := hdkeychain.NewMaster(bytes.Repeat([]byte{byte(i + 1)}, 32), params)
 		require.NoError(t, err)
-		pub, err := master.Neuter()
+		parent := master
+		for _, h := range []uint32{87, account.CoinTypeTestnet} { // m/87'/1' — wallet level, hardened
+			parent, err = parent.Derive(hdkeychain.HardenedKeyStart + h)
+			require.NoError(t, err)
+		}
+		pub, err := parent.Neuter()
 		require.NoError(t, err)
 		serialized, err := account.SerializeXpub(pub)
 		require.NoError(t, err)
@@ -90,9 +96,10 @@ func TestForWalletUsesTheTimeoutKeys(t *testing.T) {
 	assert.Equal(t, want, got)
 }
 
-// Parent keys and account keys give different escrows for the same terms, so
-// ForWallet applying the account step itself is observable: passing account
-// keys applies it twice.
+// ForWallet applies the account step itself, so it takes WALLET-level keys:
+// account-level keys are refused outright (applying the step to them would
+// derive one level too deep and yield a plausible but wrong escrow), and a
+// different accountIndex gives a different escrow.
 func TestForWalletAppliesTheAccountStep(t *testing.T) {
 	parents := parentXpubs(t, 3)
 	terms := sampleTerms()
@@ -102,9 +109,8 @@ func TestForWalletAppliesTheAccountStep(t *testing.T) {
 
 	accountLevel, err := account.DeriveAccountXpubs(parents, 0, params)
 	require.NoError(t, err)
-	viaAccount, err := escrow.ForWallet(accountLevel, 0, 2, terms, params)
-	require.NoError(t, err)
-	assert.NotEqual(t, viaParents, viaAccount)
+	_, err = escrow.ForWallet(accountLevel, 0, 2, terms, params)
+	assert.Error(t, err, "account-level keys must be refused, not derived one level deeper")
 
 	otherAccount, err := escrow.ForWallet(parents, 1, 2, terms, params)
 	require.NoError(t, err)

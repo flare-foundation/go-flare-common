@@ -125,6 +125,23 @@ func TestBlockMedianRefusesZeroVsize(t *testing.T) {
 	require.ErrorIs(t, err, ErrZeroVsize)
 }
 
+// A vsize no real transaction can have is an error, not a wrong median: before
+// the bound, two samples of vsize 2^63 and 1 wrapped the cumulative sum and
+// picked the high rate in place of the actual low median.
+func TestBlockMedianRefusesVsizeOverMax(t *testing.T) {
+	_, _, err := BlockMedian([]TxSample{
+		{Fee: 1, Vsize: 1 << 63},
+		{Fee: 1000, Vsize: 1},
+	})
+	require.ErrorIs(t, err, ErrVsizeTooLarge)
+
+	// The bound itself is still a valid sample.
+	median, ok, err := BlockMedian([]TxSample{{Fee: 1000, Vsize: MaxTxVsize}})
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, Rate(1000, MaxTxVsize), median)
+}
+
 // The median depends only on the (rate, vsize) pairs, not on the order the node
 // listed the transactions in.
 func TestBlockMedianIgnoresInputOrder(t *testing.T) {

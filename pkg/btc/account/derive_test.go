@@ -16,13 +16,15 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
-// generateTestXpubs produces n deterministic account-level xpubs at the
-// non-hardened account m/87'/0'/0 (BIP-87) from fixed seeds:
-// two hardened levels to the wallet-level parent m/87'/0', then the
-// NON-hardened account child via DeriveAccountXpubs — the production shape.
-// Reproducible across test runs.
-func generateTestXpubs(t *testing.T, params *chaincfg.Params, n int) [][]byte {
+// generateTestParents produces n deterministic wallet-level (parent) xpubs at
+// m/87'/coin' for params' coin type from fixed seeds — the form the registry
+// publishes. Reproducible across test runs.
+func generateTestParents(t *testing.T, params *chaincfg.Params, n int) [][]byte {
 	t.Helper()
+	coin, err := CoinTypeFor(params)
+	if err != nil {
+		t.Fatalf("coin for %s: %v", params.Name, err)
+	}
 	parents := make([][]byte, n)
 	for i := range n {
 		seed := bytes.Repeat([]byte{byte(i + 1)}, 32)
@@ -31,7 +33,7 @@ func generateTestXpubs(t *testing.T, params *chaincfg.Params, n int) [][]byte {
 			t.Fatalf("master[%d]: %v", i, err)
 		}
 		parent := master
-		for _, hard := range []uint32{87, 0} { // m/87'/0' — wallet-level (parent), hardened
+		for _, hard := range []uint32{87, coin} { // m/87'/coin' — wallet-level (parent), hardened
 			parent, err = parent.Derive(hdkeychain.HardenedKeyStart + hard)
 			if err != nil {
 				t.Fatalf("derive %d: %v", hard, err)
@@ -43,7 +45,15 @@ func generateTestXpubs(t *testing.T, params *chaincfg.Params, n int) [][]byte {
 		}
 		parents[i] = btcdSerialization(xpub)
 	}
-	acctXpubs, err := DeriveAccountXpubs(parents, 0, params) // account 0, NON-hardened
+	return parents
+}
+
+// generateTestXpubs produces n deterministic account-level xpubs at the
+// non-hardened account m/87'/coin'/0 (BIP-87): generateTestParents' wallet-level
+// keys through DeriveAccountXpubs — the production shape.
+func generateTestXpubs(t *testing.T, params *chaincfg.Params, n int) [][]byte {
+	t.Helper()
+	acctXpubs, err := DeriveAccountXpubs(generateTestParents(t, params, n), 0, params) // account 0, NON-hardened
 	if err != nil {
 		t.Fatalf("DeriveAccountXpubs: %v", err)
 	}
@@ -320,8 +330,9 @@ func TestDeriveScriptValidationErrors(t *testing.T) {
 }
 
 // TestDeriveAccountXpubsErrors covers the reachable failure branches of
-// DeriveAccountXpubs: an unparseable parent xpub and a well-formed parent xpub
-// for the wrong network. (The hardened-range guard is covered in
+// DeriveAccountXpubs: an unparseable parent xpub, a well-formed parent xpub
+// for the wrong network, a key at the wrong depth, and a wallet-level key
+// under another coin's child number. (The hardened-range guard is covered in
 // TestDeriveAccountXpubsNonHardenedStep.)
 func TestDeriveAccountXpubsErrors(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
@@ -330,9 +341,38 @@ func TestDeriveAccountXpubsErrors(t *testing.T) {
 		t.Error("expected error for unparseable parent xpub")
 	}
 
-	mainnetXpubs := generateTestXpubs(t, &chaincfg.MainNetParams, 1)
-	if _, err := DeriveAccountXpubs(mainnetXpubs, 0, params); err == nil {
+	mainnetParents := generateTestParents(t, &chaincfg.MainNetParams, 1)
+	if _, err := DeriveAccountXpubs(mainnetParents, 0, params); err == nil {
 		t.Error("expected error for parent xpub whose network version does not match params")
+	}
+
+	// An ACCOUNT-level xpub (depth 3) is refused: applying the account step to
+	// it would silently derive one level too deep and yield plausible but
+	// wrong keys.
+	acct := generateTestXpubs(t, params, 1)
+	if _, err := DeriveAccountXpubs(acct, 0, params); err == nil {
+		t.Error("expected error for an account-level xpub (depth 3)")
+	}
+
+	// A wallet-level key under another coin's child number is refused even
+	// though its version bytes match: m/87'/0' serialized as a tpub is still a
+	// mainnet key (regtest is coin 1').
+	master, err := hdkeychain.NewMaster(bytes.Repeat([]byte{0x0A}, 32), params)
+	if err != nil {
+		t.Fatalf("master: %v", err)
+	}
+	wrongCoin := master
+	for _, h := range []uint32{87, 0} { // coin 0' under a tpub
+		if wrongCoin, err = wrongCoin.Derive(hdkeychain.HardenedKeyStart + h); err != nil {
+			t.Fatalf("derive %d': %v", h, err)
+		}
+	}
+	pub, err := wrongCoin.Neuter()
+	if err != nil {
+		t.Fatalf("neuter: %v", err)
+	}
+	if _, err := DeriveAccountXpubs([][]byte{btcdSerialization(pub)}, 0, params); err == nil {
+		t.Error("expected error for a wallet-level key under another coin's child number")
 	}
 }
 
@@ -385,11 +425,9 @@ func TestDeriveScriptRejectsDuplicateKeys(t *testing.T) {
 // shared-primitive change.
 func TestDeriveScriptKnownAnswerAddress(t *testing.T) {
 	params := &chaincfg.MainNetParams
-	parents := generateTestXpubs(t, params, 3)
-	acct, err := DeriveAccountXpubs(parents, 0, params)
-	if err != nil {
-		t.Fatalf("DeriveAccountXpubs: %v", err)
-	}
+	// The production path m/87'/0'/0: the account step applied ONCE to the
+	// wallet-level parents.
+	acct := generateTestXpubs(t, params, 3)
 
 	script, _, err := DeriveScript(acct, 2, External, 0, params)
 	if err != nil {
@@ -406,7 +444,10 @@ func TestDeriveScriptKnownAnswerAddress(t *testing.T) {
 		t.Fatalf("DeriveScript address %q != independent reconstruction %q", got, want)
 	}
 
-	const knownAnswer = "bc1qk2mze0hf2grhe2axtqv0d6pn4rxlrzlr3xtxm4vxy09h4uxqrpksswq0x7"
+	// Pinned for the production path m/87'/0'/0. The previous literal was
+	// derived with the account step applied twice (m/87'/0'/0/0), which
+	// DeriveAccountXpubs now refuses.
+	const knownAnswer = "bc1qfpg88srvztmwc90ysgpsky4fdam76rr3sa79wd5hr48780d3jn9skmjtdh"
 	if got != knownAnswer {
 		t.Fatalf("address %q != pinned known answer %q (update the literal only after verifying the change is intended)", got, knownAnswer)
 	}
