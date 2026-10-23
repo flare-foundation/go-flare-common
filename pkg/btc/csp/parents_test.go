@@ -1,0 +1,247 @@
+package csp_test
+
+import (
+	"bytes"
+	"errors"
+	"testing"
+
+	"github.com/btcsuite/btcd/chaincfg/chainhash"
+	"github.com/btcsuite/btcd/txscript"
+	"github.com/btcsuite/btcd/wire"
+	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
+)
+
+// pkScripts is the P2WSH scriptPubKey of every input of e, as its parent must
+// pay it.
+func pkScripts(t *testing.T, e csp.Envelope) [][]byte {
+	t.Helper()
+	scripts, err := e.InputScripts()
+	require.NoError(t, err)
+	out := make([][]byte, len(scripts))
+	for i, s := range scripts {
+		out[i], err = utils.P2WSHScript(s.WitnessScript)
+		require.NoError(t, err)
+	}
+	return out
+}
+
+// parentTx is a transaction paying outs, with a witness on its one input so
+// that its full and non-witness serializations differ.
+func parentTx(seed byte, outs ...*wire.TxOut) *wire.MsgTx {
+	tx := wire.NewMsgTx(2)
+	in := wire.NewTxIn(&wire.OutPoint{Hash: chainhash.Hash{seed}, Index: 7}, nil, wire.TxWitness{{0x01, seed}})
+	tx.AddTxIn(in)
+	for _, o := range outs {
+		tx.AddTxOut(o)
+	}
+	return tx
+}
+
+func serialize(t *testing.T, tx *wire.MsgTx, witness bool) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if witness {
+		require.NoError(t, tx.Serialize(&buf))
+	} else {
+		require.NoError(t, tx.SerializeNoWitness(&buf))
+	}
+	return buf.Bytes()
+}
+
+// withParents is sample() spending real parents: input 0 from parents[0]'s
+// output 0, input 1 from parents[1]'s output 1. The parents pay the scripts
+// at the inputs' coordinates and the declared values.
+func withParents(t *testing.T) (csp.Envelope, []*wire.MsgTx) {
+	t.Helper()
+	e := sample()
+	pk := pkScripts(t, e)
+	a := parentTx(0xa1, wire.NewTxOut(int64(e.Inputs[0].ValueSat), pk[0]))
+	b := parentTx(0xb2, wire.NewTxOut(5, []byte{txscript.OP_TRUE}), wire.NewTxOut(int64(e.Inputs[1].ValueSat), pk[1]))
+	e.Inputs[0].Txid = a.TxHash()
+	e.Inputs[1].Txid = b.TxHash()
+	e.RawUnsignedTx = unsignedTx(e.Inputs)
+	require.NoError(t, e.Validate())
+	return e, []*wire.MsgTx{a, b}
+}
+
+// fetcher serves txs by txid as getrawtransaction does, witness included.
+func fetcher(t *testing.T, txs ...*wire.MsgTx) func(chainhash.Hash) ([]byte, error) {
+	byID := map[chainhash.Hash][]byte{}
+	for _, tx := range txs {
+		byID[tx.TxHash()] = serialize(t, tx, true)
+	}
+	return func(h chainhash.Hash) ([]byte, error) {
+		raw, ok := byID[h]
+		if !ok {
+			return nil, errors.New("no such transaction")
+		}
+		return raw, nil
+	}
+}
+
+// bundleOf encodes elements as a parent bundle without any check, so a test
+// can hand CheckParents a bundle EncodeParents would never produce.
+func bundleOf(t *testing.T, elements ...[]byte) []byte {
+	t.Helper()
+	typ, err := abi.NewType("bytes[]", "", nil)
+	require.NoError(t, err)
+	b, err := abi.Arguments{{Type: typ}}.Pack(elements)
+	require.NoError(t, err)
+	return b
+}
+
+func TestParentsProveEveryInput(t *testing.T) {
+	e, parents := withParents(t)
+	bundle, err := e.EncodeParents(fetcher(t, parents...))
+	require.NoError(t, err)
+
+	prev, err := e.CheckParents(bundle)
+	require.NoError(t, err)
+	pk := pkScripts(t, e)
+	require.Len(t, prev, 2)
+	assert.Equal(t, csp.PrevOut{ValueSat: e.Inputs[0].ValueSat, PkScript: pk[0]}, prev[0])
+	assert.Equal(t, csp.PrevOut{ValueSat: e.Inputs[1].ValueSat, PkScript: pk[1]}, prev[1])
+
+	// The bundle is the non-witness serializations in first-spend order, so a
+	// bundle built by hand from them is byte-identical.
+	assert.Equal(t, bundleOf(t, serialize(t, parents[0], false), serialize(t, parents[1], false)), bundle)
+}
+
+// Two inputs spending one transaction — the previous batch's anchor and its
+// change, say — share one entry.
+func TestParentsAreDistinctInFirstSpendOrder(t *testing.T) {
+	e := sample()
+	pk := pkScripts(t, e)
+	shared := parentTx(0xc3, wire.NewTxOut(int64(e.Inputs[0].ValueSat), pk[0]), wire.NewTxOut(int64(e.Inputs[1].ValueSat), pk[1]))
+	e.Inputs[0].Txid, e.Inputs[0].Vout = shared.TxHash(), 0
+	e.Inputs[1].Txid, e.Inputs[1].Vout = shared.TxHash(), 1
+	e.RawUnsignedTx = unsignedTx(e.Inputs)
+
+	assert.Equal(t, []chainhash.Hash{shared.TxHash()}, e.ParentTxids())
+	bundle, err := e.EncodeParents(fetcher(t, shared))
+	require.NoError(t, err)
+	_, err = e.CheckParents(bundle)
+	require.NoError(t, err)
+}
+
+func TestCheckParentsRefusesABundleThatIsNotTheParents(t *testing.T) {
+	e, parents := withParents(t)
+	a, b := serialize(t, parents[0], false), serialize(t, parents[1], false)
+	tampered := append([]byte(nil), b...)
+	tampered[len(tampered)-5] ^= 0x01 // the last output script's final byte
+
+	cases := map[string][]byte{
+		"empty":                 bundleOf(t),
+		"one missing":           bundleOf(t, a),
+		"one extra":             bundleOf(t, a, b, a),
+		"out of order":          bundleOf(t, b, a),
+		"witness serialization": bundleOf(t, a, serialize(t, parents[1], true)),
+		"tampered":              bundleOf(t, a, tampered),
+		"trailing byte":         bundleOf(t, a, append(append([]byte(nil), b...), 0x00)),
+		"not ABI":               []byte{0x01, 0x02},
+		"trailing word":         append(bundleOf(t, a, b), make([]byte, 32)...),
+	}
+	for name, bundle := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := e.CheckParents(bundle)
+			require.ErrorIs(t, err, csp.ErrParentBundle)
+		})
+	}
+}
+
+// A bundle that IS the parents but contradicts the envelope is the envelope's
+// fault: it does not wrap ErrParentBundle, so a consumer refuses instead of
+// fetching again.
+func TestCheckParentsRefusesAnEnvelopeTheParentsContradict(t *testing.T) {
+	t.Run("declared value", func(t *testing.T) {
+		e, parents := withParents(t)
+		bundle, err := e.EncodeParents(fetcher(t, parents...))
+		require.NoError(t, err)
+		e.Inputs[1].ValueSat++ // the fee the envelope implies shrinks by one
+		_, err = e.CheckParents(bundle)
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, csp.ErrParentBundle)
+		assert.Contains(t, err.Error(), "declares")
+	})
+	t.Run("coordinates", func(t *testing.T) {
+		e, parents := withParents(t)
+		bundle, err := e.EncodeParents(fetcher(t, parents...))
+		require.NoError(t, err)
+		e.Inputs[1].Index++ // a script the parent does not pay
+		_, err = e.CheckParents(bundle)
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, csp.ErrParentBundle)
+		assert.Contains(t, err.Error(), "not the script")
+	})
+	t.Run("missing output", func(t *testing.T) {
+		e, parents := withParents(t)
+		e.Inputs[1].Vout = 9
+		e.RawUnsignedTx = unsignedTx(e.Inputs)
+		_, err := e.CheckParents(bundleOf(t, serialize(t, parents[0], false), serialize(t, parents[1], false)))
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, csp.ErrParentBundle)
+		assert.Contains(t, err.Error(), "has 2 outputs")
+	})
+}
+
+// An escrow input's parent is the create: it pays the escrow script, not the
+// plain k-of-n at the timeout coordinates.
+func TestParentsOfAnEscrowInput(t *testing.T) {
+	e := sample()
+	e.InstructionKind = csp.KindEscrowReclaim
+	e.Escrow = escrowTerms()
+	// The fixture's counterparty key need only be 33 bytes for Validate; a
+	// script is built from it here, so it must be a point: G.
+	e.Escrow.CounterpartyPubKey = common.FromHex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+	e.Inputs[1] = csp.Input{Txid: [32]byte{0x22}, Vout: 0, ValueSat: 70_000,
+		Chain: uint8(escrow.TimeoutChain), Index: escrow.TimeoutIndex, IsEscrow: true}
+	pk := pkScripts(t, e)
+	anchor := parentTx(0xd4, wire.NewTxOut(int64(e.Inputs[0].ValueSat), pk[0]))
+	create := parentTx(0xe5, wire.NewTxOut(int64(e.Inputs[1].ValueSat), pk[1]))
+	e.Inputs[0].Txid = anchor.TxHash()
+	e.Inputs[1].Txid = create.TxHash()
+	e.RawUnsignedTx = unsignedTx(e.Inputs)
+
+	bundle, err := e.EncodeParents(fetcher(t, anchor, create))
+	require.NoError(t, err)
+	prev, err := e.CheckParents(bundle)
+	require.NoError(t, err)
+	assert.Equal(t, pk[1], prev[1].PkScript)
+
+	// The same coin read as a plain input at the timeout coordinates is refused.
+	e.Inputs[1].IsEscrow = false
+	e.Escrow = escrow.Terms{}
+	_, err = e.CheckParents(bundle)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not the script")
+}
+
+func TestEncodeParentsRefusesTheWrongTransaction(t *testing.T) {
+	e, parents := withParents(t)
+	_, err := e.EncodeParents(func(h chainhash.Hash) ([]byte, error) {
+		return serialize(t, parents[0], true), nil // whatever was asked for
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "fetched transaction")
+
+	_, err = e.EncodeParents(fetcher(t, parents[0]))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no such transaction")
+}
+
+// A producer cannot publish a bundle a consumer refuses: EncodeParents runs
+// CheckParents, so an envelope declaring the wrong value gets no bundle.
+func TestEncodeParentsRefusesAnEnvelopeItCannotProve(t *testing.T) {
+	e, parents := withParents(t)
+	e.Inputs[0].ValueSat--
+	_, err := e.EncodeParents(fetcher(t, parents...))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "declares")
+}
