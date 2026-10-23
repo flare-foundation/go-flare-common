@@ -26,7 +26,7 @@ var (
 
 // ForbiddenAddressListMetaData contains all meta data concerning the ForbiddenAddressList contract.
 var ForbiddenAddressListMetaData = bind.MetaData{
-	ABI: "[{\"inputs\":[],\"name\":\"EvmAddressZero\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"MaintainerZero\",\"type\":\"error\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"sourceId\",\"type\":\"bytes32\"},{\"internalType\":\"string\",\"name\":\"sourceAddress\",\"type\":\"string\"}],\"name\":\"NonCanonicalAddress\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"OnlyMaintainerOrImmediateGovernance\",\"type\":\"error\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"sourceId\",\"type\":\"bytes32\"}],\"name\":\"UnsupportedSourceId\",\"type\":\"error\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":false,\"internalType\":\"uint64\",\"name\":\"version\",\"type\":\"uint64\"}],\"name\":\"EvmListVersionChanged\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"bytes32\",\"name\":\"sourceId\",\"type\":\"bytes32\"},{\"indexed\":false,\"internalType\":\"string\",\"name\":\"forbiddenAddress\",\"type\":\"string\"}],\"name\":\"ForbiddenAddressAdded\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"bytes32\",\"name\":\"sourceId\",\"type\":\"bytes32\"},{\"indexed\":false,\"internalType\":\"string\",\"name\":\"forbiddenAddress\",\"type\":\"string\"}],\"name\":\"ForbiddenAddressRemoved\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"address\",\"name\":\"forbiddenAddress\",\"type\":\"address\"}],\"name\":\"ForbiddenEvmAddressAdded\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"address\",\"name\":\"forbiddenAddress\",\"type\":\"address\"}],\"name\":\"ForbiddenEvmAddressRemoved\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"bytes32\",\"name\":\"sourceId\",\"type\":\"bytes32\"},{\"indexed\":false,\"internalType\":\"uint64\",\"name\":\"version\",\"type\":\"uint64\"}],\"name\":\"ListVersionChanged\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":false,\"internalType\":\"address[]\",\"name\":\"maintainers\",\"type\":\"address[]\"}],\"name\":\"MaintainersAdded\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":false,\"internalType\":\"address[]\",\"name\":\"maintainers\",\"type\":\"address[]\"}],\"name\":\"MaintainersRemoved\",\"type\":\"event\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"},{\"internalType\":\"string[]\",\"name\":\"_addresses\",\"type\":\"string[]\"}],\"name\":\"addForbiddenAddresses\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"address[]\",\"name\":\"_addresses\",\"type\":\"address[]\"}],\"name\":\"addForbiddenEvmAddresses\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"getEvmVersion\",\"outputs\":[{\"internalType\":\"uint64\",\"name\":\"_version\",\"type\":\"uint64\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"},{\"internalType\":\"uint256\",\"name\":\"_start\",\"type\":\"uint256\"},{\"internalType\":\"uint256\",\"name\":\"_count\",\"type\":\"uint256\"}],\"name\":\"getForbiddenAddressHashes\",\"outputs\":[{\"internalType\":\"bytes32[]\",\"name\":\"_hashes\",\"type\":\"bytes32[]\"},{\"internalType\":\"uint256\",\"name\":\"_totalCount\",\"type\":\"uint256\"},{\"internalType\":\"uint64\",\"name\":\"_version\",\"type\":\"uint64\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"},{\"internalType\":\"uint256\",\"name\":\"_start\",\"type\":\"uint256\"},{\"internalType\":\"uint256\",\"name\":\"_count\",\"type\":\"uint256\"}],\"name\":\"getForbiddenAddresses\",\"outputs\":[{\"internalType\":\"string[]\",\"name\":\"_addresses\",\"type\":\"string[]\"},{\"internalType\":\"uint256\",\"name\":\"_totalCount\",\"type\":\"uint256\"},{\"internalType\":\"uint64\",\"name\":\"_version\",\"type\":\"uint64\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"uint256\",\"name\":\"_start\",\"type\":\"uint256\"},{\"internalType\":\"uint256\",\"name\":\"_count\",\"type\":\"uint256\"}],\"name\":\"getForbiddenEvmAddresses\",\"outputs\":[{\"internalType\":\"address[]\",\"name\":\"_addresses\",\"type\":\"address[]\"},{\"internalType\":\"uint256\",\"name\":\"_totalCount\",\"type\":\"uint256\"},{\"internalType\":\"uint64\",\"name\":\"_version\",\"type\":\"uint64\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"getMaintainers\",\"outputs\":[{\"internalType\":\"address[]\",\"name\":\"_maintainers\",\"type\":\"address[]\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"getNetwork\",\"outputs\":[{\"internalType\":\"enumISourceConfig.Network\",\"name\":\"\",\"type\":\"uint8\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"}],\"name\":\"getVersion\",\"outputs\":[{\"internalType\":\"uint64\",\"name\":\"_version\",\"type\":\"uint64\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"},{\"internalType\":\"string\",\"name\":\"_address\",\"type\":\"string\"}],\"name\":\"isCanonicalAddress\",\"outputs\":[{\"internalType\":\"bool\",\"name\":\"\",\"type\":\"bool\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"},{\"internalType\":\"string\",\"name\":\"_address\",\"type\":\"string\"}],\"name\":\"isForbidden\",\"outputs\":[{\"internalType\":\"bool\",\"name\":\"\",\"type\":\"bool\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"address\",\"name\":\"_address\",\"type\":\"address\"}],\"name\":\"isForbiddenEvmAddress\",\"outputs\":[{\"internalType\":\"bool\",\"name\":\"\",\"type\":\"bool\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"},{\"internalType\":\"bytes32\",\"name\":\"_addressHash\",\"type\":\"bytes32\"}],\"name\":\"isForbiddenHash\",\"outputs\":[{\"internalType\":\"bool\",\"name\":\"\",\"type\":\"bool\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"address\",\"name\":\"_address\",\"type\":\"address\"}],\"name\":\"isMaintainer\",\"outputs\":[{\"internalType\":\"bool\",\"name\":\"\",\"type\":\"bool\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"}],\"name\":\"lastAdditionTimestamp\",\"outputs\":[{\"internalType\":\"uint64\",\"name\":\"\",\"type\":\"uint64\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"lastEvmAdditionTimestamp\",\"outputs\":[{\"internalType\":\"uint64\",\"name\":\"\",\"type\":\"uint64\"}],\"stateMutability\":\"view\",\"type\":\"function\"}]",
+	ABI: "[{\"inputs\":[],\"name\":\"EvmAddressZero\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"MaintainerZero\",\"type\":\"error\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"sourceId\",\"type\":\"bytes32\"},{\"internalType\":\"string\",\"name\":\"sourceAddress\",\"type\":\"string\"}],\"name\":\"NonCanonicalAddress\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"OnlyMaintainerOrImmediateGovernance\",\"type\":\"error\"},{\"inputs\":[],\"name\":\"PersonalAccountProviderWithoutCode\",\"type\":\"error\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"sourceId\",\"type\":\"bytes32\"}],\"name\":\"UnsupportedSourceId\",\"type\":\"error\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":false,\"internalType\":\"uint64\",\"name\":\"version\",\"type\":\"uint64\"}],\"name\":\"EvmListVersionChanged\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"bytes32\",\"name\":\"sourceId\",\"type\":\"bytes32\"},{\"indexed\":false,\"internalType\":\"string\",\"name\":\"forbiddenAddress\",\"type\":\"string\"}],\"name\":\"ForbiddenAddressAdded\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"bytes32\",\"name\":\"sourceId\",\"type\":\"bytes32\"},{\"indexed\":false,\"internalType\":\"string\",\"name\":\"forbiddenAddress\",\"type\":\"string\"}],\"name\":\"ForbiddenAddressRemoved\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"address\",\"name\":\"forbiddenAddress\",\"type\":\"address\"}],\"name\":\"ForbiddenEvmAddressAdded\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"address\",\"name\":\"forbiddenAddress\",\"type\":\"address\"}],\"name\":\"ForbiddenEvmAddressRemoved\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"bytes32\",\"name\":\"sourceId\",\"type\":\"bytes32\"},{\"indexed\":false,\"internalType\":\"uint64\",\"name\":\"version\",\"type\":\"uint64\"}],\"name\":\"ListVersionChanged\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":false,\"internalType\":\"address[]\",\"name\":\"maintainers\",\"type\":\"address[]\"}],\"name\":\"MaintainersAdded\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":false,\"internalType\":\"address[]\",\"name\":\"maintainers\",\"type\":\"address[]\"}],\"name\":\"MaintainersRemoved\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"bytes32\",\"name\":\"sourceId\",\"type\":\"bytes32\"},{\"indexed\":false,\"internalType\":\"string\",\"name\":\"ownerAddress\",\"type\":\"string\"},{\"indexed\":false,\"internalType\":\"address\",\"name\":\"personalAccount\",\"type\":\"address\"}],\"name\":\"PersonalAccountDerived\",\"type\":\"event\"},{\"anonymous\":false,\"inputs\":[{\"indexed\":true,\"internalType\":\"bytes32\",\"name\":\"sourceId\",\"type\":\"bytes32\"},{\"indexed\":false,\"internalType\":\"address\",\"name\":\"provider\",\"type\":\"address\"}],\"name\":\"PersonalAccountProviderSet\",\"type\":\"event\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"},{\"internalType\":\"string[]\",\"name\":\"_addresses\",\"type\":\"string[]\"}],\"name\":\"addForbiddenAddresses\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"address[]\",\"name\":\"_addresses\",\"type\":\"address[]\"}],\"name\":\"addForbiddenEvmAddresses\",\"outputs\":[],\"stateMutability\":\"nonpayable\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"getEvmVersion\",\"outputs\":[{\"internalType\":\"uint64\",\"name\":\"_version\",\"type\":\"uint64\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"},{\"internalType\":\"uint256\",\"name\":\"_start\",\"type\":\"uint256\"},{\"internalType\":\"uint256\",\"name\":\"_count\",\"type\":\"uint256\"}],\"name\":\"getForbiddenAddressHashes\",\"outputs\":[{\"internalType\":\"bytes32[]\",\"name\":\"_hashes\",\"type\":\"bytes32[]\"},{\"internalType\":\"uint256\",\"name\":\"_totalCount\",\"type\":\"uint256\"},{\"internalType\":\"uint64\",\"name\":\"_version\",\"type\":\"uint64\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"},{\"internalType\":\"uint256\",\"name\":\"_start\",\"type\":\"uint256\"},{\"internalType\":\"uint256\",\"name\":\"_count\",\"type\":\"uint256\"}],\"name\":\"getForbiddenAddresses\",\"outputs\":[{\"internalType\":\"string[]\",\"name\":\"_addresses\",\"type\":\"string[]\"},{\"internalType\":\"uint256\",\"name\":\"_totalCount\",\"type\":\"uint256\"},{\"internalType\":\"uint64\",\"name\":\"_version\",\"type\":\"uint64\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"uint256\",\"name\":\"_start\",\"type\":\"uint256\"},{\"internalType\":\"uint256\",\"name\":\"_count\",\"type\":\"uint256\"}],\"name\":\"getForbiddenEvmAddresses\",\"outputs\":[{\"internalType\":\"address[]\",\"name\":\"_addresses\",\"type\":\"address[]\"},{\"internalType\":\"uint256\",\"name\":\"_totalCount\",\"type\":\"uint256\"},{\"internalType\":\"uint64\",\"name\":\"_version\",\"type\":\"uint64\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"getMaintainers\",\"outputs\":[{\"internalType\":\"address[]\",\"name\":\"_maintainers\",\"type\":\"address[]\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"getNetwork\",\"outputs\":[{\"internalType\":\"enumISourceConfig.Network\",\"name\":\"\",\"type\":\"uint8\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"}],\"name\":\"getPersonalAccountProvider\",\"outputs\":[{\"internalType\":\"address\",\"name\":\"\",\"type\":\"address\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"}],\"name\":\"getVersion\",\"outputs\":[{\"internalType\":\"uint64\",\"name\":\"_version\",\"type\":\"uint64\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"},{\"internalType\":\"string\",\"name\":\"_address\",\"type\":\"string\"}],\"name\":\"isCanonicalAddress\",\"outputs\":[{\"internalType\":\"bool\",\"name\":\"\",\"type\":\"bool\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"},{\"internalType\":\"string\",\"name\":\"_address\",\"type\":\"string\"}],\"name\":\"isForbidden\",\"outputs\":[{\"internalType\":\"bool\",\"name\":\"\",\"type\":\"bool\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"address\",\"name\":\"_address\",\"type\":\"address\"}],\"name\":\"isForbiddenEvmAddress\",\"outputs\":[{\"internalType\":\"bool\",\"name\":\"\",\"type\":\"bool\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"},{\"internalType\":\"bytes32\",\"name\":\"_addressHash\",\"type\":\"bytes32\"}],\"name\":\"isForbiddenHash\",\"outputs\":[{\"internalType\":\"bool\",\"name\":\"\",\"type\":\"bool\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"address\",\"name\":\"_address\",\"type\":\"address\"}],\"name\":\"isMaintainer\",\"outputs\":[{\"internalType\":\"bool\",\"name\":\"\",\"type\":\"bool\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[{\"internalType\":\"bytes32\",\"name\":\"_sourceId\",\"type\":\"bytes32\"}],\"name\":\"lastAdditionTimestamp\",\"outputs\":[{\"internalType\":\"uint64\",\"name\":\"\",\"type\":\"uint64\"}],\"stateMutability\":\"view\",\"type\":\"function\"},{\"inputs\":[],\"name\":\"lastEvmAdditionTimestamp\",\"outputs\":[{\"internalType\":\"uint64\",\"name\":\"\",\"type\":\"uint64\"}],\"stateMutability\":\"view\",\"type\":\"function\"}]",
 	ID:  "ForbiddenAddressList",
 }
 
@@ -334,6 +334,41 @@ func (forbiddenAddressList *ForbiddenAddressList) UnpackGetNetwork(data []byte) 
 		return *new(uint8), err
 	}
 	out0 := *abi.ConvertType(out[0], new(uint8)).(*uint8)
+	return out0, nil
+}
+
+// PackGetPersonalAccountProvider is the Go binding used to pack the parameters required for calling
+// the contract method with ID 0xdb48dafb.  This method will panic if any
+// invalid/nil inputs are passed.
+//
+// Solidity: function getPersonalAccountProvider(bytes32 _sourceId) view returns(address)
+func (forbiddenAddressList *ForbiddenAddressList) PackGetPersonalAccountProvider(sourceId [32]byte) []byte {
+	enc, err := forbiddenAddressList.abi.Pack("getPersonalAccountProvider", sourceId)
+	if err != nil {
+		panic(err)
+	}
+	return enc
+}
+
+// TryPackGetPersonalAccountProvider is the Go binding used to pack the parameters required for calling
+// the contract method with ID 0xdb48dafb.  This method will return an error
+// if any inputs are invalid/nil.
+//
+// Solidity: function getPersonalAccountProvider(bytes32 _sourceId) view returns(address)
+func (forbiddenAddressList *ForbiddenAddressList) TryPackGetPersonalAccountProvider(sourceId [32]byte) ([]byte, error) {
+	return forbiddenAddressList.abi.Pack("getPersonalAccountProvider", sourceId)
+}
+
+// UnpackGetPersonalAccountProvider is the Go binding that unpacks the parameters returned
+// from invoking the contract method with ID 0xdb48dafb.
+//
+// Solidity: function getPersonalAccountProvider(bytes32 _sourceId) view returns(address)
+func (forbiddenAddressList *ForbiddenAddressList) UnpackGetPersonalAccountProvider(data []byte) (common.Address, error) {
+	out, err := forbiddenAddressList.abi.Unpack("getPersonalAccountProvider", data)
+	if err != nil {
+		return *new(common.Address), err
+	}
+	out0 := *abi.ConvertType(out[0], new(common.Address)).(*common.Address)
 	return out0, nil
 }
 
@@ -948,6 +983,91 @@ func (forbiddenAddressList *ForbiddenAddressList) UnpackMaintainersRemovedEvent(
 	return out, nil
 }
 
+// ForbiddenAddressListPersonalAccountDerived represents a PersonalAccountDerived event raised by the ForbiddenAddressList contract.
+type ForbiddenAddressListPersonalAccountDerived struct {
+	SourceId        [32]byte
+	OwnerAddress    string
+	PersonalAccount common.Address
+	Raw             *types.Log // Blockchain specific contextual infos
+}
+
+const ForbiddenAddressListPersonalAccountDerivedEventName = "PersonalAccountDerived"
+
+// ContractEventName returns the user-defined event name.
+func (ForbiddenAddressListPersonalAccountDerived) ContractEventName() string {
+	return ForbiddenAddressListPersonalAccountDerivedEventName
+}
+
+// UnpackPersonalAccountDerivedEvent is the Go binding that unpacks the event data emitted
+// by contract.
+//
+// Solidity: event PersonalAccountDerived(bytes32 indexed sourceId, string ownerAddress, address personalAccount)
+func (forbiddenAddressList *ForbiddenAddressList) UnpackPersonalAccountDerivedEvent(log *types.Log) (*ForbiddenAddressListPersonalAccountDerived, error) {
+	event := "PersonalAccountDerived"
+	if len(log.Topics) == 0 || log.Topics[0] != forbiddenAddressList.abi.Events[event].ID {
+		return nil, errors.New("event signature mismatch")
+	}
+	out := new(ForbiddenAddressListPersonalAccountDerived)
+	if len(log.Data) > 0 {
+		if err := forbiddenAddressList.abi.UnpackIntoInterface(out, event, log.Data); err != nil {
+			return nil, err
+		}
+	}
+	var indexed abi.Arguments
+	for _, arg := range forbiddenAddressList.abi.Events[event].Inputs {
+		if arg.Indexed {
+			indexed = append(indexed, arg)
+		}
+	}
+	if err := abi.ParseTopics(out, indexed, log.Topics[1:]); err != nil {
+		return nil, err
+	}
+	out.Raw = log
+	return out, nil
+}
+
+// ForbiddenAddressListPersonalAccountProviderSet represents a PersonalAccountProviderSet event raised by the ForbiddenAddressList contract.
+type ForbiddenAddressListPersonalAccountProviderSet struct {
+	SourceId [32]byte
+	Provider common.Address
+	Raw      *types.Log // Blockchain specific contextual infos
+}
+
+const ForbiddenAddressListPersonalAccountProviderSetEventName = "PersonalAccountProviderSet"
+
+// ContractEventName returns the user-defined event name.
+func (ForbiddenAddressListPersonalAccountProviderSet) ContractEventName() string {
+	return ForbiddenAddressListPersonalAccountProviderSetEventName
+}
+
+// UnpackPersonalAccountProviderSetEvent is the Go binding that unpacks the event data emitted
+// by contract.
+//
+// Solidity: event PersonalAccountProviderSet(bytes32 indexed sourceId, address provider)
+func (forbiddenAddressList *ForbiddenAddressList) UnpackPersonalAccountProviderSetEvent(log *types.Log) (*ForbiddenAddressListPersonalAccountProviderSet, error) {
+	event := "PersonalAccountProviderSet"
+	if len(log.Topics) == 0 || log.Topics[0] != forbiddenAddressList.abi.Events[event].ID {
+		return nil, errors.New("event signature mismatch")
+	}
+	out := new(ForbiddenAddressListPersonalAccountProviderSet)
+	if len(log.Data) > 0 {
+		if err := forbiddenAddressList.abi.UnpackIntoInterface(out, event, log.Data); err != nil {
+			return nil, err
+		}
+	}
+	var indexed abi.Arguments
+	for _, arg := range forbiddenAddressList.abi.Events[event].Inputs {
+		if arg.Indexed {
+			indexed = append(indexed, arg)
+		}
+	}
+	if err := abi.ParseTopics(out, indexed, log.Topics[1:]); err != nil {
+		return nil, err
+	}
+	out.Raw = log
+	return out, nil
+}
+
 // UnpackError attempts to decode the provided error data using user-defined
 // error definitions.
 func (forbiddenAddressList *ForbiddenAddressList) UnpackError(raw []byte) (any, error) {
@@ -962,6 +1082,9 @@ func (forbiddenAddressList *ForbiddenAddressList) UnpackError(raw []byte) (any, 
 	}
 	if bytes.Equal(raw[:4], forbiddenAddressList.abi.Errors["OnlyMaintainerOrImmediateGovernance"].ID.Bytes()[:4]) {
 		return forbiddenAddressList.UnpackOnlyMaintainerOrImmediateGovernanceError(raw[4:])
+	}
+	if bytes.Equal(raw[:4], forbiddenAddressList.abi.Errors["PersonalAccountProviderWithoutCode"].ID.Bytes()[:4]) {
+		return forbiddenAddressList.UnpackPersonalAccountProviderWithoutCodeError(raw[4:])
 	}
 	if bytes.Equal(raw[:4], forbiddenAddressList.abi.Errors["UnsupportedSourceId"].ID.Bytes()[:4]) {
 		return forbiddenAddressList.UnpackUnsupportedSourceIdError(raw[4:])
@@ -1058,6 +1181,29 @@ func ForbiddenAddressListOnlyMaintainerOrImmediateGovernanceErrorID() common.Has
 func (forbiddenAddressList *ForbiddenAddressList) UnpackOnlyMaintainerOrImmediateGovernanceError(raw []byte) (*ForbiddenAddressListOnlyMaintainerOrImmediateGovernance, error) {
 	out := new(ForbiddenAddressListOnlyMaintainerOrImmediateGovernance)
 	if err := forbiddenAddressList.abi.UnpackIntoInterface(out, "OnlyMaintainerOrImmediateGovernance", raw); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ForbiddenAddressListPersonalAccountProviderWithoutCode represents a PersonalAccountProviderWithoutCode error raised by the ForbiddenAddressList contract.
+type ForbiddenAddressListPersonalAccountProviderWithoutCode struct {
+}
+
+// ErrorID returns the hash of canonical representation of the error's signature.
+//
+// Solidity: error PersonalAccountProviderWithoutCode()
+func ForbiddenAddressListPersonalAccountProviderWithoutCodeErrorID() common.Hash {
+	return common.HexToHash("0x7a9bde97a0adee3562fa56eaf462ea062a5c3d55691c587f54274120d7b2f0c4")
+}
+
+// UnpackPersonalAccountProviderWithoutCodeError is the Go binding used to decode the provided
+// error data into the corresponding Go error struct.
+//
+// Solidity: error PersonalAccountProviderWithoutCode()
+func (forbiddenAddressList *ForbiddenAddressList) UnpackPersonalAccountProviderWithoutCodeError(raw []byte) (*ForbiddenAddressListPersonalAccountProviderWithoutCode, error) {
+	out := new(ForbiddenAddressListPersonalAccountProviderWithoutCode)
+	if err := forbiddenAddressList.abi.UnpackIntoInterface(out, "PersonalAccountProviderWithoutCode", raw); err != nil {
 		return nil, err
 	}
 	return out, nil

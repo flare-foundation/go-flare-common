@@ -477,6 +477,11 @@
             "type": "string"
           },
           {
+            "internalType": "bytes",
+            "name": "tokenId",
+            "type": "bytes"
+          },
+          {
             "internalType": "uint256",
             "name": "amount",
             "type": "uint256"
@@ -540,6 +545,11 @@
             "internalType": "uint64",
             "name": "expiresAt",
             "type": "uint64"
+          },
+          {
+            "internalType": "bytes",
+            "name": "tokenId",
+            "type": "bytes"
           },
           {
             "internalType": "string",

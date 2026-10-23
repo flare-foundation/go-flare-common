@@ -86,6 +86,11 @@
   },
   {
     "inputs": [],
+    "name": "BtcEscrowNeverCreated",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "BtcEscrowNotExpired",
     "type": "error"
   },
@@ -152,6 +157,16 @@
   {
     "inputs": [],
     "name": "Fdc2ProofPolicyNotSet",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "FeeReferenceMismatch",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "FeeReferenceStale",
     "type": "error"
   },
   {
@@ -1274,31 +1289,6 @@
         "type": "bytes32"
       },
       {
-        "indexed": false,
-        "internalType": "bytes",
-        "name": "counterpartyPubKey",
-        "type": "bytes"
-      }
-    ],
-    "name": "BtcEscrowProfileSet",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": true,
-        "internalType": "bytes32",
-        "name": "walletId",
-        "type": "bytes32"
-      },
-      {
-        "indexed": true,
-        "internalType": "bytes32",
-        "name": "accountHash",
-        "type": "bytes32"
-      },
-      {
         "indexed": true,
         "internalType": "uint64",
         "name": "sequencePosition",
@@ -1567,6 +1557,31 @@
       }
     ],
     "name": "EligibleAdvanced",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "walletId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "accountHash",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "bytes",
+        "name": "counterparty",
+        "type": "bytes"
+      }
+    ],
+    "name": "EscrowProfileSet",
     "type": "event"
   },
   {
@@ -2570,31 +2585,6 @@
     "type": "event"
   },
   {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": true,
-        "internalType": "bytes32",
-        "name": "walletId",
-        "type": "bytes32"
-      },
-      {
-        "indexed": true,
-        "internalType": "bytes32",
-        "name": "accountHash",
-        "type": "bytes32"
-      },
-      {
-        "indexed": false,
-        "internalType": "string",
-        "name": "destination",
-        "type": "string"
-      }
-    ],
-    "name": "XrpEscrowProfileSet",
-    "type": "event"
-  },
-  {
     "inputs": [
       {
         "components": [
@@ -3259,6 +3249,11 @@
             "internalType": "uint64",
             "name": "expiresAt",
             "type": "uint64"
+          },
+          {
+            "internalType": "bytes",
+            "name": "tokenId",
+            "type": "bytes"
           }
         ],
         "internalType": "struct IEscrows.EscrowTerms",
@@ -4240,6 +4235,42 @@
         "type": "uint64"
       }
     ],
+    "name": "getAttemptCount",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "_attemptCount",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      },
+      {
+        "internalType": "uint64",
+        "name": "_sequencePosition",
+        "type": "uint64"
+      }
+    ],
     "name": "getAttempts",
     "outputs": [
       {
@@ -4617,37 +4648,6 @@
         "internalType": "struct WalletAccount",
         "name": "_account",
         "type": "tuple"
-      }
-    ],
-    "name": "getBtcEscrowProfile",
-    "outputs": [
-      {
-        "internalType": "bytes",
-        "name": "_counterpartyPubKey",
-        "type": "bytes"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "sourceId",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "string",
-            "name": "accountAddress",
-            "type": "string"
-          }
-        ],
-        "internalType": "struct WalletAccount",
-        "name": "_account",
-        "type": "tuple"
       },
       {
         "internalType": "uint64",
@@ -4836,11 +4836,6 @@
       {
         "components": [
           {
-            "internalType": "bool",
-            "name": "exists",
-            "type": "bool"
-          },
-          {
             "internalType": "uint64",
             "name": "sequencePosition",
             "type": "uint64"
@@ -4863,6 +4858,11 @@
           {
             "internalType": "uint32",
             "name": "paymentCount",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeReferenceHeight",
             "type": "uint32"
           },
           {
@@ -5350,11 +5350,47 @@
             "internalType": "uint64",
             "name": "expiresAt",
             "type": "uint64"
+          },
+          {
+            "internalType": "bytes",
+            "name": "tokenId",
+            "type": "bytes"
           }
         ],
         "internalType": "struct IEscrows.EscrowTerms",
         "name": "_terms",
         "type": "tuple"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      }
+    ],
+    "name": "getEscrowProfile",
+    "outputs": [
+      {
+        "internalType": "bytes",
+        "name": "_counterparty",
+        "type": "bytes"
       }
     ],
     "stateMutability": "view",
@@ -5546,6 +5582,11 @@
             "internalType": "bool",
             "name": "nullified",
             "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "nullifiedBeforeSettlement",
+            "type": "bool"
           }
         ],
         "internalType": "struct ICspInstructions.InstructionRecord",
@@ -5634,11 +5675,6 @@
       {
         "components": [
           {
-            "internalType": "bool",
-            "name": "exists",
-            "type": "bool"
-          },
-          {
             "internalType": "uint64",
             "name": "sequencePosition",
             "type": "uint64"
@@ -5661,6 +5697,11 @@
           {
             "internalType": "uint32",
             "name": "paymentCount",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeReferenceHeight",
             "type": "uint32"
           },
           {
@@ -6402,54 +6443,6 @@
         "internalType": "struct WalletAccount",
         "name": "_account",
         "type": "tuple"
-      }
-    ],
-    "name": "getSettledBatches",
-    "outputs": [
-      {
-        "components": [
-          {
-            "internalType": "uint64",
-            "name": "fromPaymentId",
-            "type": "uint64"
-          },
-          {
-            "internalType": "uint64",
-            "name": "toPaymentId",
-            "type": "uint64"
-          },
-          {
-            "internalType": "uint64",
-            "name": "sequencePosition",
-            "type": "uint64"
-          }
-        ],
-        "internalType": "struct ICspQueue.SettledBatch[]",
-        "name": "_batches",
-        "type": "tuple[]"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "sourceId",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "string",
-            "name": "accountAddress",
-            "type": "string"
-          }
-        ],
-        "internalType": "struct WalletAccount",
-        "name": "_account",
-        "type": "tuple"
       },
       {
         "internalType": "uint64",
@@ -6691,6 +6684,11 @@
             "type": "uint64"
           },
           {
+            "internalType": "bytes",
+            "name": "tokenId",
+            "type": "bytes"
+          },
+          {
             "internalType": "string",
             "name": "destination",
             "type": "string"
@@ -6704,37 +6702,6 @@
         "internalType": "struct IXrpEscrows.XrpEscrowTerms",
         "name": "_terms",
         "type": "tuple"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "sourceId",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "string",
-            "name": "accountAddress",
-            "type": "string"
-          }
-        ],
-        "internalType": "struct WalletAccount",
-        "name": "_account",
-        "type": "tuple"
-      }
-    ],
-    "name": "getXrpEscrowProfile",
-    "outputs": [
-      {
-        "internalType": "string",
-        "name": "_destination",
-        "type": "string"
       }
     ],
     "stateMutability": "view",
@@ -7902,36 +7869,6 @@
   {
     "inputs": [
       {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "sourceId",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "string",
-            "name": "accountAddress",
-            "type": "string"
-          }
-        ],
-        "internalType": "struct WalletAccount",
-        "name": "_account",
-        "type": "tuple"
-      },
-      {
-        "internalType": "bytes",
-        "name": "_counterpartyPubKey",
-        "type": "bytes"
-      }
-    ],
-    "name": "setBtcEscrowProfile",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
         "internalType": "bytes32",
         "name": "_sourceId",
         "type": "bytes32"
@@ -7960,6 +7897,36 @@
       }
     ],
     "name": "setCspSourceSettings",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      },
+      {
+        "internalType": "bytes",
+        "name": "_counterparty",
+        "type": "bytes"
+      }
+    ],
+    "name": "setEscrowProfile",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -8177,36 +8144,6 @@
       }
     ],
     "name": "setSourcesEnabled",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "sourceId",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "string",
-            "name": "accountAddress",
-            "type": "string"
-          }
-        ],
-        "internalType": "struct WalletAccount",
-        "name": "_account",
-        "type": "tuple"
-      },
-      {
-        "internalType": "string",
-        "name": "_destination",
-        "type": "string"
-      }
-    ],
-    "name": "setXrpEscrowProfile",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
