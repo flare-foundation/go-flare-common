@@ -86,6 +86,12 @@ const (
 	// the escrow, how the escrow ended (rescued by the counterparty or
 	// reclaimed by the wallet).
 	WalletOperationStatus AttestationType = "WalletOperationStatus"
+	// BtcFeeReference proves the reference fee rate R of a Bitcoin source over
+	// the window of blocks ending at a named block — the same R a CSP proposal's
+	// fee is judged and scored against (pkg/btc/feeref). Anyone may request it
+	// to refresh the source's latest fee reference on the WalletPayments diamond
+	// (recordBtcFeeReference) when no proposal has moved it recently.
+	BtcFeeReference AttestationType = "BtcFeeReference"
 )
 
 var attestationTypes = []AttestationType{
@@ -98,6 +104,7 @@ var attestationTypes = []AttestationType{
 	WalletDeposit,
 	BtcWalletAddress,
 	WalletOperationStatus,
+	BtcFeeReference,
 }
 
 // i-th method correspond to a method in TeeDataConnectorStruct interface whose
@@ -112,6 +119,7 @@ var attestationTypeMethods = []string{
 	"walletDeposit",
 	"btcWalletAddress",
 	"walletOperationStatus",
+	"btcFeeReference",
 }
 
 type AttestationArguments struct {

@@ -46,7 +46,7 @@ func TestMessageArguments(t *testing.T) {
 	require.Error(t, err)
 
 	roundTrips(t, walletpayments.MessageArguments[op.EscrowCreate], walletpayments.IXrpEscrowsXrpEscrowCreateMessage{
-		WalletId: [32]byte{1}, TeeIdKeyIdPairs: pairs, Destination: "d",
+		WalletId: [32]byte{1}, TeeIdKeyIdPairs: pairs, Destination: "d", TokenId: []byte{},
 		Amount: big.NewInt(10), MaxFee: big.NewInt(1), CancelAfter: 100, PaymentId: 3,
 	})
 }

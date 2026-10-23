@@ -75,6 +75,10 @@ func TestEveryRegisteredTypeEncodes(t *testing.T) {
 			IWalletOperationStatusRequestBody{},
 			IWalletOperationStatusResponseBody{Amount: big.NewInt(0), TransactionFee: big.NewInt(0)},
 		},
+		BtcFeeReference: {
+			IBtcFeeReferenceRequestBody{},
+			IBtcFeeReferenceResponseBody{},
+		},
 	}
 
 	require.Len(t, bodies, len(attestationTypes),
@@ -305,4 +309,17 @@ func bitcoinScore(payments, poolImprovement, height, feeTerm uint64) *big.Int {
 	s.Or(s, new(big.Int).Lsh(new(big.Int).SetUint64(poolImprovement+255), 64))
 	s.Or(s, new(big.Int).Lsh(new(big.Int).SetUint64(height), 32))
 	return s.Or(s, new(big.Int).SetUint64(0xFFFFFFFF-feeTerm))
+}
+
+// TestBtcFeeReferenceBodiesRoundTrip pins the fee reference type's bodies: the
+// block a requester names and the rate R the verifiers return for it.
+func TestBtcFeeReferenceBodiesRoundTrip(t *testing.T) {
+	args, ok := AttestationTypeArguments[BtcFeeReference]
+	require.True(t, ok, "BtcFeeReference is not registered")
+
+	req := IBtcFeeReferenceRequestBody{BlockHash: [32]byte{0xab, 0x01}, Height: 912345}
+	require.Equal(t, req, roundTrip[IBtcFeeReferenceRequestBody](t, args.Request, req))
+
+	resp := IBtcFeeReferenceResponseBody{RateSatPerKvB: 12_345}
+	require.Equal(t, resp, roundTrip[IBtcFeeReferenceResponseBody](t, args.Response, resp))
 }
