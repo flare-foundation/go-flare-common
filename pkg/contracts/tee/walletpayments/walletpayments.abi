@@ -16,6 +16,11 @@
   },
   {
     "inputs": [],
+    "name": "AccountIndexHardened",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "AccountIndexMismatch",
     "type": "error"
   },
