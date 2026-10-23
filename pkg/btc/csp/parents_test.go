@@ -73,6 +73,7 @@ func withParents(t *testing.T) (csp.Envelope, []*wire.MsgTx) {
 
 // fetcher serves txs by txid as getrawtransaction does, witness included.
 func fetcher(t *testing.T, txs ...*wire.MsgTx) func(chainhash.Hash) ([]byte, error) {
+	t.Helper()
 	byID := map[chainhash.Hash][]byte{}
 	for _, tx := range txs {
 		byID[tx.TxHash()] = serialize(t, tx, true)
@@ -145,7 +146,7 @@ func TestCheckParentsRefusesABundleThatIsNotTheParents(t *testing.T) {
 		"witness serialization": bundleOf(t, a, serialize(t, parents[1], true)),
 		"tampered":              bundleOf(t, a, tampered),
 		"trailing byte":         bundleOf(t, a, append(append([]byte(nil), b...), 0x00)),
-		"not ABI":               []byte{0x01, 0x02},
+		"not ABI":               {0x01, 0x02},
 		"trailing word":         append(bundleOf(t, a, b), make([]byte, 32)...),
 	}
 	for name, bundle := range cases {
