@@ -214,8 +214,8 @@ func DeriveAccountXpubs(
 // one network's keys from another's.
 // The message reads as a predicate of its subject ("key 0 is …").
 func requireWalletLevel(key *hdkeychain.ExtendedKey, coin uint32, params *chaincfg.Params) error {
-	if d := key.Depth(); d != 2 {
-		return fmt.Errorf("at BIP-32 depth %d, want the wallet level, depth 2 (m/87'/coin')", d)
+	if d := key.Depth(); d != WalletKeyDepth {
+		return fmt.Errorf("at BIP-32 depth %d, want the wallet level, depth %d (m/87'/coin')", d, WalletKeyDepth)
 	}
 	if ci, want := key.ChildIndex(), hdkeychain.HardenedKeyStart+coin; ci != want {
 		return fmt.Errorf("published under child number %d, not coin %d' (%d): the wallet-level key on %s is m/87'/%d'",

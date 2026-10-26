@@ -80,7 +80,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -101,10 +100,6 @@ const (
 	KindEscrowCreate
 	KindEscrowReclaim
 )
-
-// parentXpubDepth is the depth of the published wallet-level key m/87'/coin'.
-// Only at this depth is a key's child number its coin type.
-const parentXpubDepth = 2
 
 // MaxInputs bounds the input array so a malformed envelope cannot be used to
 // force unbounded work in a verifier. A TRUC batch is capped at 10,000 vB,
@@ -391,67 +386,17 @@ func (e Envelope) validateSigners() error {
 	return nil
 }
 
-// CoinType returns the SLIP-44 coin type the envelope's keys agree on.
+// CoinType returns the SLIP-44 coin type the envelope's keys agree on
+// (account.WalletKeysCoinType).
 //
 // There is no field for it: a key at m/87'/coin' names its coin in its own
-// child number, which the signer's BIP-32 library wrote when it generated the
-// key. Every key must be the 78-byte serialization of a public extended key
-// (account.ParseSerializedXpub; Base58Check text is refused), at depth 2,
-// naming the same hardened coin with the version bytes of that coin — xpub for
-// 0, tpub for 1. Any other coin is refused until something supports it.
-//
-// The child number is a label, not a proof: it does not enter child
-// derivation, so a key with a rewritten one still derives. It is trustworthy
-// here because the verifier requires the keys to equal the registry's — what
-// the signers themselves published — and a signer signs only when its own key
-// is among them.
-//
-// Consumers call this rather than parsing the keys themselves.
+// child number. That label is trustworthy here because the verifier requires
+// the keys to equal the registry's — what the signers themselves published —
+// and a signer signs only when its own key is among them.
 func (e Envelope) CoinType() (uint32, error) {
-	if len(e.PublicKeys) == 0 {
-		return 0, errors.New("envelope names no signers, so no coin type")
-	}
-	var coin uint32
-	for i, k := range e.PublicKeys {
-		c, err := walletKeyCoinType(k)
-		if err != nil {
-			return 0, fmt.Errorf("reading the coin of publicKeys[%d]: %w", i, err)
-		}
-		if i == 0 {
-			coin = c
-			continue
-		}
-		if c != coin {
-			return 0, fmt.Errorf("the keys disagree on the coin: publicKeys[0] is m/87'/%d', publicKeys[%d] is m/87'/%d'",
-				coin, i, c)
-		}
-	}
-	return coin, nil
-}
-
-// walletKeyCoinType reads the coin a wallet-level key names, and requires the
-// key's version bytes to be that coin's public ones.
-func walletKeyCoinType(k []byte) (uint32, error) {
-	// The serialization has one spelling, so the registry's bytes and the
-	// envelope's compare byte for byte.
-	key, err := account.ParseSerializedXpub(k)
+	coin, err := account.WalletKeysCoinType(e.PublicKeys)
 	if err != nil {
-		return 0, fmt.Errorf("parsing: %w", err)
-	}
-	if d := key.Depth(); d != parentXpubDepth {
-		return 0, fmt.Errorf("at depth %d, want %d (m/87'/coin')", d, parentXpubDepth)
-	}
-	child := key.ChildIndex()
-	if child < hdkeychain.HardenedKeyStart {
-		return 0, fmt.Errorf("child number %d is not hardened; the wallet level is m/87'/coin'", child)
-	}
-	coin := child - hdkeychain.HardenedKeyStart
-	params, err := account.KeyParamsForCoinType(coin)
-	if err != nil {
-		return 0, fmt.Errorf("coin type %d (child number %#x) is not supported", coin, child)
-	}
-	if !account.HasPublicVersion(key, params) {
-		return 0, fmt.Errorf("version bytes do not match coin type %d", coin)
+		return 0, fmt.Errorf("publicKeys: %w", err)
 	}
 	return coin, nil
 }

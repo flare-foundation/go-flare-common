@@ -4,9 +4,75 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/txscript"
 )
+
+// WalletKeyDepth is the BIP-32 depth of a published wallet-level key
+// m/87'/coin'. Only at this depth is a key's child number its coin type.
+const WalletKeyDepth = 2
+
+// WalletKeysCoinType returns the SLIP-44 coin type a wallet's published keys
+// agree on.
+//
+// A key at m/87'/coin' names its coin in its own child number, which the
+// signer's BIP-32 library wrote when it generated the key. Every key must be
+// the 78-byte serialization of a public extended key (ParseSerializedXpub;
+// Base58Check text is refused), at WalletKeyDepth, naming the same hardened
+// coin with the version bytes of that coin — xpub for 0, tpub for 1. Any other
+// coin is refused until something supports it.
+//
+// The child number is a label, not a proof: it does not enter child
+// derivation, so a key with a rewritten one still derives. It is trustworthy
+// only where the keys are the registry's — what the signers themselves
+// published — which is why ValidateSigners still checks them against the
+// network the caller expects.
+func WalletKeysCoinType(keys [][]byte) (uint32, error) {
+	if len(keys) == 0 {
+		return 0, errors.New("no keys, so no coin type")
+	}
+	var coin uint32
+	for i, k := range keys {
+		c, err := walletKeyCoinType(k)
+		if err != nil {
+			return 0, fmt.Errorf("reading the coin of key %d: %w", i, err)
+		}
+		if i == 0 {
+			coin = c
+			continue
+		}
+		if c != coin {
+			return 0, fmt.Errorf("the keys disagree on the coin: key 0 is m/87'/%d', key %d is m/87'/%d'", coin, i, c)
+		}
+	}
+	return coin, nil
+}
+
+// walletKeyCoinType reads the coin a wallet-level key names, and requires the
+// key's version bytes to be that coin's public ones.
+func walletKeyCoinType(serialized []byte) (uint32, error) {
+	key, err := ParseSerializedXpub(serialized)
+	if err != nil {
+		return 0, fmt.Errorf("parsing: %w", err)
+	}
+	if d := key.Depth(); d != WalletKeyDepth {
+		return 0, fmt.Errorf("at depth %d, want %d (m/87'/coin')", d, WalletKeyDepth)
+	}
+	child := key.ChildIndex()
+	if child < hdkeychain.HardenedKeyStart {
+		return 0, fmt.Errorf("child number %d is not hardened; the wallet level is m/87'/coin'", child)
+	}
+	coin := child - hdkeychain.HardenedKeyStart
+	params, err := KeyParamsForCoinType(coin)
+	if err != nil {
+		return 0, fmt.Errorf("coin type %d (child number %#x) is not supported", coin, child)
+	}
+	if !HasPublicVersion(key, params) {
+		return 0, fmt.Errorf("version bytes do not match coin type %d", coin)
+	}
+	return coin, nil
+}
 
 // ValidateSigners checks a wallet's signer set as the chain carries it: its
 // published wallet-level keys, each the 78-byte BIP-32 serialization

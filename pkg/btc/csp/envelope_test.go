@@ -770,7 +770,7 @@ func TestInstructionKinds(t *testing.T) {
 func TestValidateRefusesAKeyOffTheCurve(t *testing.T) {
 	e := sample()
 	e.PublicKeys[0] = withBytesAt(e.PublicKeys[0], 46, bytes.Repeat([]byte{0xff}, 32)...) // x above the field prime
-	assert.ErrorContains(t, e.Validate(), "publicKeys[0]: parsing")
+	assert.ErrorContains(t, e.Validate(), "publicKeys: reading the coin of key 0: parsing")
 }
 
 // contractsPackageVector is flare-smart-contracts-v2's BtcEnvelope vector
