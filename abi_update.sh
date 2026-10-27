@@ -42,6 +42,7 @@ CONTRACTS=(
   "fdc2/implementation/Fdc2Hub.sol/Fdc2Hub.json"
   "fdc2/implementation/Fdc2RequestFeeConfigurations.sol/Fdc2RequestFeeConfigurations.json"
   "tee/interface/IIWalletPayments.sol/IIWalletPayments.json"
+  "tee/interface/IICustodianWalletManager.sol/IICustodianWalletManager.json"
 )
 
 STRUCTS=(
