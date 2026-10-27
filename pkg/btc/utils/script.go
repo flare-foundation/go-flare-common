@@ -21,3 +21,17 @@ func P2WSHAddress(witnessScript []byte, params *chaincfg.Params) (btcutil.Addres
 	h := sha256.Sum256(witnessScript)
 	return btcutil.NewAddressWitnessScriptHash(h[:], params)
 }
+
+// AddMultisig appends the k-of-n multisig OP_k <keys...> OP_n
+// OP_CHECKMULTISIG to b, the keys in the order given, and returns b.
+//
+// AddInt64 pushes k and n as OP_1..OP_16 up to 16 and as minimal script
+// numbers from 17 to 20, both canonical for OP_CHECKMULTISIG; OP_1-1+x would
+// be another opcode above 16 (0x61 is OP_NOP) and make the script unspendable.
+func AddMultisig(b *txscript.ScriptBuilder, threshold int, keys [][]byte) *txscript.ScriptBuilder {
+	b.AddInt64(int64(threshold))
+	for _, key := range keys {
+		b.AddData(key)
+	}
+	return b.AddInt64(int64(len(keys))).AddOp(txscript.OP_CHECKMULTISIG)
+}

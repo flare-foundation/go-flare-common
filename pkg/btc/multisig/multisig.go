@@ -21,7 +21,6 @@ import (
 
 	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
-	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
 // ErrNotEnoughSignatures means some input has fewer than k verified signatures.
@@ -70,23 +69,20 @@ func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decoding the proposal's transaction: %w", err)
 	}
-	if len(tx.TxIn) != len(env.Inputs) {
-		return nil, fmt.Errorf("transaction has %d inputs but the envelope describes %d",
-			len(tx.TxIn), len(env.Inputs))
+	// SigHashes holds the transaction to the envelope's inputs, so every
+	// index below names the same input in both.
+	sigHashes, err := env.SigHashes()
+	if err != nil {
+		return nil, fmt.Errorf("computing the input sighashes: %w", err)
 	}
 	ins, err := env.InputScripts()
 	if err != nil {
 		return nil, fmt.Errorf("deriving the input scripts: %w", err)
 	}
 
-	h := utils.NewWitnessSigHasher(tx)
 	k := int(env.Threshold)
 	for i, in := range env.Inputs {
-		sigHash, err := h.SigHash(i, ins[i].WitnessScript, in.ValueSat)
-		if err != nil {
-			return nil, err
-		}
-		bySlot, refused := verifiedSlots(i, sigHash, ins[i].SignerKeys, answers)
+		bySlot, refused := verifiedSlots(i, sigHashes[i], ins[i].SignerKeys, answers)
 		if len(bySlot) < k {
 			short := fmt.Errorf("%w: input %d has %d, needs %d", ErrNotEnoughSignatures, i, len(bySlot), k)
 			return nil, errors.Join(append([]error{short}, refused...)...)

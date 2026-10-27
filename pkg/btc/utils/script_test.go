@@ -37,3 +37,23 @@ func TestP2WSHAddress(t *testing.T) {
 		require.True(t, bytes.Equal(want, got), "%s: %s pays %x, want %x", params.Name, addr, got, want)
 	}
 }
+
+// AddMultisig writes OP_k, the keys, OP_n and OP_CHECKMULTISIG, with k and n
+// above 16 as minimal script numbers rather than an opcode past OP_16.
+func TestAddMultisig(t *testing.T) {
+	key := bytes.Repeat([]byte{0x02}, 33)
+	got, err := utils.AddMultisig(txscript.NewScriptBuilder(), 2, [][]byte{key, key, key}).Script()
+	require.NoError(t, err)
+	want := append(append(append(append([]byte{txscript.OP_2, txscript.OP_DATA_33}, key...), txscript.OP_DATA_33), key...), txscript.OP_DATA_33)
+	want = append(append(want, key...), txscript.OP_3, txscript.OP_CHECKMULTISIG)
+	require.Equal(t, want, got)
+
+	keys := make([][]byte, 17)
+	for i := range keys {
+		keys[i] = key
+	}
+	got, err = utils.AddMultisig(txscript.NewScriptBuilder(), 17, keys).Script()
+	require.NoError(t, err)
+	require.Equal(t, []byte{txscript.OP_DATA_1, 17}, got[:2])
+	require.Equal(t, []byte{txscript.OP_DATA_1, 17, txscript.OP_CHECKMULTISIG}, got[len(got)-3:])
+}

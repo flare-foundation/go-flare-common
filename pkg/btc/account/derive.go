@@ -35,6 +35,8 @@ import (
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/txscript"
+
+	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
 // Chain selects between the external (receive) and internal (change)
@@ -139,19 +141,7 @@ func DeriveScript(
 	}
 
 	// OP_k <sorted[0]> ... <sorted[n-1]> OP_n OP_CHECKMULTISIG
-	//
-	// AddInt64 picks OP_1..OP_16 for k and n in 1..16 and a minimal scriptNum
-	// push for 17..20, both canonical for CHECKMULTISIG. A naive
-	// byte(OP_1-1+x) encoding would emit OP_NOP (0x61) for x=17 and produce an
-	// unspendable script.
-	builder := txscript.NewScriptBuilder()
-	builder.AddInt64(int64(threshold))
-	for _, pk := range pubKeys {
-		builder.AddData(pk)
-	}
-	builder.AddInt64(int64(len(pubKeys)))
-	builder.AddOp(txscript.OP_CHECKMULTISIG)
-	witnessScript, err := builder.Script()
+	witnessScript, err := utils.AddMultisig(txscript.NewScriptBuilder(), threshold, pubKeys).Script()
 	if err != nil {
 		return nil, nil, fmt.Errorf("building the multisig script: %w", err)
 	}

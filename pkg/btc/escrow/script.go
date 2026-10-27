@@ -9,6 +9,8 @@ import (
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
+
+	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
 // minExpiresAt is the smallest ExpiresAt. CHECKLOCKTIMEVERIFY reads smaller
@@ -90,13 +92,7 @@ func Script(t Terms, keys [][]byte, threshold int) ([]byte, error) {
 	// The timeout path: and_v(v:after(T), multi(k, keys...)).
 	b.AddOp(txscript.OP_ELSE)
 	b.AddInt64(int64(t.ExpiresAt)).AddOp(txscript.OP_CHECKLOCKTIMEVERIFY).AddOp(txscript.OP_VERIFY)
-	// AddInt64 pushes k and n above 16 as minimal script numbers; OP_1-1+k
-	// would be another opcode there.
-	b.AddInt64(int64(threshold))
-	for _, key := range keys {
-		b.AddData(key)
-	}
-	b.AddInt64(int64(len(keys))).AddOp(txscript.OP_CHECKMULTISIG)
+	utils.AddMultisig(b, threshold, keys)
 
 	b.AddOp(txscript.OP_ENDIF)
 	return b.Script()
