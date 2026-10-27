@@ -61,6 +61,12 @@ func TestEnvelopePackageAndSigner(t *testing.T) {
 	assert.ErrorContains(t, err, "as its proposer", "an envelope naming another proposer")
 	_, err = e.Package(sig[:csp.ProposerSigLen-1])
 	assert.ErrorContains(t, err, "signature must be 65 bytes")
+
+	// V is crypto.Sign's 0 or 1; the Ethereum form 27 or 28 recovers no one.
+	eth := append([]byte{}, sig...)
+	eth[csp.ProposerSigLen-1] += 27
+	_, err = e.Signer(eth, testChainID)
+	assert.Error(t, err, "a signature with V in Ethereum's form")
 }
 
 // boundPair returns a published package and the instruction that decided on it.

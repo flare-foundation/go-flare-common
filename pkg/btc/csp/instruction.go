@@ -47,7 +47,8 @@ func DecodeInstruction(b []byte) (Instruction, error) {
 }
 
 // ProposerSigLen is [R || S || V]: fixed width, so a package splits without a
-// length prefix.
+// length prefix. V is the recovery id as go-ethereum's crypto.Sign writes it,
+// 0 or 1 — not Ethereum's 27 or 28, which no signer recovers (Signer).
 const ProposerSigLen = 65
 
 // ErrUnsignedPackage is a proposal package that does not end in the proposer's

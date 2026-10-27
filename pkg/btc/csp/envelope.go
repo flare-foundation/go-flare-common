@@ -73,6 +73,15 @@
 // The escrow terms (escrow.Terms) carry no timeout coordinates: an escrow's
 // timeout path is always the wallet's k-of-n at (escrow.TimeoutChain,
 // escrow.TimeoutIndex), so a field for them could only ever hold that constant.
+//
+// # The numbers every party must agree on
+//
+// The same reasoning holds for what is computed FROM an envelope, and those
+// computations live here too: the vsize its fee rate is judged by
+// (JudgedVsize), the score its proposal ranks by (ScoreWith, Score), and the id
+// the channel dispatches its attempt under (InstructionID, OpCommandOf). The
+// proposer predicts each, every verifier attests or checks it, and a
+// disagreement surfaces only as a lost round or an unanswered dispatch.
 package csp
 
 import (
@@ -154,7 +163,11 @@ type FeeReference = tee.IBtcParamsBtcFeeReference
 //     ESCROW_RECLAIM spends, and is zero (escrow.IsZero) for every payment and
 //     every consolidation. A signer builds the escrow script from these terms
 //     and the envelope's signer set (escrow.Script), never from a script the
-//     proposal supplies.
+//     proposal supplies. Validate checks only that an escrow input has terms
+//     and that terms carry a 33-byte counterparty key; it does not hold the
+//     terms to the kind — that terms are zero for a payment or a
+//     consolidation, or that an escrow input appears only in a reclaim. That
+//     is the verifier's check, against the instruction the chain records.
 //   - PublicKeys are the wallet's n published keys at m/87'/coin', exactly as
 //     the registry publishes them (the 78-byte BIP-32 serialization), in
 //     REGISTRY order. Order
