@@ -29,6 +29,15 @@ type Score struct {
 // scoreBits is the width of the channel's score.
 const scoreBits = 96
 
+// RuleVersion1 is the score rule this package implements; ScoreWith is its
+// packing.
+const RuleVersion1 uint8 = 1
+
+// ErrRuleVersion is returned for a source ruleVersion this package does not
+// implement: a score packed under one rule must never be compared under
+// another.
+var ErrRuleVersion = errors.New("unsupported score ruleVersion")
+
 // The field widths and offsets of ruleVersion 1's packing. How the
 // improvement term is offset and bounded is part of the rule, not a parameter
 // (IBtcParams): the offset has to hold whatever change allowance an owner
@@ -134,8 +143,8 @@ func (s Score) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
 // (getBtcParams). Everything else — the lexicographic order, the field
 // widths, the offset — is the rule ruleVersion 1 names.
 type ScoreParams struct {
-	// RuleVersion is the source's ruleVersion. Rule 1 is the only rule; a
-	// caller refuses any other before it scores.
+	// RuleVersion is the source's ruleVersion. Rule 1 is the only rule;
+	// ScoreWith refuses any other (ErrRuleVersion).
 	RuleVersion uint8
 	// FeeTargetBIPS is the fee rate the fee term prefers, in basis points of
 	// the proposal's reference rate R.
@@ -173,9 +182,15 @@ type ScoreParams struct {
 // verifier admits; they keep the function total, so a count outside that
 // domain cannot spill into the field above.
 //
-// It is a pure function of the values every party reads off one proposal — no
-// clocks, no node state — so every computation of it agrees.
-func ScoreWith(p ScoreParams, paymentsDelivered uint64, inputsConsumed, changeOutputsCreated int64, feeTerm uint64) Score {
+// It refuses any ruleVersion but RuleVersion1 (ErrRuleVersion): the packing IS
+// the rule, so scoring under a rule this package does not implement would rank
+// a proposal by a number no verifier attests. Past the version it is a pure
+// function of the values every party reads off one proposal — no clocks, no
+// node state — so every computation of it agrees.
+func ScoreWith(p ScoreParams, paymentsDelivered uint64, inputsConsumed, changeOutputsCreated int64, feeTerm uint64) (Score, error) {
+	if p.RuleVersion != RuleVersion1 {
+		return Score{}, fmt.Errorf("%w: %d (this package implements rule %d)", ErrRuleVersion, p.RuleVersion, RuleVersion1)
+	}
 	payments := min(paymentsDelivered, maxPaymentsDelivered)
 	charged := max(changeOutputsCreated-int64(p.FreeChangeOutputs), 0)
 	improvement := min(max(inputsConsumed-charged+improvementOffset, 0), maxImprovement)
@@ -185,7 +200,7 @@ func ScoreWith(p ScoreParams, paymentsDelivered uint64, inputsConsumed, changeOu
 	return Score{
 		hi: uint32(payments)<<shiftPayments | uint32(improvement),
 		lo: maxFeeTerm - fee,
-	}
+	}, nil
 }
 
 // FeeTerm is ruleVersion 1's fee term for a proposal paying feePaid at vsize

@@ -3,6 +3,7 @@ package account
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/wire"
@@ -50,13 +51,13 @@ func CoinTypeFor(params *chaincfg.Params) (uint32, error) {
 
 // NetworksForCoinType returns the networks of a coin type, the one its keys are
 // handled with first. An address of the coin type may be encoded for any of
-// them. The returned slice must not be modified.
+// them. The slice is a copy, the caller's to keep.
 func NetworksForCoinType(coinType uint32) ([]*chaincfg.Params, error) {
 	nets, ok := coinNetworks[coinType]
 	if !ok {
 		return nil, fmt.Errorf("coin type %d is not supported", coinType)
 	}
-	return nets, nil
+	return slices.Clone(nets), nil
 }
 
 // KeyParamsForCoinType returns the parameters a coin type's keys are derived

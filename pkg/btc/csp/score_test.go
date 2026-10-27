@@ -30,6 +30,28 @@ func loadScoreVectors(t *testing.T) []scoreVector {
 	return vectors
 }
 
+// rule1 scores p's values under RuleVersion1, failing the test on an error:
+// these tests exercise the packing, and the version check has its own test.
+func rule1(t *testing.T, p ScoreParams, payments uint64, inputs, change int64, feeTerm uint64) Score {
+	t.Helper()
+	p.RuleVersion = RuleVersion1
+	s, err := ScoreWith(p, payments, inputs, change, feeTerm)
+	require.NoError(t, err)
+	return s
+}
+
+// ScoreWith is ruleVersion 1 and refuses to pack under any other: a score
+// packed under an unknown rule would rank a proposal by a number no verifier
+// attests.
+func TestScoreWithRefusesOtherRuleVersions(t *testing.T) {
+	for _, v := range []uint8{0, 2, 255} {
+		_, err := ScoreWith(ScoreParams{RuleVersion: v}, 1, 1, 1, 1)
+		assert.ErrorIs(t, err, ErrRuleVersion, "ruleVersion %d", v)
+	}
+	_, err := ScoreWith(ScoreParams{RuleVersion: RuleVersion1}, 1, 1, 1, 1)
+	assert.NoError(t, err)
+}
+
 // The golden vectors are rule 1 with nothing free, as the btc-proposer
 // computed them before the score moved here.
 func TestScoreGoldenVectors(t *testing.T) {
@@ -37,7 +59,7 @@ func TestScoreGoldenVectors(t *testing.T) {
 		t.Run(v.Name, func(t *testing.T) {
 			want, ok := new(big.Int).SetString(v.ExpectedScore, 10)
 			require.True(t, ok, "expectedScore %q is not a decimal", v.ExpectedScore)
-			got := ScoreWith(ScoreParams{}, v.PaymentsDelivered, v.InputsConsumed, v.ChangeOutputsCreated, v.FeeTerm)
+			got := rule1(t, ScoreParams{}, v.PaymentsDelivered, v.InputsConsumed, v.ChangeOutputsCreated, v.FeeTerm)
 			assert.Zero(t, got.Big().Cmp(want), "got %s, want %s", got, want)
 			mid := new(big.Int).And(new(big.Int).Rsh(want, 32), big.NewInt(0xFFFFFFFF))
 			assert.Zero(t, mid.Sign(), "bits 32–63 carry %s, which rule 1 keeps zero", mid)
@@ -58,7 +80,7 @@ func TestScoreOrdering(t *testing.T) {
 	score := func(name string) Score {
 		v, ok := byName[name]
 		require.True(t, ok, "vector %q not found", name)
-		return ScoreWith(ScoreParams{}, v.PaymentsDelivered, v.InputsConsumed, v.ChangeOutputsCreated, v.FeeTerm)
+		return rule1(t, ScoreParams{}, v.PaymentsDelivered, v.InputsConsumed, v.ChangeOutputsCreated, v.FeeTerm)
 	}
 	assert.Positive(t, score("ordering-payments-dominate-a").Cmp(score("ordering-payments-dominate-b")))
 	assert.Positive(t, score("ordering-improvement-dominates-fee-a").Cmp(score("ordering-improvement-dominates-fee-b")))
@@ -113,7 +135,7 @@ func TestScoreWithIsTheTranscription(t *testing.T) {
 	for _, free := range []uint8{0, 1, 4, 255} {
 		sp := ScoreParams{FreeChangeOutputs: free}
 		for _, v := range vectors {
-			got := ScoreWith(sp, uint64(v.payments), int64(v.inputs), int64(v.change), v.feeTerm)
+			got := rule1(t, sp, uint64(v.payments), int64(v.inputs), int64(v.change), v.feeTerm)
 			want := verifierScore(v.payments, v.inputs, v.change, v.feeTerm, free)
 			assert.Zero(t, got.Big().Cmp(want), "free %d, %+v: got %#x, want %#x", free, v, got.Big(), want)
 		}
@@ -124,9 +146,9 @@ func TestScoreWithIsTheTranscription(t *testing.T) {
 // and a fifth output is still charged.
 func TestFreeChangeOutputsMakeTheUsualSplitFree(t *testing.T) {
 	p := ScoreParams{FreeChangeOutputs: 4}
-	one := ScoreWith(p, 2, 6, 1, 1000)
-	four := ScoreWith(p, 2, 6, 4, 1000)
-	five := ScoreWith(p, 2, 6, 5, 1000)
+	one := rule1(t, p, 2, 6, 1, 1000)
+	four := rule1(t, p, 2, 6, 4, 1000)
+	five := rule1(t, p, 2, 6, 5, 1000)
 	assert.Equal(t, one, four)
 	assert.Positive(t, four.Cmp(five))
 	assert.Equal(t, uint32(6+255), four.hi&0xFFFF, "improvement is inputs − charged + 255")
@@ -148,7 +170,7 @@ func TestScoreWithOrdersAsTheUnboundedTerm(t *testing.T) {
 		term := func(b batch) int64 { return b.inputs - max(b.change-int64(free), 0) }
 		for _, a := range batches {
 			for _, b := range batches {
-				sa, sb := ScoreWith(p, 3, a.inputs, a.change, 700), ScoreWith(p, 3, b.inputs, b.change, 700)
+				sa, sb := rule1(t, p, 3, a.inputs, a.change, 700), rule1(t, p, 3, b.inputs, b.change, 700)
 				require.Equal(t, term(a) > term(b), sa.Cmp(sb) > 0, "free %d: %+v vs %+v", free, a, b)
 				require.Equal(t, term(a) == term(b), sa == sb, "free %d: %+v vs %+v", free, a, b)
 			}
@@ -159,12 +181,12 @@ func TestScoreWithOrdersAsTheUnboundedTerm(t *testing.T) {
 // Outside the domain a verifier scores, the improvement term stops at its
 // field's edges rather than spilling into the fields beside it.
 func TestScoreWithBoundsTheImprovementField(t *testing.T) {
-	high := ScoreWith(ScoreParams{}, 1, 1<<20, 0, 0)
+	high := rule1(t, ScoreParams{}, 1, 1<<20, 0, 0)
 	assert.Equal(t, uint32(0xFFFF), high.hi&0xFFFF)
 	assert.Equal(t, uint32(1), high.hi>>shiftPayments)
 	assert.Zero(t, high.lo>>32)
 
-	low := ScoreWith(ScoreParams{}, 1, 0, 1000, 0)
+	low := rule1(t, ScoreParams{}, 1, 0, 1000, 0)
 	assert.Zero(t, low.hi&0xFFFF)
 	assert.Equal(t, uint32(1), low.hi>>shiftPayments)
 }
@@ -184,7 +206,7 @@ func TestFeeTermRanksTheTargetFirst(t *testing.T) {
 	} {
 		assert.Equal(t, c.want, p.FeeTerm(c.fee, vsize, r), "fee %d", c.fee)
 	}
-	score := func(fee uint64) Score { return ScoreWith(p, 2, 4, 1, p.FeeTerm(fee, vsize, r)) }
+	score := func(fee uint64) Score { return rule1(t, p, 2, 4, 1, p.FeeTerm(fee, vsize, r)) }
 	assert.Positive(t, score(1000).Cmp(score(1100)))
 	assert.Positive(t, score(1100).Cmp(score(2000)))
 	assert.Positive(t, score(1000).Cmp(score(900)))
@@ -196,7 +218,7 @@ func TestFeeTermRanksTheTargetFirst(t *testing.T) {
 // Bits 32–63 are zero whatever the proposal.
 func TestScoreCarriesNoHeight(t *testing.T) {
 	p := ScoreParams{FeeTargetBIPS: 10_000}
-	for _, s := range []Score{ScoreWith(p, 3, 4, 1, 10_000), ScoreWith(p, 65535, 1<<20, 0, 0), ScoreWith(p, 0, 0, 255, 1<<40)} {
+	for _, s := range []Score{rule1(t, p, 3, 4, 1, 10_000), rule1(t, p, 65535, 1<<20, 0, 0), rule1(t, p, 0, 0, 255, 1<<40)} {
 		assert.Zero(t, s.lo>>32, "score %s", s)
 	}
 }
@@ -206,11 +228,11 @@ func TestScoreCarriesNoHeight(t *testing.T) {
 // newer block — CspProposals._contest with FEE_SCORE_BITS.
 func TestScoreOutscores(t *testing.T) {
 	p := ScoreParams{FeeTargetBIPS: 10_000}
-	leader := ScoreWith(p, 3, 4, 1, 10_000)
-	nearer := ScoreWith(p, 3, 4, 1, 10_000-1)
-	farther := ScoreWith(p, 3, 4, 1, 40_000)
-	morePayments := ScoreWith(p, 4, 4, 1, 1<<32-1)
-	fewerInputs := ScoreWith(p, 3, 3, 1, 10_000)
+	leader := rule1(t, p, 3, 4, 1, 10_000)
+	nearer := rule1(t, p, 3, 4, 1, 10_000-1)
+	farther := rule1(t, p, 3, 4, 1, 40_000)
+	morePayments := rule1(t, p, 4, 4, 1, 1<<32-1)
+	fewerInputs := rule1(t, p, 3, 3, 1, 10_000)
 	for _, tc := range []struct {
 		name       string
 		s          Score
@@ -247,7 +269,7 @@ func TestScoreBigRoundTrip(t *testing.T) {
 	assert.ErrorIs(t, func() error { _, err := ScoreFromBig(big.NewInt(-1)); return err }(), ErrScoreRange)
 	assert.Positive(t, Score{hi: 1}.Cmp(Score{lo: ^uint64(0)}), "the top 32 bits outrank the low 64")
 	assert.Equal(t, ScoreFromUint64(7), Score{lo: 7})
-	text, err := ScoreWith(ScoreParams{}, 1, 0, 0, 0).MarshalText()
+	text, err := rule1(t, ScoreParams{}, 1, 0, 0, 0).MarshalText()
 	require.NoError(t, err)
-	assert.Equal(t, ScoreWith(ScoreParams{}, 1, 0, 0, 0).String(), string(text))
+	assert.Equal(t, rule1(t, ScoreParams{}, 1, 0, 0, 0).String(), string(text))
 }

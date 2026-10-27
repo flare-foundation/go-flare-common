@@ -583,3 +583,13 @@ func TestDeriveScriptRejectsNTooLarge(t *testing.T) {
 		t.Fatal("expected error for n=21 (exceeds OP_CHECKMULTISIG limit of 20)")
 	}
 }
+
+// The chain is External or Internal; any other value is refused rather than
+// derived onto a path no wallet scans.
+func TestDeriveKeysRefusesAnUnknownChain(t *testing.T) {
+	params := &chaincfg.RegressionNetParams
+	xpubs := generateTestXpubs(t, params, 1)
+	if _, err := DeriveKeys(xpubs, Chain(2), 0, params); err == nil {
+		t.Error("expected error for chain 2")
+	}
+}

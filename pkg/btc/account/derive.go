@@ -60,9 +60,9 @@ const (
 // DeriveAccountXpubs and the package doc). The older BIP-44 leaf shape is also
 // accepted. Callers that hold the published parent xpubs derive the
 // account-level xpubs with DeriveAccountXpubs first.
-// The procedure applies CKDpub twice -- once for the chain (0 external,
-// 1 internal), once for the leaf index -- then BIP-67-sorts the resulting
-// compressed pubkeys.
+// The procedure applies CKDpub twice -- once for the chain (External or
+// Internal; any other value is refused), once for the leaf index -- then
+// BIP-67-sorts the resulting compressed pubkeys.
 //
 // params supplies only the extended-key version bytes the xpubs must carry,
 // so key parameters (csp.Envelope.KeyParams) suffice.
@@ -72,6 +72,12 @@ func DeriveKeys(
 	leafIndex uint32,
 	params *chaincfg.Params,
 ) ([][]byte, error) {
+	// The chain is protocol-bound: 0 external, 1 internal (BIP-44/87).
+	// Silently deriving any other value would put funds on paths no wallet
+	// scans.
+	if chain > Internal {
+		return nil, fmt.Errorf("chain %d is not the external (0) or internal (1) chain", chain)
+	}
 	// Bounded before deriving, so an oversized set costs no work: every
 	// script built from these keys lists them for OP_CHECKMULTISIG.
 	if len(xpubs) > txscript.MaxPubKeysPerMultiSig {

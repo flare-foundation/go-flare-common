@@ -61,3 +61,20 @@ func TestCoinTypeRefusesUnknownInput(t *testing.T) {
 		t.Fatal("coin type 2 was given key parameters")
 	}
 }
+
+// The returned slice is a copy: a caller that sorts or trims it does not
+// change the package's table for everyone after it.
+func TestNetworksForCoinTypeReturnsACopy(t *testing.T) {
+	a, err := NetworksForCoinType(CoinTypeTestnet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a[0] = nil
+	b, err := NetworksForCoinType(CoinTypeTestnet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b[0] != &chaincfg.TestNet3Params {
+		t.Fatalf("the table changed under a caller's edit: first network is %v", b[0])
+	}
+}
