@@ -32,8 +32,12 @@ func TestDustThresholdAtCoresDefault(t *testing.T) {
 		{"P2PKH", p2pkh(), 546},
 		{"P2SH", p2sh(), 540},
 	} {
-		assert.Equal(t, c.want, DustThreshold(c.script, 3000), c.name)
+		assert.Equal(t, c.want, DustThreshold(c.script, MinDustRelayFeeSatPerKvB), c.name)
 	}
+}
+
+func TestMinDustRelayFeeMatchesTheContract(t *testing.T) {
+	assert.Equal(t, uint16(3000), MinDustRelayFeeSatPerKvB)
 }
 
 // The threshold scales with the rate, floored, and a zero rate makes nothing

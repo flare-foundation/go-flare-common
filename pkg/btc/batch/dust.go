@@ -1,5 +1,11 @@
 package batch
 
+// MinDustRelayFeeSatPerKvB is the least dust relay fee the WalletPayments
+// contract admits in IBtcParams.BtcConsensusParams
+// (BTC_MIN_DUST_RELAY_FEE). It is Bitcoin Core's default dust relay fee, in
+// satoshis per 1000 virtual bytes.
+const MinDustRelayFeeSatPerKvB uint16 = 3000
+
 // DustThreshold is Bitcoin Core's IsDust threshold, in satoshis, for an output
 // paying pkScript at the dust relay fee dustRelayFeeSatPerKvB (sat per 1000
 // virtual bytes): an output worth less is dust.
