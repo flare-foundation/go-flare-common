@@ -157,6 +157,21 @@ func TestCheckParentsRefusesABundleThatIsNotTheParents(t *testing.T) {
 	}
 }
 
+// The bound is on the whole encoding, inclusive: one byte over is refused for
+// its size before it is decoded, and a bundle of exactly the bound is decoded
+// (and here refused only because it is not ABI).
+func TestCheckParentsBoundsTheBundle(t *testing.T) {
+	e, _ := withParents(t)
+	_, err := e.CheckParents(make([]byte, csp.MaxParentBundleSize+1))
+	require.ErrorIs(t, err, csp.ErrParentBundle)
+	assert.Contains(t, err.Error(), "exceeds")
+
+	_, err = e.CheckParents(make([]byte, csp.MaxParentBundleSize))
+	require.ErrorIs(t, err, csp.ErrParentBundle)
+	assert.NotContains(t, err.Error(), "exceeds")
+	assert.Equal(t, 16_777_216, csp.MaxParentBundleSize)
+}
+
 // A bundle that IS the parents but contradicts the envelope is the envelope's
 // fault: it does not wrap ErrParentBundle, so a consumer refuses instead of
 // fetching again.

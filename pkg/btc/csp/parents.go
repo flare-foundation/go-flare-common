@@ -45,6 +45,15 @@ import (
 // its 4,000,000 weight units.
 const MaxParentTxSize = 1_000_000
 
+// MaxParentBundleSize bounds a parent bundle: its whole canonical
+// abi.encode(bytes[]) encoding, offsets, lengths and padding included, is at
+// most 16 MiB. It is the one measurement every holder applies — the proposer
+// that serves the bundle, the collector that mirrors it, the Core Vault
+// collect backend and signer that check it — so a bundle one byte longer is
+// refused everywhere, and a producer that built one could never have it
+// served.
+const MaxParentBundleSize = 16 << 20
+
 // ErrParentBundle is a parent bundle that does not hold exactly the envelope's
 // parents in canonical form. The fault is in the bundle, not the envelope: a
 // consumer may fetch it again from another source. A bundle that does hold the
@@ -124,8 +133,8 @@ func (e Envelope) EncodeParents(fetch func(txid chainhash.Hash) ([]byte, error))
 // CheckParents holds a parent bundle to the envelope and returns, per input,
 // the output it spends as the parent states it.
 //
-// The bundle must be the canonical encoding of exactly the envelope's parents
-// in ParentTxids order, each in its canonical non-witness serialization and
+// The bundle must be at most MaxParentBundleSize bytes and the canonical
+// encoding of exactly the envelope's parents in ParentTxids order, each in its canonical non-witness serialization and
 // hashing to its txid; anything else wraps ErrParentBundle. Every input's
 // output must then exist, carry the input's declared ValueSat, and pay the
 // P2WSH of the witness script the input is signed over (InputScripts) — the
@@ -138,6 +147,9 @@ func (e Envelope) EncodeParents(fetch func(txid chainhash.Hash) ([]byte, error))
 func (e Envelope) CheckParents(bundle []byte) ([]PrevOut, error) {
 	if err := e.Validate(); err != nil {
 		return nil, err
+	}
+	if len(bundle) > MaxParentBundleSize {
+		return nil, fmt.Errorf("%w: %d bytes exceeds the %d-byte bound", ErrParentBundle, len(bundle), MaxParentBundleSize)
 	}
 	parents, err := abicoder.Decode[[][]byte](parentsArgument, bundle)
 	if err != nil {
