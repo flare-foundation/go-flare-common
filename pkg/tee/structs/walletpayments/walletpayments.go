@@ -14,38 +14,38 @@ var opCommands = []op.Command{
 	op.EscrowCreate,
 }
 
-// The i-th method is the one in the payments-struct interface whose sole input
-// is the message the account-based payment model emits with the i-th
-// opCommand: a payment and its reissue carry a PaymentInstructionMessage, an
-// XRPL escrow an XrpEscrowCreateMessage.
+// methods holds, for the i-th entry of opCommands, the struct-ABI method whose
+// sole input is the message emitted with that command: PaymentInstructionMessage
+// for a payment and its reissue, XrpEscrowCreateMessage for an XRPL escrow.
 var methods = []string{
 	"paymentInstructionMessageStruct",
 	"paymentInstructionMessageStruct",
 	"xrpEscrowCreateMessageStruct",
 }
 
-// MessageArguments are the messages of the account-based payment model, by the
-// command they are emitted with.
+// MessageArguments maps each command of the account-based payment model to the
+// ABI argument of the message emitted with it.
 var MessageArguments map[op.Command]abi.Argument
 
-// CspMessageArgument is the CspInstructionMessage that CSP settlement emits
-// with every command it dispatches. It is not in MessageArguments because the
-// account-based model emits different messages with the same commands.
+// CspMessageArgument is the ABI argument of the CspInstructionMessage that CSP
+// settlement emits with every command it dispatches. It is not in
+// MessageArguments, where the same commands map to account-based messages.
 var CspMessageArgument abi.Argument
 
-// BtcProposalCommitmentArgument is the BtcProposalCommitment a Bitcoin CSP
-// proposal commits to. With the proposal's fee reference
-// (BtcFeeReferenceArgument) it makes the proposal's chainCommitmentHash,
-// keccak256(abi.encode(commitment, feeReference)).
+// BtcProposalCommitmentArgument is the ABI argument of the BtcProposalCommitment
+// a Bitcoin CSP proposal commits to. The proposal's chainCommitmentHash is
+// keccak256(abi.encode(commitment, feeReference)), with feeReference encoded as
+// BtcFeeReferenceArgument.
 var BtcProposalCommitmentArgument abi.Argument
 
-// BtcFeeReferenceArgument is the BtcFeeReference a Bitcoin CSP proposal names:
-// the block its fee is judged against and that block's reference rate.
+// BtcFeeReferenceArgument is the ABI argument of the BtcFeeReference a Bitcoin
+// CSP proposal names: the block its fee is judged against and that block's
+// reference rate.
 var BtcFeeReferenceArgument abi.Argument
 
-// BtcConfirmedAttemptCommitmentArgument is the BtcConfirmedAttemptCommitment a
-// confirmed-attempt proposal commits to, whose keccak256(abi.encode(...)) is
-// the proposal's chainCommitmentHash.
+// BtcConfirmedAttemptCommitmentArgument is the ABI argument of the
+// BtcConfirmedAttemptCommitment a confirmed-attempt proposal commits to. The
+// proposal's chainCommitmentHash is keccak256(abi.encode(commitment)).
 var BtcConfirmedAttemptCommitmentArgument abi.Argument
 
 func init() {
@@ -69,7 +69,8 @@ func init() {
 	BtcConfirmedAttemptCommitmentArgument = structArgument(paymentsABI, "btcConfirmedAttemptCommitmentStruct")
 }
 
-// structArgument returns the sole input of the struct ABI's method name.
+// structArgument returns the first input of method name in a. It panics if a
+// has no such method.
 func structArgument(a *abi.ABI, name string) abi.Argument {
 	method, ok := a.Methods[name]
 	if !ok {

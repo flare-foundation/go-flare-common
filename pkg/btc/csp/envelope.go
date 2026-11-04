@@ -1,87 +1,17 @@
-// Package csp holds the canonical form of a Consensus-Sequenced Proposals
-// envelope: the object a proposer publishes to the DAL, the data providers vote
-// on, and the wallet's signers sign against.
+// Package csp encodes, hashes and checks Bitcoin CSP proposal packages: the envelope
+// (TeeStructs.BtcEnvelope), the confirmed-attempt proposal (TeeStructs.BtcConfirmedAttempt), their
+// chain commitments, and the settlement instruction that names a package (Instruction). It also
+// computes the values derived from an envelope's transaction: input scripts, sighashes, judged vsize
+// (JudgedVsize), score (ScoreWith), parent transactions, and the id an attempt is dispatched under
+// (InstructionID, OpCommandOf).
 //
-// Four independent components compute this hash — the proposer, the FDC2
-// verifier, the relay client and the signer. If any two of them compute it
-// differently the system does not fail loudly; it fails as a proposal that
-// never reaches threshold, or as a signer refusing to sign something the chain
-// already finalized. So the encoding lives here, once, and the consumers import
-// it rather than reimplement it.
-//
-// # Why abi.encode
-//
-// A hash commitment is only sound if the encoding is INJECTIVE: no two distinct
-// messages may produce the same bytes. abi.encode is injective for a fixed type
-// signature by construction — its head/tail scheme length-prefixes every
-// dynamic value and offsets every one of them. A hand-rolled layout can be
-// injective too, but only because its author was careful, and that care has to
-// be re-established by review every time a field is added. The classic failure
-// is in the same family: abi.encodePacked("a","bc") and abi.encodePacked("ab","c")
-// are the same bytes, so the hash cannot tell the two apart.
-//
-// # What is deliberately absent
-//
-// No Bitcoin address appears in an envelope in any form. bech32 is
-// case-insensitive but its checksum is not, so mixed-case and lowercase forms
-// hash differently, and the HRP differs by network — an ambiguity no encoding
-// removes, because the disagreement is about the value rather than its
-// serialization. Recipients live inside RawUnsignedTx as raw scriptPubKeys, and
-// the account is named by its hash (below), never by its address string.
-//
-// # The wallet's shape travels with the proposal
-//
-// The signer set — the wallet's n public keys and k — is carried in the
-// envelope, so every consumer reads it from the one object the chain
-// finalized. Provisioned
-// separately, the verifier would read the registry, the signers a key binding
-// and the facilitator its configuration, and the three copies would agree only
-// as long as nothing made them disagree.
-//
-// Carrying the keys does not let a proposer choose them. The FDC2 verifier
-// requires them to equal the registry's, so a proposal naming any other set
-// fails the vote; once it is finalized, the package hash binds exactly the set
-// the data providers checked. Inputs remain COORDINATES — every party still
-// derives each script itself, from these keys — which is what keeps a proposer
-// from supplying a script.
-//
-// The keys are carried exactly as the registry publishes them — for Bitcoin the
-// 78-byte BIP-32 serialization of each wallet-level key (account.SerializedXpubLen),
-// the bytes inside its Base58Check text without the checksum — the bytes the
-// BtcAccountConfigured attestation carries too, so every comparison with the
-// registry is byte for byte, and pkg/btc/account derives from them as they
-// are. The text form is for people and configurations
-// (account.SerializedXpubToText), never for the hash.
-//
-// There is no coin-type field. Each key is the wallet level m/87'/coin', and a
-// BIP-32 key records the index of its last derivation step in its own
-// serialization, so the coin is read out of the keys (CoinType). A separate
-// field would be a second copy of one fact, and a consistency check to keep
-// them equal.
-//
-// # The account in the chain's own terms
-//
-// The WalletPayments diamond keys a wallet by (registry, walletId) — a TEE
-// wallet and a custodian wallet live in different registries, and a walletId is
-// unique only within one — and an account by its hash,
-// keccak256(abi.encode(sourceId, accountAddress)), which is also the topic of
-// every account event. The envelope carries WalletRegistry and AccountHash, so
-// the finalized hash binds the account exactly as the chain stores it, and a
-// consumer that sees an event compares a topic rather than looking an account
-// up.
-//
-// The escrow terms (escrow.Terms) carry no timeout coordinates: an escrow's
-// timeout path is always the wallet's k-of-n at (escrow.TimeoutChain,
-// escrow.TimeoutIndex), so a field for them could only ever hold that constant.
-//
-// # The numbers every party must agree on
-//
-// The same reasoning holds for what is computed FROM an envelope, and those
-// computations live here too: the vsize its fee rate is judged by
-// (JudgedVsize), the score its proposal ranks by (ScoreWith, Score), and the id
-// the channel dispatches its attempt under (InstructionID, OpCommandOf). The
-// proposer predicts each, every verifier attests or checks it, and a
-// disagreement surfaces only as a lost round or an unanswered dispatch.
+// An envelope carries the wallet's public keys as the registry publishes them, the 78-byte BIP-32
+// serialization of each wallet-level key at m/87'/coin' (account.SerializedXpubLen), and they are
+// compared byte for byte; the Base58Check text form (account.SerializedXpubToText) is not part of
+// any encoding. The coin type is read from the keys (Envelope.CoinType). Transaction ids and block
+// hashes, Input.Txid included, are in internal byte order. An envelope contains no Bitcoin address:
+// recipients are scriptPubKeys inside RawUnsignedTx, and the account is named by WalletRegistry and
+// AccountHash.
 package csp
 
 import (
@@ -101,8 +31,8 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/tee"
 )
 
-// The kinds of a CSP instruction, numbered as the contract's
-// ICspInstructions.InstructionKind. An envelope's InstructionKind is one.
+// The kinds of a CSP instruction, numbered as the contract's ICspInstructions.InstructionKind. An
+// envelope's InstructionKind is one of them.
 const (
 	KindPayment uint8 = iota
 	KindConsolidation
@@ -110,91 +40,63 @@ const (
 	KindEscrowReclaim
 )
 
-// MaxInputs bounds the input array so a malformed envelope cannot be used to
-// force unbounded work in a verifier. A TRUC batch is capped at 10,000 vB,
-// which admits far fewer inputs than this.
+// MaxInputs is the largest number of inputs Validate accepts, which bounds a verifier's work on a
+// malformed envelope.
 const MaxInputs = 1024
 
-// Input carries what the transaction bytes cannot supply on their own: the
-// spent value, because BIP-143 signs over it and it is not present in the
-// input; and the derivation coordinates, because a scriptPubKey does not reveal
-// the path that produced it. It is TeeStructs.BtcInput, as generated:
+// Input is TeeStructs.BtcInput, as generated: an envelope's record of one transaction input.
 //
-//   - Txid is the outpoint's transaction id in INTERNAL byte order — the same
-//     order the raw transaction uses, not the reversed display form.
-//   - Chain is 0 for external, 1 for internal (change), per BIP-32.
-//   - IsEscrow marks an input whose witness script is the envelope's escrow
-//     script rather than the plain k-of-n multisig at (Chain, Index). The
-//     coordinates still name the KEY each signer uses — the escrow's timeout
-//     path is the wallet's own k-of-n — so this changes which script is
-//     committed to, not who may spend, and an escrow input's coordinates must
-//     be (escrow.TimeoutChain, escrow.TimeoutIndex). Without the flag a signer
-//     would compute a sighash over the wrong script and produce a signature no
-//     one can use.
+//   - Txid and Vout are the spent outpoint. Txid is in internal byte order, as in the raw
+//     transaction, not the reversed display form.
+//   - ValueSat is the spent output's value in satoshi. BIP-143 signs the spent value, so ValueSat
+//     must equal the prevout's value.
+//   - Chain and Index are the derivation coordinates of the keys that sign the input. Chain is 0 for
+//     external and 1 for internal (change), per BIP-32.
+//   - IsEscrow marks an input whose witness script is the envelope's escrow script rather than the
+//     k-of-n multisig at (Chain, Index). The coordinates name the keys each signer uses either way,
+//     and for an escrow input they must be (escrow.TimeoutChain, escrow.TimeoutIndex).
 type Input = tee.TeeStructsBtcInput
 
-// FeeReference names the block a proposal's fee is judged against and that
-// block's reference rate: IBtcParams.BtcFeeReference, as generated. BlockHash
-// is in INTERNAL byte order, as a txid, not the reversed display form.
+// FeeReference is IBtcParams.BtcFeeReference, as generated: the block a proposal's fee is judged
+// against, by BlockHash and Height, and that block's reference rate RateSatPerKvB. BlockHash is in
+// internal byte order, not the reversed display form.
 type FeeReference = tee.IBtcParamsBtcFeeReference
 
-// Envelope is the proposal object: TeeStructs.BtcEnvelope, as generated from
-// the struct ABI. The layout is defined there and changes there first; this
-// package keeps only the package framing, the hashing and the checks by hand.
+// Envelope is the CSP proposal of a Bitcoin transaction: TeeStructs.BtcEnvelope, as generated from
+// the struct ABI. Its encoding is abi.encode of the struct in the struct's field order, which
+// TestEnvelopeLayout checks word by word.
 //
-// There is no version field. A decoder accepts only the canonical encoding of
-// this tuple — decoded and encoded again, the bytes must be identical (Decode)
-// — and that is what a version check was for: an appended field leaves a tail
-// the re-encoding does not reproduce, and a changed or reordered field fails to
-// decode or to re-encode.
-//
-//   - InstructionKind is the kind of the instruction the proposal fills, one
-//     of KindPayment, KindConsolidation, KindEscrowCreate and KindEscrowReclaim.
-//   - FeeReference names the fee reference block — the newest block of the
-//     window the reference rate is computed over — by BlockHash and Height.
-//     RateSatPerKvB is that block's reference rate R, as the proposer computed
-//     it (package feeref). Every envelope carries a transaction, so every
-//     envelope names a reference.
-//   - RawUnsignedTx is the NON-WITNESS serialization, which is also the txid
-//     preimage — so committing to the envelope pins the txid directly rather
-//     than by derivation. This is a serialization choice, not a
-//     transaction-type choice: every transaction an envelope describes is SegWit.
-//   - Escrow holds the terms of the escrow an ESCROW_CREATE pays into or an
-//     ESCROW_RECLAIM spends, and is zero (escrow.IsZero) for every payment and
-//     every consolidation. A signer builds the escrow script from these terms
-//     and the envelope's signer set (escrow.Script), never from a script the
-//     proposal supplies. Validate checks only that an escrow input has terms
-//     and that terms carry a 33-byte counterparty key; it does not hold the
-//     terms to the kind — that terms are zero for a payment or a
-//     consolidation, or that an escrow input appears only in a reclaim. That
-//     is the verifier's check, against the instruction the chain records.
-//   - PublicKeys are the wallet's n published keys at m/87'/coin', exactly as
-//     the registry publishes them (the 78-byte BIP-32 serialization), in
-//     REGISTRY order. Order
-//     does not change any script — BIP-67 sorts the leaf keys — but it is
-//     committed, so it has one canonical value. The keys also name the coin
-//     (CoinType).
+//   - InstructionKind is the kind of the instruction the proposal fills, one of KindPayment,
+//     KindConsolidation, KindEscrowCreate and KindEscrowReclaim.
+//   - FeeReference names the fee reference block, the newest block of the window the reference rate
+//     is computed over, by BlockHash and Height. RateSatPerKvB is that block's reference rate R in
+//     sat/kvB, as the proposer computed it (package feeref).
+//   - RawUnsignedTx is the transaction's non-witness serialization, which is also its txid preimage.
+//     Every transaction an envelope describes is SegWit.
+//   - Inputs describe the transaction's inputs, in the transaction's order.
+//   - Escrow holds the terms of the escrow a KindEscrowCreate transaction pays into or a
+//     KindEscrowReclaim transaction spends, and is zero (escrow.IsZero) for payments and
+//     consolidations. Signers build the escrow script from these terms and PublicKeys
+//     (escrow.Script). Validate checks only that an escrow input has terms and that terms carry a
+//     33-byte counterparty key; whether the terms fit the instruction kind is left to the verifier.
+//   - PublicKeys are the wallet's n keys at m/87'/coin' as the registry publishes them (the 78-byte
+//     BIP-32 serialization), in registry order. The order does not affect any script, since BIP-67
+//     sorts the leaf keys, but it is part of the encoding. The keys also name the coin (CoinType).
 //   - Threshold is k in the k-of-n.
-//   - WalletRegistry is the contract the wallet is registered in (the TEE
-//     manager or the custodian wallet manager). A walletId is unique only
-//     within its registry.
-//   - AccountHash is keccak256(abi.encode(sourceId, accountAddress)): the key
-//     the diamond stores the account under, and the topic of its events.
-//
-// The field order is the struct's, and it is fixed: changing it changes every
-// proposalHash ever computed, so it is a breaking change to the whole system
-// and not a refactor. TestEnvelopeLayout pins it word by word.
+//   - WalletRegistry is the contract the wallet is registered in (the TEE manager or the custodian
+//     wallet manager). A walletId is unique only within its registry.
+//   - AccountHash is keccak256(abi.encode(sourceId, accountAddress)) (AccountHashOf), the key the
+//     contract stores the account under and the topic of its events.
 type Envelope tee.TeeStructsBtcEnvelope
 
 // envelopeArgument is the generated BtcEnvelope's ABI type.
 var envelopeArgument = tee.StructArg[tee.BtcEnvelope]
 
-// accountKeyArgs is (bytes32 sourceId, string accountAddress), the tuple the
-// diamond hashes into an account key.
+// accountKeyArgs is (bytes32 sourceId, string accountAddress), the tuple the contract hashes into an
+// account key.
 var accountKeyArgs = abi.Arguments{{Type: abiType("bytes32")}, {Type: abiType("string")}}
 
-// abiType is the elementary ABI type named t. It panics on a name the ABI does
-// not define, which only a typo in this package can produce.
+// abiType returns the elementary ABI type named t. It panics if t is not a valid ABI type name.
 func abiType(t string) abi.Type {
 	typ, err := abi.NewType(t, "", nil)
 	if err != nil {
@@ -203,14 +105,12 @@ func abiType(t string) abi.Type {
 	return typ
 }
 
-// Validate rejects envelopes that are structurally unusable. It is called by
-// Encode, so no caller can hash something it would refuse.
-//
-// It checks the instruction, its inputs and escrow terms, then the signer set
-// and finally the account.
+// Validate returns an error if the envelope is structurally unusable: a zero sequence position, an
+// unknown instruction kind, an empty transaction, a missing fee reference, no inputs or more than
+// MaxInputs, a transaction that does not parse or does not spend exactly Inputs in order, input
+// values totalling more than the coin supply, invalid input coordinates or escrow terms, an invalid
+// signer set, or a zero WalletRegistry or AccountHash. Encode calls it.
 func (e Envelope) Validate() error {
-	// Positions start at 1 on the channel; 0 means "none" everywhere it is
-	// read, so an envelope for position 0 fills no instruction.
 	if e.SequencePosition == 0 {
 		return errors.New("sequence position 0 names no instruction; positions start at 1")
 	}
@@ -220,9 +120,6 @@ func (e Envelope) Validate() error {
 	if len(e.RawUnsignedTx) == 0 {
 		return errors.New("rawUnsignedTx is empty")
 	}
-	// A transaction is judged against the fee reference it names, so a
-	// transaction without one cannot be judged. R is at least the governed
-	// floor, which is positive, so a zero rate is no rate either.
 	if e.FeeReference.BlockHash == ([32]byte{}) {
 		return errors.New("envelope names no fee reference block")
 	}
@@ -238,8 +135,7 @@ func (e Envelope) Validate() error {
 	if len(e.Inputs) > MaxInputs {
 		return fmt.Errorf("%d inputs exceeds the %d cap", len(e.Inputs), MaxInputs)
 	}
-	// The transaction must parse and spend exactly the inputs the envelope
-	// describes, so Txid, the commitment and every sighash are defined.
+	// The transaction must parse and spend exactly the described inputs, in order.
 	tx, err := e.Tx()
 	if err != nil {
 		return err
@@ -274,8 +170,6 @@ func (e Envelope) Validate() error {
 	if escrowInputs > 1 {
 		return fmt.Errorf("%d escrow inputs; one instruction reclaims one escrow", escrowInputs)
 	}
-	// Terms without an output to apply them to, or an input with no terms to
-	// rebuild its script from, are both unusable rather than merely odd.
 	hasTerms := !escrow.IsZero(e.Escrow)
 	if escrowInputs == 1 && !hasTerms {
 		return errors.New("an escrow input needs the escrow terms to rebuild its witness script")
@@ -286,8 +180,6 @@ func (e Envelope) Validate() error {
 	if err := e.validateSigners(); err != nil {
 		return err
 	}
-	// The account is named in the chain's terms or not at all: a zero registry
-	// or hash would leave the hash binding nothing a consumer can compare.
 	if e.WalletRegistry == (common.Address{}) {
 		return errors.New("envelope names no wallet registry")
 	}
@@ -297,9 +189,8 @@ func (e Envelope) Validate() error {
 	return nil
 }
 
-// AccountHashOf is the diamond's account key for (sourceId, accountAddress):
-// keccak256(abi.encode(sourceId, accountAddress)), the value AccountHash must
-// carry.
+// AccountHashOf returns the contract's account key for (sourceID, accountAddress),
+// keccak256(abi.encode(sourceId, accountAddress)): the value an envelope's AccountHash carries.
 func AccountHashOf(sourceID [32]byte, accountAddress string) common.Hash {
 	packed, err := accountKeyArgs.Pack(sourceID, accountAddress)
 	if err != nil {
@@ -309,7 +200,7 @@ func AccountHashOf(sourceID [32]byte, accountAddress string) common.Hash {
 	return crypto.Keccak256Hash(packed)
 }
 
-// Encode returns the canonical bytes: abi.encode(BtcEnvelope).
+// Encode validates the envelope and returns its canonical encoding, abi.encode(BtcEnvelope).
 func (e Envelope) Encode() ([]byte, error) {
 	if err := e.Validate(); err != nil {
 		return nil, err
@@ -321,9 +212,8 @@ func (e Envelope) Encode() ([]byte, error) {
 	return packed, nil
 }
 
-// Hash is the proposalHash: domain-separated with the house prefix scheme, so
-// it can never collide with another hash in the system, and bound to chainID so
-// a proposal from one network cannot be replayed onto another.
+// Hash returns the proposalHash the proposer signs: keccak256 of the encoding under the
+// signing.CSPProposal domain, bound to chainID.
 func (e Envelope) Hash(chainID uint64) (common.Hash, error) {
 	encoded, err := e.Encode()
 	if err != nil {
@@ -332,9 +222,9 @@ func (e Envelope) Hash(chainID uint64) (common.Hash, error) {
 	return proposalHash(encoded, chainID)
 }
 
-// Package is the proposal as the DAL stores it: the encoding followed by the
-// proposer's [R || S || V] signature over Hash. Its keccak256 is the
-// packageHash the instruction names.
+// Package returns the proposal package as the DAL stores it: the encoding followed by the
+// proposer's ProposerSigLen-byte [R || S || V] signature over Hash. Its keccak256 is the packageHash
+// the instruction names.
 func (e Envelope) Package(signature []byte) ([]byte, error) {
 	encoded, err := e.Encode()
 	if err != nil {
@@ -343,8 +233,8 @@ func (e Envelope) Package(signature []byte) ([]byte, error) {
 	return pack(encoded, signature)
 }
 
-// Signer recovers who signed the envelope, and requires it to be the proposer
-// the envelope names.
+// Signer recovers the address that signed Hash(chainID) with signature and returns an error unless
+// it is ProposerAddress.
 func (e Envelope) Signer(signature []byte, chainID uint64) (common.Address, error) {
 	h, err := e.Hash(chainID)
 	if err != nil {
@@ -353,23 +243,17 @@ func (e Envelope) Signer(signature []byte, chainID uint64) (common.Address, erro
 	return signedBy(h, signature, e.ProposerAddress)
 }
 
-// Decode parses canonical bytes back into an Envelope.
-//
-// Only the canonical encoding is accepted: the bytes are decoded, encoded
-// again, and must come back identical. This is the envelope's only format
-// guard. Trailing bytes, an appended word (the shape of an envelope with a
-// field this layout does not have), non-minimal padding and aliased offsets all
-// re-encode to something else and are refused. If two byte strings could
-// decode to one message, the hash would no longer identify the message.
+// Decode parses an envelope from its ABI encoding. Only the canonical encoding is accepted: the
+// envelope must pass Validate and re-encode to exactly b, so trailing bytes, appended words,
+// non-minimal padding and aliased offsets are refused.
 func Decode(b []byte) (Envelope, error) {
 	raw, err := abicoder.Decode[tee.TeeStructsBtcEnvelope](envelopeArgument, b)
 	if err != nil {
 		return Envelope{}, fmt.Errorf("decoding envelope: %w", err)
 	}
 	out := Envelope(raw)
-	// Encode validates, so nothing this package would refuse to encode
-	// decodes either. abicoder.Decode already re-encodes; the comparison is
-	// repeated here so the guard does not rest on a helper's internals.
+	// Encode validates. The comparison repeats abicoder.Decode's own re-encoding check so that
+	// Decode does not depend on it.
 	round, err := out.Encode()
 	if err != nil {
 		return Envelope{}, err
@@ -380,12 +264,11 @@ func Decode(b []byte) (Envelope, error) {
 	return out, nil
 }
 
-// validateSigners checks the signer set: the keys agree on one supported coin
-// (CoinType) and pass account.ValidateSigners under that coin's key
+// validateSigners checks that there are at most txscript.MaxPubKeysPerMultiSig keys, that they agree
+// on one supported coin (CoinType), and that they pass account.ValidateSigners under that coin's key
 // parameters.
 func (e Envelope) validateSigners() error {
-	// Bounded before the keys are parsed, so an envelope naming many keys
-	// costs no work.
+	// Checked before any key is parsed.
 	if n := len(e.PublicKeys); n > txscript.MaxPubKeysPerMultiSig {
 		return fmt.Errorf("%d signers exceed the OP_CHECKMULTISIG limit of %d", n, txscript.MaxPubKeysPerMultiSig)
 	}
@@ -399,13 +282,8 @@ func (e Envelope) validateSigners() error {
 	return nil
 }
 
-// CoinType returns the SLIP-44 coin type the envelope's keys agree on
-// (account.WalletKeysCoinType).
-//
-// There is no field for it: a key at m/87'/coin' names its coin in its own
-// child number. That label is trustworthy here because the verifier requires
-// the keys to equal the registry's — what the signers themselves published —
-// and a signer signs only when its own key is among them.
+// CoinType returns the SLIP-44 coin type the envelope's keys agree on, read from each key's child
+// number at m/87'/coin' (account.WalletKeysCoinType).
 func (e Envelope) CoinType() (uint32, error) {
 	coin, err := account.WalletKeysCoinType(e.PublicKeys)
 	if err != nil {
@@ -414,11 +292,10 @@ func (e Envelope) CoinType() (uint32, error) {
 	return coin, nil
 }
 
-// KeyParams returns chain parameters whose extended-key version bytes match
-// the keys' coin (CoinType). It is for KEY handling — deriving, checking
-// version bytes — and not for address encoding: every test network shares coin
-// type 1 and tpub, but not the bech32 HRP, so anything that renders an address
-// needs its own network (account.NetworksForCoinType), not this.
+// KeyParams returns chain parameters whose extended-key version bytes match the keys' coin
+// (CoinType). They are for key handling, not address encoding: the test networks share coin type 1
+// but not the bech32 HRP, so rendering an address needs its own network
+// (account.NetworksForCoinType).
 func (e Envelope) KeyParams() (*chaincfg.Params, error) {
 	coin, err := e.CoinType()
 	if err != nil {

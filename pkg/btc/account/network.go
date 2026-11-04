@@ -49,9 +49,9 @@ func CoinTypeFor(params *chaincfg.Params) (uint32, error) {
 	return coin, nil
 }
 
-// NetworksForCoinType returns the networks of a coin type, the one its keys are
-// handled with first. An address of the coin type may be encoded for any of
-// them. The slice is a copy, the caller's to keep.
+// NetworksForCoinType returns the networks of a coin type, starting with the one its keys are
+// handled with (KeyParamsForCoinType). An address of the coin type may be encoded for any of them.
+// The returned slice is a copy.
 func NetworksForCoinType(coinType uint32) ([]*chaincfg.Params, error) {
 	nets, ok := coinNetworks[coinType]
 	if !ok {

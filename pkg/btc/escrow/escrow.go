@@ -19,17 +19,17 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/tee"
 )
 
-// Terms are an escrow's terms as a CSP envelope carries them in its Escrow
-// field: TeeStructs.BtcEscrow, as generated. They are the diamond's
-// BtcEscrowTerms without the amount, which the transaction itself carries.
+// Terms are an escrow's terms as a CSP envelope's Escrow field carries them
+// (TeeStructs.BtcEscrow): the contract's IBtcEscrows.BtcEscrowTerms without the
+// amount, which the transaction carries.
 //
 //   - PreimageHash is SHA256 of the 32-byte preimage that opens the hash path.
 //   - CounterpartyPubKey is the compressed key that signs on the hash path.
 //   - ExpiresAt is the UNIX timestamp from which the timeout path is open, the
 //     script's CHECKLOCKTIMEVERIFY operand.
 //
-// The terms do not name the timeout path's keys. Those are the wallet's own,
-// derived at (TimeoutChain, TimeoutIndex), so terms cannot choose a signer set.
+// The timeout path's keys are not part of the terms: they are the wallet's own,
+// derived at (TimeoutChain, TimeoutIndex).
 type Terms = tee.TeeStructsBtcEscrow
 
 // IsZero reports whether t names no escrow.
@@ -38,26 +38,23 @@ func IsZero(t Terms) bool {
 }
 
 // TimeoutChain and TimeoutIndex are the derivation coordinates of the timeout
-// path's keys: the wallet's k-of-n at its internal chain, index 0, as the
-// diamond fixes them.
+// path's keys: the account's internal chain, index 0, as the contract fixes
+// them.
 const (
 	TimeoutChain        = account.Internal
 	TimeoutIndex uint32 = 0
 )
 
 // ForWallet builds the escrow's witness script from a wallet's published
-// parent xpubs (each the 78-byte serialization the registry publishes), the
-// account index and the terms. The timeout path's keys are
-// the account's k-of-n at (TimeoutChain, TimeoutIndex).
+// parent xpubs (each in the 78-byte BIP-32 serialization), the account index
+// and the terms. The timeout path's keys are the account's k-of-n at
+// (TimeoutChain, TimeoutIndex).
 //
-// It takes the parent keys and applies the account step itself. The published
-// key is at the wallet level and the account is its non-hardened child, so
-// parent keys and account keys yield different scripts for the same terms,
-// and both look correct in isolation.
+// ForWallet derives the account's keys itself, so parentXpubs must be the
+// wallet-level keys, not the account's.
 //
-// params supplies only the keys' version bytes. A caller that needs the
-// escrow's address encodes the script for its own network
-// (utils.P2WSHAddress).
+// params supplies only the keys' version bytes. The escrow's address for a
+// network is utils.P2WSHAddress of the script.
 func ForWallet(
 	parentXpubs [][]byte,
 	accountIndex uint32,

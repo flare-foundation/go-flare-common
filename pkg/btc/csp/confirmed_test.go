@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// confirmedSample returns a valid confirmed attempt, the one the contract's vector encodes.
 func confirmedSample() csp.ConfirmedAttempt {
 	return csp.ConfirmedAttempt{
 		Tag:                csp.ConfirmedAttemptTag,
@@ -29,6 +30,8 @@ func confirmedSample() csp.ConfirmedAttempt {
 	}
 }
 
+// TestConfirmedAttemptRoundTrip checks that Encode returns ConfirmedAttemptLen bytes opening with
+// the tag and that decoding them returns the original.
 func TestConfirmedAttemptRoundTrip(t *testing.T) {
 	c := confirmedSample()
 	b, err := c.Encode()
@@ -40,9 +43,8 @@ func TestConfirmedAttemptRoundTrip(t *testing.T) {
 	assert.Equal(t, c, got)
 }
 
-// The layout is ten static words in declaration order; pinned word by word so
-// that a reordering is a test failure rather than a silent change of every
-// package hash.
+// TestConfirmedAttemptLayout checks that the encoding is ten static words, one per field in
+// declaration order.
 func TestConfirmedAttemptLayout(t *testing.T) {
 	c := confirmedSample()
 	b, err := c.Encode()
@@ -60,6 +62,8 @@ func TestConfirmedAttemptLayout(t *testing.T) {
 	assert.Equal(t, c.ProposerAddress.Bytes(), w(9)[12:])
 }
 
+// TestConfirmedAttemptEveryFieldChangesTheHash checks that changing any field after the tag, or the
+// chain ID, changes Hash.
 func TestConfirmedAttemptEveryFieldChangesTheHash(t *testing.T) {
 	base, err := confirmedSample().Hash(testChainID)
 	require.NoError(t, err)
@@ -86,6 +90,8 @@ func TestConfirmedAttemptEveryFieldChangesTheHash(t *testing.T) {
 	assert.NotEqual(t, base, other, "the chain id separates the hash")
 }
 
+// TestConfirmedAttemptValidate checks that Encode refuses a missing or wrong tag, a confirmed
+// attempt not below the open attempt, a zero txid, a zero proposer and sequence position 0.
 func TestConfirmedAttemptValidate(t *testing.T) {
 	cases := map[string]func(*csp.ConfirmedAttempt){
 		"no tag":      func(c *csp.ConfirmedAttempt) { c.Tag = [32]byte{} },
@@ -105,9 +111,8 @@ func TestConfirmedAttemptValidate(t *testing.T) {
 	}
 }
 
-// Anything the open DAL serves is attacker input: Decode re-encodes, so a
-// value with garbage in a narrow field's padding, a wrong length or a missing
-// tag is refused, and so is an invalid proposal.
+// TestDecodeConfirmedAttemptRefusals checks that decodeConfirmedAttempt refuses a wrong length, a
+// missing tag, nonzero padding in a narrow field and the encoding of an invalid confirmed attempt.
 func TestDecodeConfirmedAttemptRefusals(t *testing.T) {
 	good, err := confirmedSample().Encode()
 	require.NoError(t, err)
@@ -135,6 +140,8 @@ func TestDecodeConfirmedAttemptRefusals(t *testing.T) {
 	}
 }
 
+// signConfirmed returns the package of c, with ProposerAddress set to a fixed test key's address
+// and signed by that key for testChainID.
 func signConfirmed(t *testing.T, c csp.ConfirmedAttempt) []byte {
 	t.Helper()
 	key, err := crypto.HexToECDSA("4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318")
@@ -149,6 +156,8 @@ func signConfirmed(t *testing.T, c csp.ConfirmedAttempt) []byte {
 	return pkg
 }
 
+// TestConfirmedAttemptPackage checks that a signed package is recognized and split, and that Signer
+// returns the proposer only for the chain signed for and the proposer the package names.
 func TestConfirmedAttemptPackage(t *testing.T) {
 	pkg := signConfirmed(t, confirmedSample())
 	require.True(t, csp.IsConfirmedAttemptPackage(pkg))
@@ -166,9 +175,9 @@ func TestConfirmedAttemptPackage(t *testing.T) {
 	assert.Error(t, err, "a package naming someone else as its proposer")
 }
 
-// The two encodings are disjoint: no transaction consumer can read a
-// confirmed attempt as an envelope, and SplitPackage names it rather than
-// reporting it malformed.
+// TestConfirmedAttemptIsNoEnvelope checks that a confirmed-attempt package does not decode as an
+// envelope, that SplitPackage reports it as ErrConfirmedAttempt, and that an envelope does not
+// decode as a confirmed attempt.
 func TestConfirmedAttemptIsNoEnvelope(t *testing.T) {
 	pkg := signConfirmed(t, confirmedSample())
 	_, _, err := csp.SplitPackage(pkg)
@@ -185,9 +194,9 @@ func TestConfirmedAttemptIsNoEnvelope(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// The commitment is abi.encode(uint32 confirmedAttempt, bytes32 txid): two
-// words, the CONTRACT's order, never a proposal's eight. The diamond hashes it
-// alone, with no fee reference: a confirmed attempt proposes no transaction.
+// TestConfirmedAttemptCommitmentPreimage checks that BtcConfirmedAttemptCommitment hashes as
+// keccak256(abi.encode(uint32 confirmedAttempt, bytes32 txid)) and that ChainCommitmentHash is the
+// hash of Commitment alone, with no fee reference.
 func TestConfirmedAttemptCommitmentPreimage(t *testing.T) {
 	c := csp.BtcConfirmedAttemptCommitment{ConfirmedAttempt: 5, Txid: [32]byte{0xcc}}
 	pre := make([]byte, 64)
@@ -200,14 +209,16 @@ func TestConfirmedAttemptCommitmentPreimage(t *testing.T) {
 	assert.Equal(t, s.Commitment().Hash(), s.ChainCommitmentHash())
 }
 
-// The contract's vector (BtcConfirmedAttemptStructTest): confirmedSample, its
-// tag and the keccak256 of its encoding, as Solidity's abi.encode and Foundry's
-// `cast abi-encode` produce them.
+// confirmedAttemptTagHex and confirmedAttemptEncodingHex are the contract's vector from
+// BtcConfirmedAttemptStructTest: ConfirmedAttemptTag and the keccak256 of confirmedSample's
+// encoding, as Solidity's abi.encode and Foundry's `cast abi-encode` produce them.
 const (
 	confirmedAttemptTagHex      = "0xcb02c1a4c027f44070cc139f886d648feefa494ba82277273af2fdad30920947"
 	confirmedAttemptEncodingHex = "0xc06f96de277b956386deb893439c8c0215a8bbc5360884a45786f443bc300235"
 )
 
+// TestConfirmedAttemptVector checks ConfirmedAttemptTag and the hash of confirmedSample's encoding
+// against the contract's vector.
 func TestConfirmedAttemptVector(t *testing.T) {
 	assert.Equal(t, confirmedAttemptTagHex, csp.ConfirmedAttemptTag.Hex())
 	b, err := confirmedSample().Encode()
@@ -215,7 +226,7 @@ func TestConfirmedAttemptVector(t *testing.T) {
 	assert.Equal(t, confirmedAttemptEncodingHex, crypto.Keccak256Hash(b).Hex())
 }
 
-// The confirmed attempt's score is the largest a 96-bit score holds, and each
+// TestConfirmedAttemptScore checks that ConfirmedAttemptScore is the largest uint96 and that each
 // call returns a value of its own.
 func TestConfirmedAttemptScore(t *testing.T) {
 	const maxUint96 = "ffffffffffffffffffffffff"

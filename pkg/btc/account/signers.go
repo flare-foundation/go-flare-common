@@ -13,21 +13,13 @@ import (
 // m/87'/coin'. Only at this depth is a key's child number its coin type.
 const WalletKeyDepth = 2
 
-// WalletKeysCoinType returns the SLIP-44 coin type a wallet's published keys
-// agree on.
+// WalletKeysCoinType returns the SLIP-44 coin type that a wallet's published keys name in their
+// child numbers. Every key must be a serialized extended public key (ParseSerializedXpub) at
+// WalletKeyDepth, all keys must name the same hardened coin, and each must carry that coin's public
+// version bytes (xpub for 0, tpub for 1). Other coin types are refused.
 //
-// A key at m/87'/coin' names its coin in its own child number, which the
-// signer's BIP-32 library wrote when it generated the key. Every key must be
-// the 78-byte serialization of a public extended key (ParseSerializedXpub;
-// Base58Check text is refused), at WalletKeyDepth, naming the same hardened
-// coin with the version bytes of that coin — xpub for 0, tpub for 1. Any other
-// coin is refused until something supports it.
-//
-// The child number is a label, not a proof: it does not enter child
-// derivation, so a key with a rewritten one still derives. It is trustworthy
-// only where the keys are the registry's — what the signers themselves
-// published — which is why ValidateSigners still checks them against the
-// network the caller expects.
+// The child number does not enter child derivation, so the result is only as trustworthy as the
+// source of the keys; ValidateSigners checks keys against an expected network.
 func WalletKeysCoinType(keys [][]byte) (uint32, error) {
 	if len(keys) == 0 {
 		return 0, errors.New("no keys, so no coin type")
@@ -74,30 +66,14 @@ func walletKeyCoinType(serialized []byte) (uint32, error) {
 	return coin, nil
 }
 
-// ValidateSigners checks a wallet's signer set as the chain carries it: its
-// published wallet-level keys, each the 78-byte BIP-32 serialization
-// (ParseSerializedXpub), and its threshold k.
+// ValidateSigners checks a wallet's signer set: its published wallet-level keys, each the 78-byte
+// BIP-32 serialization (ParseSerializedXpub), and its threshold k.
 //
-//   - 1 ≤ k ≤ n ≤ 20, the OP_CHECKMULTISIG limit, so int(threshold) is safe
-//     after it.
-//   - Every key is an extended PUBLIC key with params' public version bytes
-//     (HasPublicVersion), on the curve, at the wallet level m/87'/coin'
-//     (BIP-32 depth 2) under params' coin type.
-//     The account level is a non-hardened child at the account index
-//     (DeriveAccountXpubs).
-//   - No two keys are the same signer.
-//
-// A signer is its public key up to sign — its X coordinate — and not the whole
-// serialization. A k-of-n is genuine only if its n signers are n key holders,
-// and two keys sharing an X coordinate are one holder whatever else differs.
-// With one public key under another chain code, whoever holds the private key
-// derives the children of both, since the chain code is public. P and -P
-// differ only in the parity byte, and their private keys are d and -d, so
-// whoever holds one holds the other. Comparing the whole serialization would
-// let one party fill two slots, and the leaf checks in DeriveScript and
-// pkg/btc/escrow catch neither, because both pairs derive different children.
-// One holder behind two unrelated keys is invisible to any comparison; that is
-// the registry's to prevent.
+//   - 1 ≤ k ≤ n ≤ 20, the OP_CHECKMULTISIG limit, so int(threshold) is safe after it.
+//   - Every key is an extended public key with params' public version bytes (HasPublicVersion), on
+//     the curve, at the wallet level m/87'/coin' (BIP-32 depth 2) under params' coin type.
+//   - No two keys are the same signer. Two keys with the same X coordinate are the same signer,
+//     whatever their parity byte, chain code or other fields.
 func ValidateSigners(keys [][]byte, threshold uint64, params *chaincfg.Params) error {
 	if params == nil {
 		return errors.New("params required for xpub network validation")

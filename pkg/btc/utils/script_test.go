@@ -12,8 +12,8 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
-// P2WSHScript is the witness-v0 program: OP_0, a 32-byte push, the script's
-// SHA256.
+// TestP2WSHScript checks that P2WSHScript returns OP_0 and a 32-byte push of the witness
+// script's SHA256.
 func TestP2WSHScript(t *testing.T) {
 	ws := []byte{txscript.OP_TRUE}
 	h := sha256.Sum256(ws)
@@ -22,8 +22,8 @@ func TestP2WSHScript(t *testing.T) {
 	require.Equal(t, append([]byte{txscript.OP_0, txscript.OP_DATA_32}, h[:]...), got)
 }
 
-// The address of a witness script is for the given network and pays exactly
-// its scriptPubKey.
+// TestP2WSHAddress checks that P2WSHAddress returns, for each network, an address of that network
+// that pays exactly P2WSHScript's script.
 func TestP2WSHAddress(t *testing.T) {
 	ws := []byte{txscript.OP_TRUE}
 	want, err := utils.P2WSHScript(ws)
@@ -38,8 +38,8 @@ func TestP2WSHAddress(t *testing.T) {
 	}
 }
 
-// AddMultisig writes OP_k, the keys, OP_n and OP_CHECKMULTISIG, with k and n
-// above 16 as minimal script numbers rather than an opcode past OP_16.
+// TestAddMultisig checks that AddMultisig writes OP_k, the keys, OP_n and OP_CHECKMULTISIG, and
+// pushes k and n above 16 as minimal script numbers.
 func TestAddMultisig(t *testing.T) {
 	key := bytes.Repeat([]byte{0x02}, 33)
 	got, err := utils.AddMultisig(txscript.NewScriptBuilder(), 2, [][]byte{key, key, key}).Script()

@@ -14,7 +14,8 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
 )
 
-// envelopeOf is an envelope carrying tx.
+// envelopeOf returns an envelope whose RawUnsignedTx is tx's non-witness serialization and whose
+// other fields are zero.
 func envelopeOf(t *testing.T, tx *wire.MsgTx) csp.Envelope {
 	t.Helper()
 	var buf bytes.Buffer
@@ -22,8 +23,9 @@ func envelopeOf(t *testing.T, tx *wire.MsgTx) csp.Envelope {
 	return csp.Envelope{RawUnsignedTx: buf.Bytes()}
 }
 
-// batchEnvelope builds a transaction in the batch grammar: the three fixed outputs,
-// then `groups` payment groups of `perGroup` value outputs each, then change.
+// batchEnvelope returns an envelope with PaymentCount groups whose transaction follows the batch
+// grammar: the three fixed outputs, then groups payment groups of perGroup value outputs each, then
+// a change output if change is set.
 func batchEnvelope(t *testing.T, groups, perGroup int, change bool) csp.Envelope {
 	t.Helper()
 	tx := wire.NewMsgTx(3)
@@ -45,7 +47,7 @@ func batchEnvelope(t *testing.T, groups, perGroup int, change bool) csp.Envelope
 	return e
 }
 
-// paying is an envelope whose transaction pays outputs of the given values.
+// paying returns an envelope whose one-input transaction pays outputs of the given values.
 func paying(t *testing.T, values ...int64) csp.Envelope {
 	t.Helper()
 	tx := wire.NewMsgTx(3)
@@ -56,9 +58,9 @@ func paying(t *testing.T, values ...int64) csp.Envelope {
 	return envelopeOf(t, tx)
 }
 
+// TestPaymentGroupsCountsGroupsNotOutputs checks that PaymentGroups counts payment groups, whatever
+// the number of value outputs in each.
 func TestPaymentGroupsCountsGroupsNotOutputs(t *testing.T) {
-	// A group may pay several outputs; the payment is the GROUP, so the number
-	// of outputs per group must not inflate the count.
 	for _, perGroup := range []int{1, 3} {
 		got, err := batchEnvelope(t, 4, perGroup, true).PaymentGroups()
 		require.NoError(t, err)
@@ -66,6 +68,7 @@ func TestPaymentGroupsCountsGroupsNotOutputs(t *testing.T) {
 	}
 }
 
+// TestPaymentGroupsIgnoresChange checks that a change output does not affect PaymentGroups.
 func TestPaymentGroupsIgnoresChange(t *testing.T) {
 	with, err := batchEnvelope(t, 2, 1, true).PaymentGroups()
 	require.NoError(t, err)
@@ -75,18 +78,17 @@ func TestPaymentGroupsIgnoresChange(t *testing.T) {
 	assert.Equal(t, with, without)
 }
 
+// TestPaymentGroupsRejectsATruncatedBatch checks that PaymentGroups returns batch.ErrTooFewOutputs,
+// not a count of zero, for fewer than the three fixed outputs.
 func TestPaymentGroupsRejectsATruncatedBatch(t *testing.T) {
-	// Fewer than the three fixed outputs is not a batch at all, and returning
-	// zero would read as "an empty batch" rather than as malformed.
 	tx := wire.NewMsgTx(3)
 	tx.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20}))
 	_, err := envelopeOf(t, tx).PaymentGroups()
 	assert.ErrorIs(t, err, batch.ErrTooFewOutputs)
 }
 
-// The count is of a well-formed batch: an OP_RETURN that does not push one
-// minimal payload, or value before the first group, is refused rather than
-// counted.
+// TestPaymentGroupsRefusesAMalformedBatch checks that PaymentGroups refuses an OP_RETURN that is
+// not one minimal push and a value output before the first group.
 func TestPaymentGroupsRefusesAMalformedBatch(t *testing.T) {
 	split := wire.NewMsgTx(3)
 	split.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20}))
@@ -105,10 +107,9 @@ func TestPaymentGroupsRefusesAMalformedBatch(t *testing.T) {
 	assert.ErrorIs(t, err, batch.ErrValueBeforeGroup)
 }
 
-// Every kind but a payment pays its own outputs straight after the prefix: a
-// consolidation its change, an escrow create its escrow and then change. Those
-// are not value before a group; a nullified operation's void groups after them
-// still count, and a payment with value before its first group is still refused.
+// TestPaymentGroupsSetsAsideANonPaymentsOwnOutputs checks that for every kind but a payment the
+// outputs right after the fixed prefix (change, or an escrow and change) are set aside and void
+// groups after them are counted. A payment's value before its first group is refused.
 func TestPaymentGroupsSetsAsideANonPaymentsOwnOutputs(t *testing.T) {
 	prefixed := func(outs ...*wire.TxOut) *wire.MsgTx {
 		tx := wire.NewMsgTx(3)
@@ -151,6 +152,7 @@ func TestPaymentGroupsSetsAsideANonPaymentsOwnOutputs(t *testing.T) {
 	assert.ErrorIs(t, err, batch.ErrValueBeforeGroup, "a payment's value before its first group")
 }
 
+// TestOutputSum checks that OutputSum totals the outputs, up to exactly the money supply.
 func TestOutputSum(t *testing.T) {
 	got, err := paying(t, 1_000, 2_500, 0).OutputSum()
 	require.NoError(t, err)
@@ -161,8 +163,9 @@ func TestOutputSum(t *testing.T) {
 	assert.Equal(t, uint64(btcutil.MaxSatoshi), got, "the whole money supply is a valid total")
 }
 
-// No output, and no total, may exceed the money supply: a sum that wrapped
-// uint64 would read as a small total, and so as a large fee.
+// TestOutputSumRefusesValuesOutsideTheSupply checks that OutputSum refuses a negative output, an
+// output or a total above the money supply, including one that would wrap a uint64, and a
+// transaction that does not parse.
 func TestOutputSumRefusesValuesOutsideTheSupply(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -183,6 +186,7 @@ func TestOutputSumRefusesValuesOutsideTheSupply(t *testing.T) {
 	assert.ErrorContains(t, err, "decoding unsigned transaction")
 }
 
+// TestInputSum checks that InputSum totals the inputs' values and is zero without inputs.
 func TestInputSum(t *testing.T) {
 	assert.Equal(t, uint64(3_500), csp.Envelope{Inputs: []csp.Input{{ValueSat: 1_000}, {ValueSat: 2_500}}}.InputSum())
 	assert.Zero(t, csp.Envelope{}.InputSum())

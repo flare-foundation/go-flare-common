@@ -16,9 +16,8 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
-// generateTestParents produces n deterministic wallet-level (parent) xpubs at
-// m/87'/coin' for params' coin type from fixed seeds — the form the registry
-// publishes. Reproducible across test runs.
+// generateTestParents returns n serialized wallet-level xpubs (m/87'/coin') for params' coin type,
+// from the seeds 1..n, each byte repeated 32 times.
 func generateTestParents(t *testing.T, params *chaincfg.Params, n int) [][]byte {
 	t.Helper()
 	coin, err := CoinTypeFor(params)
@@ -33,7 +32,7 @@ func generateTestParents(t *testing.T, params *chaincfg.Params, n int) [][]byte 
 			t.Fatalf("master[%d]: %v", i, err)
 		}
 		parent := master
-		for _, hard := range []uint32{87, coin} { // m/87'/coin' — wallet-level (parent), hardened
+		for _, hard := range []uint32{87, coin} { // m/87'/coin'
 			parent, err = parent.Derive(hdkeychain.HardenedKeyStart + hard)
 			if err != nil {
 				t.Fatalf("derive %d: %v", hard, err)
@@ -48,28 +47,25 @@ func generateTestParents(t *testing.T, params *chaincfg.Params, n int) [][]byte 
 	return parents
 }
 
-// generateTestXpubs produces n deterministic account-level xpubs at the
-// non-hardened account m/87'/coin'/0 (BIP-87): generateTestParents' wallet-level
-// keys through DeriveAccountXpubs — the production shape.
+// generateTestXpubs returns the account-level xpubs m/87'/coin'/0 of generateTestParents' keys,
+// derived with DeriveAccountXpubs.
 func generateTestXpubs(t *testing.T, params *chaincfg.Params, n int) [][]byte {
 	t.Helper()
-	acctXpubs, err := DeriveAccountXpubs(generateTestParents(t, params, n), 0, params) // account 0, NON-hardened
+	acctXpubs, err := DeriveAccountXpubs(generateTestParents(t, params, n), 0, params)
 	if err != nil {
 		t.Fatalf("DeriveAccountXpubs: %v", err)
 	}
 	return acctXpubs
 }
 
-// TestDeriveAccountXpubsNonHardenedStep proves the account-level xpub is the
-// NON-HARDENED CKDpub child of the published wallet-level (parent) xpub at
-// accountIndex, and that the resulting
-// account xpub feeds DeriveScript. Also pins the hardened-range
-// rejection (accountIndex >= 2^31 cannot be derived from a public parent).
+// TestDeriveAccountXpubsNonHardenedStep checks that DeriveAccountXpubs returns the non-hardened
+// child of a wallet-level xpub at accountIndex, that the result passes DeriveScript, and that an
+// accountIndex of 2^31 is refused.
 func TestDeriveAccountXpubsNonHardenedStep(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	const accountIndex = 7
 
-	// Parent (wallet-level) xpub at m/87'/1' (regtest coin_type).
+	// The wallet-level xpub m/87'/1', regtest's coin type.
 	master, err := hdkeychain.NewMaster(bytes.Repeat([]byte{0x07}, 32), params)
 	if err != nil {
 		t.Fatalf("master: %v", err)
@@ -90,8 +86,7 @@ func TestDeriveAccountXpubsNonHardenedStep(t *testing.T) {
 		t.Fatalf("DeriveAccountXpubs: %v", err)
 	}
 
-	// Independently derive the expected account xpub: parent / accountIndex,
-	// NON-hardened (no HardenedKeyStart offset).
+	// The expected account xpub: the non-hardened child at accountIndex.
 	wantAcct, err := parentXpub.Derive(accountIndex)
 	if err != nil {
 		t.Fatalf("manual non-hardened account derive: %v", err)
@@ -100,28 +95,26 @@ func TestDeriveAccountXpubsNonHardenedStep(t *testing.T) {
 		t.Errorf("account xpub = %x, want non-hardened child %x", got[0], want)
 	}
 
-	// The derived account xpub must feed DeriveScript cleanly.
 	if _, _, err := DeriveScript(got, 1, External, 0, params); err != nil {
 		t.Fatalf("DeriveScript on derived account xpub: %v", err)
 	}
 
-	// accountIndex in the hardened range is unreachable from a public parent.
 	if _, err := DeriveAccountXpubs([][]byte{btcdSerialization(parentXpub)}, 1<<31, params); err == nil {
 		t.Error("expected reject for accountIndex >= 2^31 (hardened range)")
 	}
 }
 
+// TestDeriveScriptBasicProperties checks that DeriveScript returns three compressed keys in BIP-67
+// order and the 2-of-3 multisig script that lists them.
 func TestDeriveScriptBasicProperties(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 3)
 
-	// 2-of-3 multisig at external chain, index 0
 	witnessScript, pubkeys, err := DeriveScript(xpubs, 2, External, 0, params)
 	if err != nil {
 		t.Fatalf("DeriveScript: %v", err)
 	}
 
-	// Should have 3 sorted pubkeys, each 33 bytes
 	if len(pubkeys) != 3 {
 		t.Fatalf("expected 3 pubkeys, got %d", len(pubkeys))
 	}
@@ -131,7 +124,6 @@ func TestDeriveScriptBasicProperties(t *testing.T) {
 		}
 	}
 
-	// Pubkeys should be BIP-67 sorted (lexicographic)
 	for i := 0; i < len(pubkeys)-1; i++ {
 		if bytes.Compare(pubkeys[i], pubkeys[i+1]) >= 0 {
 			t.Errorf("pubkeys not sorted at index %d", i)
@@ -150,8 +142,8 @@ func TestDeriveScriptBasicProperties(t *testing.T) {
 	}
 }
 
-// DeriveKeys gives the keys DeriveScript lists, in its order, and needs no
-// threshold.
+// TestDeriveKeysAreTheScriptsKeys checks that DeriveKeys returns the keys DeriveScript lists, in
+// its order, whatever the threshold, and that it refuses more than 20 xpubs.
 func TestDeriveKeysAreTheScriptsKeys(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 3)
@@ -180,11 +172,12 @@ func TestDeriveKeysAreTheScriptsKeys(t *testing.T) {
 	}
 }
 
+// TestDeriveScriptDeterministicAndDifferentIndices checks that DeriveScript is deterministic and
+// that another leaf index or chain gives another script.
 func TestDeriveScriptDeterministicAndDifferentIndices(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 3)
 
-	// Same inputs should produce same output
 	script1, _, err := DeriveScript(xpubs, 2, External, 0, params)
 	if err != nil {
 		t.Fatalf("DeriveScript 1: %v", err)
@@ -197,7 +190,6 @@ func TestDeriveScriptDeterministicAndDifferentIndices(t *testing.T) {
 		t.Error("same inputs produced different scripts")
 	}
 
-	// Different leaf index should produce different script
 	script3, _, err := DeriveScript(xpubs, 2, External, 1, params)
 	if err != nil {
 		t.Fatalf("DeriveScript 3: %v", err)
@@ -206,7 +198,6 @@ func TestDeriveScriptDeterministicAndDifferentIndices(t *testing.T) {
 		t.Error("different leaf index produced same script")
 	}
 
-	// Different chain should produce different script
 	script4, _, err := DeriveScript(xpubs, 2, Internal, 0, params)
 	if err != nil {
 		t.Fatalf("DeriveScript 4: %v", err)
@@ -216,13 +207,8 @@ func TestDeriveScriptDeterministicAndDifferentIndices(t *testing.T) {
 	}
 }
 
-// generateLegacyBIP44Xpubs is the BIP-44 counterpart of generateTestXpubs:
-// it derives at m/44'/0'/0' instead of m/87'/0'/0. Used to pin the back-compat
-// claim that pre-BIP-87 wallets
-// (with derivationPathPrefix = m/44'/0'/accountIndex') still work through the
-// derive stack unchanged. DeriveScript takes xpubs as strings — it does not
-// see the path — so this test guards against any future change that would
-// implicitly bind DeriveScript to a particular purpose level.
+// generateLegacyBIP44Xpubs returns n serialized BIP-44 account-level xpubs m/44'/0'/0', from the
+// seeds 1..n, each byte repeated 32 times.
 func generateLegacyBIP44Xpubs(t *testing.T, params *chaincfg.Params, n int) [][]byte {
 	t.Helper()
 	out := make([][]byte, n)
@@ -233,7 +219,7 @@ func generateLegacyBIP44Xpubs(t *testing.T, params *chaincfg.Params, n int) [][]
 			t.Fatalf("master[%d]: %v", i, err)
 		}
 		acct := master
-		for _, hard := range []uint32{44, 0, 0} { // BIP-44 legacy hierarchy
+		for _, hard := range []uint32{44, 0, 0} { // m/44'/0'/0'
 			acct, err = acct.Derive(hdkeychain.HardenedKeyStart + hard)
 			if err != nil {
 				t.Fatalf("derive %d: %v", hard, err)
@@ -254,21 +240,20 @@ func btcdSerialization(k *hdkeychain.ExtendedKey) []byte {
 	return base58.Decode(k.String())[:SerializedXpubLen]
 }
 
+// TestDeriveScriptLegacyBIP44Compat checks that DeriveScript accepts BIP-44 account-level xpubs as
+// well as BIP-87 ones, and that the two paths give different xpubs and scripts from the same seeds.
 func TestDeriveScriptLegacyBIP44Compat(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 
 	bip87 := generateTestXpubs(t, params, 3)
 	bip44 := generateLegacyBIP44Xpubs(t, params, 3)
 
-	// BIP-44 and BIP-87 must produce different xpubs from the same seeds
-	// (otherwise the migration would be a no-op).
 	for i := range bip87 {
 		if bytes.Equal(bip87[i], bip44[i]) {
 			t.Fatalf("xpub[%d] is identical across BIP-44 and BIP-87 paths — derivation is not path-sensitive", i)
 		}
 	}
 
-	// Both must derive through DeriveScript.
 	script87, _, err := DeriveScript(bip87, 2, External, 0, params)
 	if err != nil {
 		t.Fatalf("DeriveScript BIP-87: %v", err)
@@ -278,47 +263,43 @@ func TestDeriveScriptLegacyBIP44Compat(t *testing.T) {
 		t.Fatalf("DeriveScript BIP-44: %v", err)
 	}
 
-	// The two script sets must be disjoint — different xpubs ⇒ different scripts.
 	if bytes.Equal(script87, script44) {
 		t.Error("BIP-44 and BIP-87 derivations collapsed to the same script")
 	}
 }
 
+// TestDeriveScriptValidationErrors checks that DeriveScript refuses a threshold outside [1, n], a
+// malformed xpub, more than 20 xpubs, an xpub of another network and a public key under private
+// version bytes, and that DeriveAccountXpubs refuses the last as well.
 func TestDeriveScriptValidationErrors(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 3)
 
-	// threshold too low
 	_, _, err := DeriveScript(xpubs, 0, External, 0, params)
 	if err == nil {
 		t.Error("expected error for threshold 0")
 	}
 
-	// threshold too high
 	_, _, err = DeriveScript(xpubs, 4, External, 0, params)
 	if err == nil {
 		t.Error("expected error for threshold > n")
 	}
 
-	// invalid xpub string
 	_, _, err = DeriveScript([][]byte{[]byte("not-a-valid-xpub")}, 1, External, 0, params)
 	if err == nil {
 		t.Error("expected error for invalid xpub")
 	}
 
-	// n exceeds the OP_CHECKMULTISIG limit of 20.
 	tooMany := generateTestXpubs(t, params, 21)
 	if _, _, err = DeriveScript(tooMany, 1, External, 0, params); err == nil {
 		t.Error("expected error for n > 20")
 	}
 
-	// well-formed xpub for the wrong network fails the version check.
 	mainnetXpubs := generateTestXpubs(t, &chaincfg.MainNetParams, 1)
 	if _, _, err = DeriveScript(mainnetXpubs, 1, External, 0, params); err == nil {
 		t.Error("expected error for xpub whose network version does not match params")
 	}
 
-	// The network's PRIVATE version bytes on public key data are refused too.
 	asTprv := bytes.Clone(xpubs[0])
 	copy(asTprv, params.HDPrivateKeyID[:])
 	if _, _, err = DeriveScript([][]byte{asTprv}, 1, External, 0, params); err == nil {
@@ -329,11 +310,9 @@ func TestDeriveScriptValidationErrors(t *testing.T) {
 	}
 }
 
-// TestDeriveAccountXpubsErrors covers the reachable failure branches of
-// DeriveAccountXpubs: an unparseable parent xpub, a well-formed parent xpub
-// for the wrong network, a key at the wrong depth, and a wallet-level key
-// under another coin's child number. (The hardened-range guard is covered in
-// TestDeriveAccountXpubsNonHardenedStep.)
+// TestDeriveAccountXpubsErrors checks that DeriveAccountXpubs refuses an unparseable xpub, a
+// wallet-level xpub of another network, an account-level xpub and a wallet-level key under another
+// coin's child number. TestDeriveAccountXpubsNonHardenedStep checks the hardened range.
 func TestDeriveAccountXpubsErrors(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 
@@ -346,17 +325,13 @@ func TestDeriveAccountXpubsErrors(t *testing.T) {
 		t.Error("expected error for parent xpub whose network version does not match params")
 	}
 
-	// An ACCOUNT-level xpub (depth 3) is refused: applying the account step to
-	// it would silently derive one level too deep and yield plausible but
-	// wrong keys.
+	// An account-level xpub, depth 3.
 	acct := generateTestXpubs(t, params, 1)
 	if _, err := DeriveAccountXpubs(acct, 0, params); err == nil {
 		t.Error("expected error for an account-level xpub (depth 3)")
 	}
 
-	// A wallet-level key under another coin's child number is refused even
-	// though its version bytes match: m/87'/0' serialized as a tpub is still a
-	// mainnet key (regtest is coin 1').
+	// m/87'/0' under tpub version bytes; regtest is coin 1'.
 	master, err := hdkeychain.NewMaster(bytes.Repeat([]byte{0x0A}, 32), params)
 	if err != nil {
 		t.Fatalf("master: %v", err)
@@ -376,17 +351,15 @@ func TestDeriveAccountXpubsErrors(t *testing.T) {
 	}
 }
 
-// TestDeriveRejectsPrivateKey ensures a serialized private extended key
-// (xprv/tprv) is rejected in the public-key inputs: IsForNet alone is true for
-// private keys, so an explicit IsPrivate guard is required. Secret material must
-// never be accepted where a public key is expected.
+// TestDeriveScriptRejectsPrivateKey checks that DeriveScript and DeriveAccountXpubs refuse a
+// serialized private extended key.
 func TestDeriveScriptRejectsPrivateKey(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	master, err := hdkeychain.NewMaster(bytes.Repeat([]byte{0x09}, 32), params)
 	if err != nil {
 		t.Fatalf("master: %v", err)
 	}
-	// A depth-2 PRIVATE extended key (not neutered): m/87'/1'.
+	// The private key m/87'/1', not neutered.
 	priv := master
 	for _, h := range []uint32{87, 1} {
 		if priv, err = priv.Derive(hdkeychain.HardenedKeyStart + h); err != nil {
@@ -403,9 +376,7 @@ func TestDeriveScriptRejectsPrivateKey(t *testing.T) {
 	}
 }
 
-// TestDeriveRejectsDuplicateKeys ensures a repeated signer key is rejected: a
-// k-of-n with duplicates collapses signer independence (one holder can satisfy
-// multiple CHECKMULTISIG slots), so it is not a genuine k-of-n multisig.
+// TestDeriveScriptRejectsDuplicateKeys checks that DeriveScript refuses a repeated signer key.
 func TestDeriveScriptRejectsDuplicateKeys(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 3)
@@ -416,17 +387,11 @@ func TestDeriveScriptRejectsDuplicateKeys(t *testing.T) {
 	}
 }
 
-// TestDeriveScriptKnownAnswerAddress pins the P2WSH address of the multisig for
-// a fixed 2-of-3 wallet (deterministic seeds) against an INDEPENDENT
-// reconstruction and a hard-coded literal. The reconstruction assembles the
-// witnessScript from raw bytes (no ScriptBuilder), so a logic bug in
-// DeriveScript — dropped BIP-67 sort, wrong chain/leaf index, wrong opcode —
-// diverges and is caught. The literal freezes behaviour against a
-// shared-primitive change.
+// TestDeriveScriptKnownAnswerAddress checks the P2WSH address of a fixed mainnet 2-of-3 at external
+// leaf 0 against independentP2WSHAddress and a pinned literal.
 func TestDeriveScriptKnownAnswerAddress(t *testing.T) {
 	params := &chaincfg.MainNetParams
-	// The production path m/87'/0'/0: the account step applied ONCE to the
-	// wallet-level parents.
+	// Account-level xpubs m/87'/0'/0.
 	acct := generateTestXpubs(t, params, 3)
 
 	script, _, err := DeriveScript(acct, 2, External, 0, params)
@@ -444,20 +409,17 @@ func TestDeriveScriptKnownAnswerAddress(t *testing.T) {
 		t.Fatalf("DeriveScript address %q != independent reconstruction %q", got, want)
 	}
 
-	// Pinned for the production path m/87'/0'/0. The previous literal was
-	// derived with the account step applied twice (m/87'/0'/0/0), which
-	// DeriveAccountXpubs now refuses.
+	// The 2-of-3 at m/87'/0'/0/0/0 of generateTestXpubs(t, &chaincfg.MainNetParams, 3).
 	const knownAnswer = "bc1qfpg88srvztmwc90ysgpsky4fdam76rr3sa79wd5hr48780d3jn9skmjtdh"
 	if got != knownAnswer {
 		t.Fatalf("address %q != pinned known answer %q (update the literal only after verifying the change is intended)", got, knownAnswer)
 	}
 }
 
-// independentP2WSHAddress derives the sorted k-of-n P2WSH address the same way
-// BIP-67/BIP-141 define it but WITHOUT reusing DeriveScript's script-building path: it
-// CKDpubs each account xpub to (chain, leaf), BIP-67 sorts the compressed
-// pubkeys, hand-assembles `OP_k <pk...> OP_n OP_CHECKMULTISIG` as raw bytes,
-// SHA256s it, and bech32-encodes the witness-v0 program.
+// independentP2WSHAddress returns the P2WSH address of the BIP-67 sorted k-of-n multisig at
+// (chain, leaf) below acctXpubs, built without DeriveScript or a script builder: the script
+// `OP_k <pk...> OP_n OP_CHECKMULTISIG` is assembled byte by byte and its SHA-256 is the witness
+// program.
 func independentP2WSHAddress(t *testing.T, acctXpubs [][]byte, k int, chain Chain, leaf uint32, params *chaincfg.Params) string {
 	t.Helper()
 	pubs := make([][]byte, len(acctXpubs))
@@ -504,11 +466,9 @@ func independentP2WSHAddress(t *testing.T, acctXpubs [][]byte, k int, chain Chai
 	return addr.EncodeAddress()
 }
 
-// TestDeriveLargeN exercises the n=17..20 range that triggers the
-// AddInt64 minimal scriptNum push path (vs. OP_1..OP_16). A regression
-// to byte(OP_1-1+x) would emit OP_NOP (0x61) for n=17, OP_VER (0x62)
-// for n=18, etc., yielding an unspendable script. escrow.Script encodes
-// k and n the same way.
+// TestDeriveScriptLargeN checks that, for n in 17..20, DeriveScript pushes k and n as OP_1..OP_16
+// when at most 16 and as minimal script numbers otherwise, and that OP_CHECKMULTISIG is the
+// script's only other non-key opcode.
 func TestDeriveScriptLargeN(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 
@@ -545,22 +505,17 @@ func TestDeriveScriptLargeN(t *testing.T) {
 				t.Errorf("n=%d, k=%d: tail bytes = % x, want % x", n, k, tail, wantTail)
 			}
 
-			// Sanity: tokenise the script and check that we see no OP_NOP /
-			// OP_VER / OP_IF / OP_NOTIF (which the buggy byte(OP_1-1+x)
-			// encoding would have injected for x in 17..20) and the
-			// non-pubkey ops are exactly [<push k>, ..., <push n>,
-			// OP_CHECKMULTISIG].
+			// The non-key opcodes must be exactly <push k> <push n> OP_CHECKMULTISIG.
 			tok := txscript.MakeScriptTokenizer(0, witnessScript)
 			var ops []byte
 			for tok.Next() {
 				op := tok.Opcode()
-				// Skip the pubkey pushes (data-driven, 33-byte payloads).
+				// Skip the key pushes.
 				if len(tok.Data()) == 33 {
 					continue
 				}
 				ops = append(ops, op)
-				// A bug-injected OP_NOP (0x61), OP_VER (0x62), OP_IF (0x63)
-				// or OP_NOTIF (0x64) would fire here.
+				// byte(OP_1-1+x) for x in 17..20 gives OP_NOP, OP_VER, OP_IF or OP_NOTIF.
 				if op == txscript.OP_NOP || op == txscript.OP_VER || op == txscript.OP_IF || op == txscript.OP_NOTIF {
 					t.Errorf("n=%d, k=%d: unexpected control opcode 0x%02x in script — n>16 regression?", n, k, op)
 				}
@@ -584,8 +539,8 @@ func TestDeriveScriptRejectsNTooLarge(t *testing.T) {
 	}
 }
 
-// The chain is External or Internal; any other value is refused rather than
-// derived onto a path no wallet scans.
+// TestDeriveKeysRefusesAnUnknownChain checks that DeriveKeys refuses a chain other than External
+// and Internal.
 func TestDeriveKeysRefusesAnUnknownChain(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	xpubs := generateTestXpubs(t, params, 1)

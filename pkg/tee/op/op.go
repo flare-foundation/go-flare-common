@@ -53,13 +53,12 @@ const (
 	Pay     Command = "PAY"
 	Reissue Command = "REISSUE"
 
-	// The CSP channel's maintenance kinds. A batch that creates an HTLC
-	// escrow, one that spends it back through its timeout branch, and one that
-	// merges the wallet's own coins are all ordinary batches to a signer — the
-	// same anchor in, anchor out, nonce OP_RETURN shape, signed over the same
-	// BIP-143 sighash. They are separate COMMANDS because the contract
-	// dispatches them separately, and because a payer authorized to queue
-	// payments must not thereby be able to escrow the wallet's funds.
+	// EscrowCreate, EscrowReclaim and Consolidate are the CSP maintenance
+	// commands, for a batch that creates an HTLC escrow, one that spends it back
+	// through its timeout branch, and one that merges the wallet's own coins. A
+	// signer handles them like a payment batch, with the same anchor-in,
+	// anchor-out, nonce OP_RETURN shape and BIP-143 sighash; the contract
+	// dispatches each under its own command.
 	EscrowCreate  Command = "ESCROW_CREATE"
 	EscrowReclaim Command = "ESCROW_RECLAIM"
 	Consolidate   Command = "CONSOLIDATE"
@@ -104,10 +103,8 @@ var validSystemPairs = map[Type]map[Command]bool{
 	BTC: {
 		Pay:     true,
 		Reissue: true,
-		// The channel dispatches these under their own commands; without them
-		// here the pair is not a valid system pair, the instruction is never
-		// routed, and NOTHING says so — the batch simply settles on chain and no
-		// machine ever answers for it.
+		// CSP maintenance commands. IsValid rejects a pair missing from this
+		// map, and an instruction with such a pair is not routed.
 		EscrowCreate:  true,
 		EscrowReclaim: true,
 		Consolidate:   true,

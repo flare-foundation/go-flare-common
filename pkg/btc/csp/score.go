@@ -8,19 +8,12 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/feeref"
 )
 
-// Score is a proposal's rank as the channel compares it: the attested
-// CspProposalCheck response's score, a uint96 (ICspProposals.Leader.score,
-// ProposalLeading, ProposalContended). The contract compares it whole with
-// '>'; how the terms are packed into it is the rule the source's ruleVersion
-// names, and ScoreWith is ruleVersion 1.
+// Score is a proposal's rank as the channel compares it: the uint96 score of the attested
+// CspProposalCheck response (ICspProposals.Leader.score, ProposalLeading, ProposalContended). The
+// packing of terms into it is the rule the source's ruleVersion names; ScoreWith packs RuleVersion1.
 //
-// The proposer ranks its own candidates by it and every verifier attests it,
-// so the two must compute one number from one proposal, or the machines
-// disagree on the ranking and no proposal reaches threshold. That is why it
-// lives here, once.
-//
-// It is held as its top 32 and low 64 bits, so it compares and keys maps by
-// value; Big converts at a binding.
+// A Score is comparable and can key a map. Big and ScoreFromBig convert to and from the *big.Int a
+// binding carries.
 type Score struct {
 	hi uint32
 	lo uint64
@@ -29,19 +22,13 @@ type Score struct {
 // scoreBits is the width of the channel's score.
 const scoreBits = 96
 
-// RuleVersion1 is the score rule this package implements; ScoreWith is its
-// packing.
+// RuleVersion1 is the score ruleVersion this package implements; ScoreWith is its packing.
 const RuleVersion1 uint8 = 1
 
-// ErrRuleVersion is returned for a source ruleVersion this package does not
-// implement: a score packed under one rule must never be compared under
-// another.
+// ErrRuleVersion is returned by ScoreWith when ScoreParams.RuleVersion is not RuleVersion1.
 var ErrRuleVersion = errors.New("unsupported score ruleVersion")
 
-// The field widths and offsets of ruleVersion 1's packing. How the
-// improvement term is offset and bounded is part of the rule, not a parameter
-// (IBtcParams): the offset has to hold whatever change allowance an owner
-// sets, which a governance number could not guarantee.
+// The field caps, shift and offset of RuleVersion1's packing (ScoreWith).
 const (
 	maxPaymentsDelivered = uint64(0xFFFF)
 	maxImprovement       = int64(0xFFFF)
@@ -51,31 +38,25 @@ const (
 	// the top 32 bits.
 	shiftPayments = 16
 
-	// improvementOffset is added to inputsConsumed − charged change so the
-	// term is never negative: the change a valid batch charges is at most
-	// maxChangeOutputs, a uint8, and a consolidation creates fewer outputs
-	// than it spends. In a 16-bit field it never saturates either — the TRUC
-	// size bound keeps a batch far below 65 280 inputs — so the packed term
-	// orders proposals exactly as the unbounded one would.
+	// improvementOffset is added to inputsConsumed minus the charged change outputs so the term
+	// is non-negative: a valid batch charges at most maxChangeOutputs, a uint8.
 	improvementOffset = int64(255)
 )
 
-// MaxScore is the largest score 96 bits hold: the score a confirmed-attempt
-// proposal is attested with (ConfirmedAttemptScore).
+// MaxScore is the largest uint96 score, the one a confirmed-attempt proposal is attested with
+// (ConfirmedAttemptScore).
 var MaxScore = Score{hi: 0xFFFFFFFF, lo: ^uint64(0)}
 
-// FeeScoreBits is how many low bits of the score are measured against the
-// proposal's own fee reference block: the fee term (bits 0–31) and the zero
-// bits 32–63 — BtcAccounts.FEE_SCORE_BITS. A proposal that supersedes a stale
-// leader's block is compared with the leader above them only (Outscores).
+// FeeScoreBits is the number of low score bits that depend on the proposal's fee reference block:
+// the fee term (bits 0–31) and the zero bits 32–63 (BtcAccounts.FEE_SCORE_BITS). Outscores compares
+// a proposal that supersedes the leader's block with the leader only above these bits.
 const FeeScoreBits = 64
 
-// ErrScoreRange is returned for a value that is negative or wider than the
-// channel's uint96, which no score the channel holds can be.
+// ErrScoreRange is returned by ScoreFromBig for a value that is negative or does not fit a uint96.
 var ErrScoreRange = errors.New("score does not fit the channel's uint96")
 
-// ScoreFromBig reads a score as a binding carries it. A value that does not
-// fit a uint96 is refused rather than truncated.
+// ScoreFromBig converts a score as a binding carries it. It returns an error for nil and
+// ErrScoreRange for a value that does not fit a uint96; it never truncates.
 func ScoreFromBig(b *big.Int) (Score, error) {
 	if b == nil {
 		return Score{}, errors.New("no score")
@@ -88,10 +69,10 @@ func ScoreFromBig(b *big.Int) (Score, error) {
 	return Score{hi: uint32(hi), lo: lo}, nil
 }
 
-// ScoreFromUint64 is the score v, whose top 32 bits are zero.
+// ScoreFromUint64 returns v as a score; its top 32 bits are zero.
 func ScoreFromUint64(v uint64) Score { return Score{lo: v} }
 
-// Big is the score as a binding carries it.
+// Big returns the score as a *big.Int, the form a binding carries.
 func (s Score) Big() *big.Int {
 	b := new(big.Int).SetUint64(uint64(s.hi))
 	b.Lsh(b, 64)
@@ -116,16 +97,14 @@ func (s Score) Cmp(o Score) int {
 	return 0
 }
 
-// AboveFee is the score above its FeeScoreBits — payments and pool
-// improvement, the terms that mean the same whichever block a proposal names.
+// AboveFee returns the score's bits above FeeScoreBits: the payments and improvement terms, which do
+// not depend on the fee reference block.
 func (s Score) AboveFee() uint32 { return s.hi }
 
-// Outscores reports whether s takes the lead from leader as the channel
-// decides it (CspProposals._contest): strictly higher as packed while both
-// name one fee reference block; against a leader whose block has gone stale
-// (supersedes), not lower above FeeScoreBits — the newer block wins a tie.
-// Equal scores on one block never displace, which is what makes "first
-// submitted" a free tie-break.
+// Outscores reports whether s takes the lead from leader as CspProposals._contest decides it. When
+// both name the same fee reference block (supersedes is false), s must be strictly higher, so an
+// equal score leaves the leader in place. When s's block supersedes the leader's stale block, s wins
+// if its AboveFee is not lower than the leader's.
 func (s Score) Outscores(leader Score, supersedes bool) bool {
 	if supersedes {
 		return s.AboveFee() >= leader.AboveFee()
@@ -133,32 +112,27 @@ func (s Score) Outscores(leader Score, supersedes bool) bool {
 	return s.Cmp(leader) > 0
 }
 
-// String is the score in decimal, as the chain's events print it.
+// String returns the score in decimal, as the chain's events print it.
 func (s Score) String() string { return s.Big().String() }
 
-// MarshalText makes a score log and serialize as its decimal.
+// MarshalText encodes the score as its decimal string.
 func (s Score) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
 
-// ScoreParams are the parts of the score the chain holds for the account
-// (getBtcParams). Everything else — the lexicographic order, the field
-// widths, the offset — is the rule ruleVersion 1 names.
+// ScoreParams are the score parameters the chain holds for an account (getBtcParams). The field
+// layout and offset are fixed by the rule version.
 type ScoreParams struct {
-	// RuleVersion is the source's ruleVersion. Rule 1 is the only rule;
-	// ScoreWith refuses any other (ErrRuleVersion).
+	// RuleVersion is the source's ruleVersion. ScoreWith accepts only RuleVersion1.
 	RuleVersion uint8
 	// FeeTargetBIPS is the fee rate the fee term prefers, in basis points of
 	// the proposal's reference rate R.
 	FeeTargetBIPS uint16
-	// FreeChangeOutputs is how many change outputs cost nothing in the
-	// improvement term (scoreFreeChangeOutputs). Zero charges every change
-	// output. A wallet that splits its change along a denomination ladder
-	// sets it to the usual depth of that split, so the split that keeps the
-	// pool healthy is not penalized by the term that rewards pool health.
+	// FreeChangeOutputs is how many change outputs cost nothing in the improvement term
+	// (scoreFreeChangeOutputs). Zero charges every change output.
 	FreeChangeOutputs uint8
 }
 
-// ScoreWith packs a proposal's rank under ruleVersion 1 from the counts read
-// off its transaction and a fee term already computed (FeeTerm):
+// ScoreWith packs a proposal's score under RuleVersion1 from the counts read off its transaction
+// and a fee term computed with FeeTerm:
 //
 //	paymentsDelivered     the envelope's PaymentCount
 //	inputsConsumed        the inputs after the anchor
@@ -166,27 +140,15 @@ type ScoreParams struct {
 //	feeTerm               FeeTerm over the fee, the judged vsize and the
 //	                      envelope's reference rate R
 //
-// The packing (96 bits):
+// The packing (96 bits), with change = changeOutputsCreated and free = p.FreeChangeOutputs:
 //
 //	bits 95..80  paymentsDelivered                                   capped at 65535
-//	bits 79..64  inputsConsumed − max(0, change − free) + 255        bounded to [0, 65535]
+//	bits 79..64  inputsConsumed − max(0, change − free) + 255        clamped to [0, 65535]
 //	bits 63..32  zero
-//	bits 31..00  0xFFFFFFFF − feeTerm                                nearer the target, higher
+//	bits 31..00  0xFFFFFFFF − min(feeTerm, 0xFFFFFFFF)               nearer the target, higher
 //
-// The order is lexicographic: more payments, then the batch that leaves the
-// healthier coin set, then the fee nearer the target. Bits 32–63 are zero: fee
-// terms are comparable only at one block, and the channel keeps a contest at
-// one block rather than ranking blocks (FeeReferenceMismatch), comparing a
-// rival on a newer block than a stale leader's above FeeScoreBits only
-// (Outscores). The bounds of the improvement field bind for no batch a
-// verifier admits; they keep the function total, so a count outside that
-// domain cannot spill into the field above.
-//
-// It refuses any ruleVersion but RuleVersion1 (ErrRuleVersion): the packing IS
-// the rule, so scoring under a rule this package does not implement would rank
-// a proposal by a number no verifier attests. Past the version it is a pure
-// function of the values every party reads off one proposal — no clocks, no
-// node state — so every computation of it agrees.
+// Scores therefore order by payments, then improvement, then fee. It returns ErrRuleVersion if
+// p.RuleVersion is not RuleVersion1.
 func ScoreWith(p ScoreParams, paymentsDelivered uint64, inputsConsumed, changeOutputsCreated int64, feeTerm uint64) (Score, error) {
 	if p.RuleVersion != RuleVersion1 {
 		return Score{}, fmt.Errorf("%w: %d (this package implements rule %d)", ErrRuleVersion, p.RuleVersion, RuleVersion1)
@@ -194,8 +156,8 @@ func ScoreWith(p ScoreParams, paymentsDelivered uint64, inputsConsumed, changeOu
 	payments := min(paymentsDelivered, maxPaymentsDelivered)
 	charged := max(changeOutputsCreated-int64(p.FreeChangeOutputs), 0)
 	improvement := min(max(inputsConsumed-charged+improvementOffset, 0), maxImprovement)
-	// Clamped so the subtraction below cannot wrap into the field above it;
-	// feeref.FeeTerm never exceeds the field.
+	// Clamped so the subtraction below cannot wrap into bits 32–63; feeref.FeeTerm never exceeds
+	// maxFeeTerm.
 	fee := min(feeTerm, maxFeeTerm)
 	return Score{
 		hi: uint32(payments)<<shiftPayments | uint32(improvement),
@@ -203,11 +165,10 @@ func ScoreWith(p ScoreParams, paymentsDelivered uint64, inputsConsumed, changeOu
 	}, nil
 }
 
-// FeeTerm is ruleVersion 1's fee term for a proposal paying feePaid at vsize
-// judged vbytes (JudgedVsize) against the reference rate R (sat/kvB) its
-// envelope names: the distance of floor(feePaid × 1000 / vsize) from the
-// target R × FeeTargetBIPS / 10000, as a ratio in basis points
-// (feeref.FeeTerm).
+// FeeTerm returns RuleVersion1's fee term for a proposal paying feePaid sat at a judged vsize of
+// vsize vbytes (JudgedVsize), against the reference rate R = referenceRate (sat/kvB) its envelope
+// names: the distance of floor(feePaid × 1000 / vsize) from the target R × FeeTargetBIPS / 10000,
+// as a ratio in basis points (feeref.FeeTerm).
 func (p ScoreParams) FeeTerm(feePaid, vsize, referenceRate uint64) uint64 {
 	return feeref.FeeTerm(feeref.Rate(feePaid, vsize), referenceRate, p.FeeTargetBIPS)
 }

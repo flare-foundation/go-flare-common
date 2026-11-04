@@ -10,14 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The chain commitment is `abi.encode(BtcProposalCommitment, BtcFeeReference)`
-// of eight STATIC types, so the preimage is exactly eight 32-byte words: the
-// commitment's five in the CONTRACT's declaration order, in which
-// nextAnchorVout sits third so that it shares a storage slot with anchorIndex
-// and nonce, then the fee reference's three. The hash is checked against those
-// words written out by hand, because the value has to match what Solidity
-// computes — a disagreement would surface only as `CommitmentMismatch` on a
-// proposal that is in fact correct.
+// TestChainCommitmentPreimageIsEightStaticWords checks chainCommitmentHash against keccak256 of
+// abi.encode(BtcProposalCommitment, BtcFeeReference) written out as eight words: the commitment's
+// five in the contract's declaration order (nextAnchorVout third), then the fee reference's three.
 func TestChainCommitmentPreimageIsEightStaticWords(t *testing.T) {
 	c := BtcProposalCommitment{
 		AnchorIndex:    1,
@@ -40,9 +35,8 @@ func TestChainCommitmentPreimageIsEightStaticWords(t *testing.T) {
 	assert.Equal(t, crypto.Keccak256Hash(preimage), chainCommitmentHash(c, f))
 }
 
-// A chain commitment that differs in ANY field must hash differently —
-// otherwise the binding would admit a proposal that named a different
-// transaction or fee reference.
+// TestChainCommitmentIsSensitiveToEveryField checks that changing any one field of the commitment
+// or the fee reference gives a distinct chainCommitmentHash.
 func TestChainCommitmentIsSensitiveToEveryField(t *testing.T) {
 	type pair struct {
 		c BtcProposalCommitment
@@ -73,7 +67,8 @@ func TestChainCommitmentIsSensitiveToEveryField(t *testing.T) {
 	}
 }
 
-// An envelope's chain commitment covers the fee reference the envelope names.
+// TestEnvelopeChainCommitmentCoversItsFeeReference checks that an envelope's ChainCommitmentHash
+// changes with its fee reference.
 func TestEnvelopeChainCommitmentCoversItsFeeReference(t *testing.T) {
 	e := Envelope{
 		AnchorIndex:  1,

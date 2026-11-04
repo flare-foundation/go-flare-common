@@ -12,7 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeChain answers getblockhash / getblock 2 from blocks held as RPC JSON.
+// fakeChain is a BlockReader that answers getblockhash and getblock 2 from blocks held as RPC
+// JSON.
 type fakeChain struct {
 	byHeight map[uint32]string
 	byHash   map[string]string
@@ -36,8 +37,8 @@ func (c *fakeChain) FetchBlock(_ context.Context, hash string) (json.RawMessage,
 
 func displayOf(height uint32) string { return fmt.Sprintf("%064x", 0xb10c0000+height) }
 
-// newChain builds a chain of heights 0..len(fees)-1; block h holds a coinbase
-// and one 100-vbyte transaction per fee string.
+// newChain returns a chain of heights 0 to len(fees)-1 in which block h holds a coinbase and one
+// 100-vbyte transaction per fee in fees[h].
 func newChain(fees [][]string) *fakeChain {
 	c := &fakeChain{byHeight: map[uint32]string{}, byHash: map[string]string{}}
 	for i, fs := range fees {

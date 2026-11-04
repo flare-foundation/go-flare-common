@@ -31,66 +31,56 @@ const (
 	AvailabilityCheck            AttestationType = "TeeAvailabilityCheck"
 	WalletPaymentStatus          AttestationType = "WalletPaymentStatus"
 	NativeNonceAccountConfigured AttestationType = "NativeNonceAccountConfigured"
-	// WalletSettlement proves a range of an account's instructions settled on
-	// the source chain — firstSequencePosition and the count after it on a CSP
-	// account — and reports two totals for it: what the confirmed transactions
-	// cost the wallet (on Bitcoin the miner fee plus the 330-sat P2A output) and
-	// what the confirmed attempts were authorised to spend, plus every position
-	// that took more than one attempt. The diamond's verifyWalletSettlement
-	// moves the account's confirmed position with it (SequenceConfirmed).
+	// WalletSettlement proves that a range of an account's instructions settled
+	// on the source chain; on a CSP account the range is count sequence positions
+	// starting at firstSequencePosition. The response reports what the confirmed transactions cost the wallet (on
+	// Bitcoin, the miner fee plus the 330-sat P2A output), what the confirmed
+	// attempts were authorised to spend, and every position that took more than
+	// one attempt. The contract's verifyWalletSettlement uses it to advance the
+	// account's confirmed position.
 	WalletSettlement     AttestationType = "WalletSettlement"
 	BtcAccountConfigured AttestationType = "BtcAccountConfigured"
-	// CspProposalCheck is CSP's proposal predicate: the data providers
+	// CspProposalCheck is the CSP proposal predicate: data providers use it to
 	// decide, before any signature exists, which of several competing
-	// transactions fills a batch.
+	// transactions fills a batch. The response reports the proposal's proposer,
+	// score, payment count and chainCommitmentHash.
 	CspProposalCheck AttestationType = "CspProposalCheck"
-	// WalletDeposit proves that one OUTPUT of one confirmed transaction paid
-	// receivingAddress — on Bitcoin an address a wallet derives at a reserved
-	// index — in the asset tokenId names (empty: the chain's native asset, the
-	// only one accepted so far). It is the deposit counterpart of
-	// WalletPaymentStatus: that type proves a payment a protocol-managed wallet
-	// MADE, this one proves a payment it RECEIVED, and the receiving address is
-	// the identity — Bitcoin has no destination tag, so the index the address
-	// derives from is what says who to credit.
+	// WalletDeposit proves that one output of a confirmed transaction paid
+	// receivingAddress in the asset tokenId names (empty for the chain's native
+	// asset, the only asset accepted). It is the deposit counterpart of
+	// WalletPaymentStatus: it proves a payment a protocol-managed wallet
+	// received rather than one it made. Bitcoin has no destination tag, so on
+	// Bitcoin receivingAddress is an address the wallet derives at a reserved
+	// index, and that index identifies whom to credit.
 	//
-	// It also REPORTS one input, on request. `inputIndex` names an input and the
-	// response carries that input's prevout address plus the distinct sighash
-	// bytes on its signatures; 0xFFFFFFFF means "do not look" and leaves the input
-	// fields empty (on XRPL both indices are 0). The sighash set is in the response rather than assumed
-	// because only SIGHASH_ALL commits the signer to the outputs — a consumer
-	// meaning "that address approved THIS transaction" must require exactly
-	// [0x01], and an empty set (nothing parsable) must fail that test. There is
-	// deliberately no 0x00 sentinel: 0x00 is a valid sighash byte under BIP-341.
+	// When inputIndex names an input, the response also carries that input's
+	// prevout address and the distinct sighash bytes on its signatures;
+	// 0xFFFFFFFF leaves those fields empty (on XRPL both indices are 0). Only
+	// SIGHASH_ALL commits a signer to the outputs, so a consumer that needs the
+	// input address to have approved this transaction must require exactly
+	// [0x01], and must treat an empty set (no parsable signature) as a failure.
+	// 0x00 is a valid sighash byte under BIP-341, not a sentinel.
 	WalletDeposit AttestationType = "WalletDeposit"
-	// BtcWalletAddress proves the Bitcoin address that
-	// (walletId, accountIndex, derivationIndex) derives to, and is the ONLY
-	// attestation type that reads wallet keys from a registry.
-	//
-	// The deposit type used to carry that triple and derive the address on every
-	// deposit, which made a Bitcoin observation depend on a registry, an RPC and
-	// a key read to answer a question whose answer never changes. An address
-	// derives from keys and an index and neither moves, so it is proven once
-	// here and stored; a deposit then names the address itself and reads no
-	// Flare at all.
-	//
-	// The address comes back as a STRING so a depositor can read where to pay
-	// from the contract that stored the binding, rather than deriving it
-	// off-chain and hoping they matched.
+	// BtcWalletAddress proves the Bitcoin address that (walletId, accountIndex,
+	// derivationIndex) derives to. It is the only attestation type that reads
+	// wallet keys from a registry. The address is returned as a string, so the
+	// contract that stores it can tell depositors where to pay and WalletDeposit
+	// requests can name it directly.
 	BtcWalletAddress AttestationType = "BtcWalletAddress"
-	// WalletOperationStatus proves the outcome of one OPERATION of a wallet
-	// account — a consolidation, an escrow create or an escrow reclaim on
-	// Bitcoin, an escrow on XRPL — named by its operation id (the sequence
-	// position on a Bitcoin CSP account, the payment id on XRPL): its kind,
-	// the escrowed asset and amount, whether it was nullified, its transaction
-	// and exact fee, and for an escrow create, given the transaction that spent
-	// the escrow, how the escrow ended (rescued by the counterparty or
-	// reclaimed by the wallet).
+	// WalletOperationStatus proves the outcome of one operation of a wallet
+	// account (a consolidation, an escrow create or an escrow reclaim on
+	// Bitcoin, an escrow on XRPL), named by its operation id: the sequence
+	// position on a Bitcoin CSP account, the payment id on XRPL. The response
+	// reports the operation's kind, escrowed asset and amount, whether it was
+	// nullified, its transaction and exact fee, and, for an escrow create given
+	// the transaction that spent the escrow, how the escrow ended (rescued by
+	// the counterparty or reclaimed by the wallet).
 	WalletOperationStatus AttestationType = "WalletOperationStatus"
-	// BtcFeeReference proves the reference fee rate R of a Bitcoin source over
-	// the window of blocks ending at a named block — the same R a CSP proposal's
-	// fee is judged and scored against (pkg/btc/feeref). Anyone may request it
-	// to refresh the source's latest fee reference on the WalletPayments diamond
-	// (recordBtcFeeReference) when no proposal has moved it recently.
+	// BtcFeeReference proves the reference fee rate R, in sat/kvB, of a Bitcoin
+	// source over the window of blocks ending at a named block. It is the R a
+	// CSP proposal's fee is judged and scored against (pkg/btc/feeref). Anyone
+	// may request it to refresh the source's fee reference on the
+	// WalletPayments diamond (recordBtcFeeReference).
 	BtcFeeReference AttestationType = "BtcFeeReference"
 )
 

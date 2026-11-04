@@ -16,8 +16,8 @@ import (
 
 var pairs = []walletpayments.TeeIdKeyIdPair{{TeeId: common.Address{1}, KeyId: 2}}
 
-// roundTrips encodes v under arg and decodes it back into its own type, which
-// abicoder refuses unless the type's shape is the argument's.
+// roundTrips checks that v encodes under arg and decodes back into T unchanged.
+// abicoder fails the decode unless T has the argument's shape.
 func roundTrips[T any](t *testing.T, arg abi.Argument, v T) {
 	t.Helper()
 	b, err := abicoder.Encode(arg, v)
@@ -27,8 +27,9 @@ func roundTrips[T any](t *testing.T, arg abi.Argument, v T) {
 	assert.Equal(t, v, got)
 }
 
-// TestMessageArguments pins each command of the account-based model to the
-// struct the contract emits with it.
+// TestMessageArguments checks that each command of the account-based model maps
+// to the argument of the struct emitted with it, and that a struct of another
+// shape does not decode under the payment argument.
 func TestMessageArguments(t *testing.T) {
 	require.Len(t, walletpayments.MessageArguments, 3)
 
@@ -39,7 +40,7 @@ func TestMessageArguments(t *testing.T) {
 	roundTrips(t, walletpayments.MessageArguments[op.Pay], payment)
 	roundTrips(t, walletpayments.MessageArguments[op.Reissue], payment)
 
-	// A struct of another shape does not decode, so a wrong mapping fails here.
+	// A struct of another shape must not decode.
 	b, err := abicoder.Encode(walletpayments.MessageArguments[op.Pay], payment)
 	require.NoError(t, err)
 	_, err = abicoder.Decode[walletpayments.IXrpEscrowsXrpEscrowCreateMessage](walletpayments.MessageArguments[op.Pay], b)
@@ -51,31 +52,33 @@ func TestMessageArguments(t *testing.T) {
 	})
 }
 
-// TestBtcProposalCommitmentArgument pins the commitment a Bitcoin CSP proposal
-// is bound by.
+// TestBtcProposalCommitmentArgument checks that a BtcProposalCommitment
+// round-trips through BtcProposalCommitmentArgument.
 func TestBtcProposalCommitmentArgument(t *testing.T) {
 	roundTrips(t, walletpayments.BtcProposalCommitmentArgument, walletpayments.IBtcAccountsBtcProposalCommitment{
 		AnchorIndex: 1, Nonce: 2, NextAnchorVout: 3, Txid: [32]byte{4}, NextAnchorTxid: [32]byte{5},
 	})
 }
 
-// TestBtcConfirmedAttemptCommitmentArgument pins the commitment a
-// confirmed-attempt proposal is bound by.
+// TestBtcConfirmedAttemptCommitmentArgument checks that a
+// BtcConfirmedAttemptCommitment round-trips through
+// BtcConfirmedAttemptCommitmentArgument.
 func TestBtcConfirmedAttemptCommitmentArgument(t *testing.T) {
 	roundTrips(t, walletpayments.BtcConfirmedAttemptCommitmentArgument, walletpayments.IBtcAccountsBtcConfirmedAttemptCommitment{
 		ConfirmedAttempt: 1, Txid: [32]byte{2},
 	})
 }
 
-// TestBtcFeeReferenceArgument pins the fee reference a Bitcoin proposal names
-// and hashes with its commitment.
+// TestBtcFeeReferenceArgument checks that a BtcFeeReference round-trips through
+// BtcFeeReferenceArgument.
 func TestBtcFeeReferenceArgument(t *testing.T) {
 	roundTrips(t, walletpayments.BtcFeeReferenceArgument, walletpayments.IBtcParamsBtcFeeReference{
 		BlockHash: [32]byte{1}, Height: 900_123, RateSatPerKvB: 3_456,
 	})
 }
 
-// TestCspMessageArgument pins the message CSP settlement emits.
+// TestCspMessageArgument checks that a CspInstructionMessage round-trips through
+// CspMessageArgument.
 func TestCspMessageArgument(t *testing.T) {
 	roundTrips(t, walletpayments.CspMessageArgument, walletpayments.ICspSettlementCspInstructionMessage{
 		TeeIdKeyIdPairs: pairs, WalletId: [32]byte{1}, SequencePosition: 4, Attempt: 1,

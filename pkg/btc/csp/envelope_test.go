@@ -25,11 +25,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// testChainID is the chain ID tests hash and sign for; the layout vector's proposal hash uses it.
 const testChainID = 31337
 
-// signerXpubs returns n distinct wallet-level keys at m/87'/coinType' as the
-// registry publishes them, the 78-byte BIP-32 serialization — the form an
-// envelope carries.
+// signerXpubs returns n distinct wallet-level public keys at m/87'/coinType' in their 78-byte
+// BIP-32 serialization, the form the registries publish and an envelope carries.
 func signerXpubs(n int, coinType uint32, params *chaincfg.Params) [][]byte {
 	out := make([][]byte, n)
 	for i := range n {
@@ -53,8 +53,7 @@ func signerXpubs(n int, coinType uint32, params *chaincfg.Params) [][]byte {
 	return out
 }
 
-// asText is key's Base58Check text, as bytes: the form a person reads, which
-// an envelope must not carry.
+// asText returns key's Base58Check text as bytes, a form an envelope must not carry.
 func asText(key []byte) []byte {
 	return []byte(base58.Encode(append(append([]byte(nil), key...), chainhash.DoubleHashB(key)[:4]...)))
 }
@@ -83,6 +82,7 @@ func unsignedTx(inputs []csp.Input) []byte {
 	return buf.Bytes()
 }
 
+// sample returns a valid two-input payment envelope for a 2-of-3 regtest wallet.
 func sample() csp.Envelope {
 	inputs := []csp.Input{
 		{Txid: [32]byte{0x11}, Vout: 0, ValueSat: 500_000_000, Chain: 0, Index: 0},
@@ -110,6 +110,8 @@ func sample() csp.Envelope {
 	}
 }
 
+// TestRoundTrip checks that sample's encoding decodes to an envelope that re-encodes to the same
+// bytes and carries the same inputs.
 func TestRoundTrip(t *testing.T) {
 	e := sample()
 	b, err := e.Encode()
@@ -122,8 +124,8 @@ func TestRoundTrip(t *testing.T) {
 	assert.Equal(t, e.Inputs, got.Inputs, "inputs did not survive the round trip")
 }
 
-// Every field must reach the hash. A field that silently does not is a field an
-// adversary can vary freely while the proposal still verifies.
+// TestEveryFieldChangesTheHash checks that changing any single field, escrow terms and input fields
+// included, changes Hash.
 func TestEveryFieldChangesTheHash(t *testing.T) {
 	withEscrow := func(e *csp.Envelope) { e.Escrow = escrowTerms() }
 	withEscrowInput := func(e *csp.Envelope) {
@@ -177,7 +179,7 @@ func TestEveryFieldChangesTheHash(t *testing.T) {
 			}
 			c.mutate(&mutated)
 			if strings.HasPrefix(name, "input.") {
-				// The transaction spends exactly the inputs the envelope describes.
+				// Keep the transaction spending exactly the envelope's inputs.
 				mutated.RawUnsignedTx = unsignedTx(mutated.Inputs)
 			}
 
@@ -190,9 +192,8 @@ func TestEveryFieldChangesTheHash(t *testing.T) {
 	}
 }
 
-// The order of the inputs is the transaction's, and it is committed: swapping
-// two inputs alone is refused, and swapping them in the transaction too is a
-// different proposal.
+// TestInputOrderIsCommitted checks that Validate refuses inputs swapped without the transaction,
+// and that swapping them in both changes Hash.
 func TestInputOrderIsCommitted(t *testing.T) {
 	a := sample()
 	b := sample()
@@ -207,9 +208,9 @@ func TestInputOrderIsCommitted(t *testing.T) {
 	require.NotEqual(t, ha, hb, "swapping two inputs left the hash unchanged - input order is not committed")
 }
 
-// The transaction must parse, alone, and spend exactly the inputs the envelope
-// describes, whose values stay within the money supply. Then Txid, the
-// commitment and every sighash are defined.
+// TestValidateHoldsTheTransactionToTheInputs checks that Validate refuses a transaction that does
+// not parse, has trailing bytes or spends other outpoints than Inputs, and inputs totalling more
+// than the money supply. At exactly the supply it passes, and TxID is the transaction's hash.
 func TestValidateHoldsTheTransactionToTheInputs(t *testing.T) {
 	maxSat := uint64(btcutil.MaxSatoshi)
 	cases := map[string]struct {
@@ -245,7 +246,7 @@ func TestValidateHoldsTheTransactionToTheInputs(t *testing.T) {
 	assert.NotEqual(t, chainhash.Hash{}, e.TxID())
 }
 
-// A proposal for one network must not verify on another.
+// TestChainIDSeparatesTheHash checks that one envelope hashes differently under two chain IDs.
 func TestChainIDSeparatesTheHash(t *testing.T) {
 	e := sample()
 	h1, err := e.Hash(1)
@@ -255,6 +256,7 @@ func TestChainIDSeparatesTheHash(t *testing.T) {
 	require.NotEqual(t, h1, h2, "the same envelope hashed identically on two chains")
 }
 
+// TestDecodeRejectsTrailingBytes checks that Decode refuses an encoding followed by one more byte.
 func TestDecodeRejectsTrailingBytes(t *testing.T) {
 	b, err := sample().Encode()
 	require.NoError(t, err)
@@ -262,24 +264,24 @@ func TestDecodeRejectsTrailingBytes(t *testing.T) {
 	require.Error(t, err, "trailing bytes were accepted - two byte strings would decode to one message")
 }
 
+// TestValidateRejectsUnusableEnvelopes checks that Validate and Encode refuse each envelope below,
+// each invalid in one respect.
 func TestValidateRejectsUnusableEnvelopes(t *testing.T) {
 	cases := map[string]func(*csp.Envelope){
 		"no inputs":       func(e *csp.Envelope) { e.Inputs = nil },
 		"empty tx":        func(e *csp.Envelope) { e.RawUnsignedTx = nil },
 		"bad chain value": func(e *csp.Envelope) { e.Inputs[0].Chain = 2 },
 
-		// Positions start at 1; 0 means "none" wherever the channel reads one.
+		// Sequence positions start at 1.
 		"position 0": func(e *csp.Envelope) { e.SequencePosition = 0 },
 
 		// The contract's InstructionKind has four members.
 		"unknown instruction kind": func(e *csp.Envelope) { e.InstructionKind = csp.KindEscrowReclaim + 1 },
 
-		// The account in the chain's terms.
 		"no wallet registry": func(e *csp.Envelope) { e.WalletRegistry = common.Address{} },
 		"no account hash":    func(e *csp.Envelope) { e.AccountHash = [32]byte{} },
 
-		// An escrow input is at the timeout branch's fixed coordinates, and
-		// needs the terms to rebuild its script.
+		// An escrow input must be at the timeout coordinates and needs escrow terms.
 		"escrow input elsewhere": func(e *csp.Envelope) {
 			e.Escrow = escrowTerms()
 			e.Inputs[1] = csp.Input{Txid: [32]byte{0x22}, Vout: 1, ValueSat: 1_000, Chain: 1, Index: 5, IsEscrow: true}
@@ -296,12 +298,12 @@ func TestValidateRejectsUnusableEnvelopes(t *testing.T) {
 			e.Escrow.CounterpartyPubKey = e.Escrow.CounterpartyPubKey[:32]
 		},
 
-		// A transaction is judged against the fee reference it names.
+		// Every fee reference field is required.
 		"no fee reference block":  func(e *csp.Envelope) { e.FeeReference.BlockHash = [32]byte{} },
 		"no fee reference height": func(e *csp.Envelope) { e.FeeReference.Height = 0 },
 		"no fee reference rate":   func(e *csp.Envelope) { e.FeeReference.RateSatPerKvB = 0 },
 
-		// The wallet's shape.
+		// Threshold and signer keys.
 		"no signers":         func(e *csp.Envelope) { e.PublicKeys = nil },
 		"threshold zero":     func(e *csp.Envelope) { e.Threshold = 0 },
 		"threshold above n":  func(e *csp.Envelope) { e.Threshold = 4 },
@@ -327,7 +329,8 @@ func TestValidateRejectsUnusableEnvelopes(t *testing.T) {
 	}
 }
 
-// escrowTerms is a valid set of escrow terms.
+// escrowTerms returns escrow terms that pass Validate. The counterparty key is 33 bytes of fixed
+// data, not necessarily a curve point.
 func escrowTerms() escrow.Terms {
 	return escrow.Terms{
 		PreimageHash:       [32]byte{0x33},
@@ -336,8 +339,8 @@ func escrowTerms() escrow.Terms {
 	}
 }
 
-// The escrow input passes at the fixed coordinates — the refusal above is
-// about where it is, not that it is there.
+// TestEscrowInputAtTheTimeoutCoordinates checks that Validate accepts an escrow input at the
+// timeout coordinates.
 func TestEscrowInputAtTheTimeoutCoordinates(t *testing.T) {
 	e := sample()
 	e.Escrow = escrowTerms()
@@ -346,10 +349,8 @@ func TestEscrowInputAtTheTimeoutCoordinates(t *testing.T) {
 	require.NoError(t, e.Validate())
 }
 
-// AccountHashOf is the diamond's toAccountHash: keccak256(abi.encode(bytes32,
-// string)), checked against `cast keccak $(cast abi-encode "f(bytes32,string)"
-// 0x4254430000000000000000000000000000000000000000000000000000000000
-// bcrt1qanchor)`.
+// TestAccountHashOf checks AccountHashOf, keccak256(abi.encode(bytes32, string)) as the diamond's
+// toAccountHash computes it, against accountHashVector.
 func TestAccountHashOf(t *testing.T) {
 	var source [32]byte
 	copy(source[:], "BTC")
@@ -357,13 +358,15 @@ func TestAccountHashOf(t *testing.T) {
 	assert.Equal(t, accountHashVector, got.Hex())
 }
 
+// accountHashVector is the account hash of source "BTC" and account bcrt1qanchor, computed with
+//
+//	cast keccak $(cast abi-encode "f(bytes32,string)" \
+//	  0x4254430000000000000000000000000000000000000000000000000000000000 bcrt1qanchor)
 const accountHashVector = "0x310e3b504099b279d5502b9e89f0691ed9a56286e3e799185ca5d9a5c4b76524"
 
-// A signer is its public key up to sign. Each variant below carries
-// PublicKeys[0]'s X coordinate under other serialized bytes Validate does not
-// constrain, and is a valid key on its own; beside PublicKeys[0] it is the same
-// key holder in a second slot. The negated variants flip the parity byte: -P,
-// whose private key is the negation of P's.
+// TestSignerIsThePublicKey checks that two keys with the same X coordinate are refused as one
+// signer, whatever their chain code, parent fingerprint or parity, and that keys differing only in
+// X are not.
 func TestSignerIsThePublicKey(t *testing.T) {
 	x0 := sample().PublicKeys[0]
 	parity := x0[45]
@@ -388,17 +391,15 @@ func TestSignerIsThePublicKey(t *testing.T) {
 		assert.Error(t, err, "%s: Encode accepted it - Validate must gate Encode", name)
 	}
 
-	// The converse: everything but the X coordinate equal to PublicKeys[0],
-	// parity byte included, is a different signer.
+	// Equal to PublicKeys[0] in every byte but the X coordinate, parity included.
 	e := sample()
 	e.PublicKeys[2] = withBytesAt(x0, 46, e.PublicKeys[2][46:]...)
 	require.NoError(t, e.Validate(), "two keys differing only in the X coordinate were refused")
 }
 
-// The keys are the registry's serialization, compared byte for byte: the
-// bytes inside each key's text, without the checksum. A private key at the
-// wallet level is refused: it would put a secret into a published hash
-// preimage.
+// TestPublicKeysAreTheRegistrySerialization checks that each key is the 78-byte BIP-32
+// serialization of a public key, its Base58Check payload without the checksum, and that Validate
+// refuses a private extended key.
 func TestPublicKeysAreTheRegistrySerialization(t *testing.T) {
 	e := sample()
 	for i, k := range e.PublicKeys {
@@ -417,14 +418,14 @@ func TestPublicKeysAreTheRegistrySerialization(t *testing.T) {
 	require.NoError(t, err)
 	coin, err := purpose.Derive(hdkeychain.HardenedKeyStart + account.CoinTypeTestnet)
 	require.NoError(t, err)
-	// The private serialization: the 78 bytes of an xprv, marker 0x00.
+	// The 78-byte serialization of an xprv, without its checksum.
 	decoded := base58.Decode(coin.String())
 	e.PublicKeys[1] = decoded[:len(decoded)-4]
 	assert.ErrorContains(t, e.Validate(), "a private extended key")
 }
 
-// There is no coin-type field: the coin is the child number every key records
-// for its last derivation step, m/87'/coin'.
+// TestCoinTypeIsReadFromTheKeys checks that CoinType and KeyParams come from the child number of
+// the keys' last derivation step, m/87'/coin', for testnet and mainnet keys.
 func TestCoinTypeIsReadFromTheKeys(t *testing.T) {
 	e := sample()
 	for _, x := range e.PublicKeys {
@@ -456,8 +457,7 @@ func TestCoinTypeIsReadFromTheKeys(t *testing.T) {
 	assert.Equal(t, account.CoinTypeBitcoin, ct)
 }
 
-// withChildNumber returns copies of keys with their child number rewritten —
-// the label a BIP-32 key carries for its last derivation step.
+// withChildNumber returns copies of keys whose last derivation step's child number is child.
 func withChildNumber(keys [][]byte, child uint32) [][]byte {
 	out := make([][]byte, len(keys))
 	for i, k := range keys {
@@ -466,14 +466,14 @@ func withChildNumber(keys [][]byte, child uint32) [][]byte {
 	return out
 }
 
-// Each refusal is asserted by its reason, so a case cannot pass by tripping
-// over some other check first.
+// TestCoinTypeRefusals checks that CoinType, Validate and KeyParams refuse each set of keys below
+// with the expected reason, and that Encode refuses it.
 func TestCoinTypeRefusals(t *testing.T) {
 	cases := map[string]struct {
 		mutate func(*csp.Envelope)
 		reason string
 	}{
-		// Every key individually valid, but not for one network.
+		// Each key is valid alone.
 		"keys disagree on coin": {
 			func(e *csp.Envelope) {
 				e.PublicKeys[1] = signerXpubs(1, account.CoinTypeBitcoin, &chaincfg.MainNetParams)[0]
@@ -484,31 +484,28 @@ func TestCoinTypeRefusals(t *testing.T) {
 			func(e *csp.Envelope) { e.PublicKeys = withChildNumber(e.PublicKeys, 0x80000000+3) },
 			"coin type 3",
 		},
-		// A tpub whose child number says m/87'/0': the child number names the
-		// coin, and the version bytes must be that coin's.
+		// A tpub at m/87'/0'.
 		"version bytes do not match the child number's coin": {
 			func(e *csp.Envelope) {
 				e.PublicKeys = signerXpubs(3, account.CoinTypeBitcoin, &chaincfg.RegressionNetParams)
 			},
 			"do not match coin type 0",
 		},
-		// And the converse: an xpub at m/87'/1'.
+		// An xpub at m/87'/1'.
 		"mainnet version bytes on a coin-1 key": {
 			func(e *csp.Envelope) {
 				e.PublicKeys = signerXpubs(3, account.CoinTypeTestnet, &chaincfg.MainNetParams)
 			},
 			"do not match coin type 1",
 		},
-		// The private version bytes on public key data: btcd counts them as
-		// the network's, but a published key carries the public ones, so one
-		// key has one spelling.
+		// btcd accepts private version bytes as the network's; a published key has public ones.
 		"tprv version bytes on a public key": {
 			func(e *csp.Envelope) {
 				e.PublicKeys[1] = withBytesAt(e.PublicKeys[1], 0, chaincfg.RegressionNetParams.HDPrivateKeyID[:]...)
 			},
 			"do not match coin type 1",
 		},
-		// m/87'/1 is not the wallet level: the coin step is hardened.
+		// m/87'/1: the coin step must be hardened.
 		"child number not hardened": {
 			func(e *csp.Envelope) { e.PublicKeys = withChildNumber(e.PublicKeys, 1) },
 			"not hardened",
@@ -527,9 +524,8 @@ func TestCoinTypeRefusals(t *testing.T) {
 	}
 }
 
-// layoutFixture populates EVERY field, escrow included, and gives each numeric
-// field a value no other field has, so each word of the encoding can be traced
-// to exactly one field and a swap of two fields shows.
+// layoutFixture returns an envelope with every field set, escrow included, and a distinct value in
+// each numeric field, so each word of its encoding traces to one field.
 func layoutFixture() csp.Envelope {
 	var wallet [32]byte
 	for i := range wallet {
@@ -574,7 +570,7 @@ func feeReferenceBlock() [32]byte {
 	return h
 }
 
-// Decode(Encode(e)) is e, every field.
+// TestRoundTripIsExact checks that layoutFixture's encoding decodes to an identical envelope.
 func TestRoundTripIsExact(t *testing.T) {
 	e := layoutFixture()
 	b, err := e.Encode()
@@ -584,28 +580,25 @@ func TestRoundTripIsExact(t *testing.T) {
 	require.Equal(t, e, got)
 }
 
-// The layout vector: layoutFixture's encoding, one 32-byte word per line,
-// produced by Foundry's `cast abi-encode` (an ABI encoder independent of
-// go-ethereum's) over the signature
+// layoutVectorFile holds the layout vector: layoutFixture's encoding, one 32-byte word per line,
+// produced by Foundry's `cast abi-encode`, independently of go-ethereum, over
+// TeeStructs.BtcEnvelope's signature
 //
 //	f((bytes32,bytes32,uint32,uint64,uint64,uint8,uint32,uint32,uint64,uint32,
 //	   (bytes32,uint32,uint64),bytes,(bytes32,uint32,uint64,uint8,uint32,bool)[],
 //	   address,(bytes32,bytes,uint64),bytes[],uint64,address,bytes32))
 //
-// which is TeeStructs.BtcEnvelope. The proposal hash is `cast keccak` over
-// abi.encode(CSP_PROPOSAL, 31337, keccak256(encoding)). Any other
-// implementation of the envelope can check itself against these three.
+// layoutVectorKeccak is keccak256 of the encoding, and layoutVectorProposalHex is the proposal
+// hash, `cast keccak` over abi.encode(CSP_PROPOSAL, 31337, keccak256(encoding)).
 const (
 	layoutVectorFile        = "testdata/envelope_layout.hex"
 	layoutVectorKeccak      = "0x2e1d66ca85ae38934ae0801da190ad21ae53513be64b795ef2e410f881961550"
 	layoutVectorProposalHex = "0xf86941793fb469d1341e46eea95ece7542a5d04da9a155cb449933fa1d4894e9"
 )
 
-// TestEnvelopeLayout pins the tuple: every field in Envelope's order, with the
-// fee reference a static tuple of three, encoded in place, and the escrow a
-// dynamic tuple of three. A reorder, an insertion or a changed width fails
-// here, naming the field, rather than as a proposal the other implementations
-// never finalize.
+// TestEnvelopeLayout checks each head word of layoutFixture's encoding in Envelope's field order,
+// then compares the whole encoding, its keccak256 and its proposal hash with the layout vector and
+// decodes the vector back to the fixture.
 func TestEnvelopeLayout(t *testing.T) {
 	e := layoutFixture()
 	enc, err := e.Encode()
@@ -616,8 +609,7 @@ func TestEnvelopeLayout(t *testing.T) {
 	require.GreaterOrEqual(t, len(enc), 32)
 	require.Equal(t, word(32), enc[:32], "the encoding does not open with the tuple offset 0x20")
 	tuple := enc[32:]
-	// Each helper takes the t of whichever (sub)test calls it: a require on
-	// another test's t does not stop the caller.
+	// The helpers take the calling subtest's t, so a failed require stops that subtest.
 	at := func(t *testing.T, off int) []byte {
 		t.Helper()
 		require.True(t, off >= 0 && off+32 <= len(tuple), "offset %d is outside the %d-byte tuple", off, len(tuple))
@@ -684,8 +676,8 @@ func TestEnvelopeLayout(t *testing.T) {
 			t.Helper()
 			off := tail(t, i)
 			require.Equal(t, word(uint64(len(e.PublicKeys))), at(t, off), "count")
-			// Element offsets are relative to the array's first element. Each
-			// key is its 78-byte serialization.
+			// Element offsets are relative to the word after the count. Each key is its
+			// 78-byte serialization.
 			first := off + 32 + int(binary.BigEndian.Uint64(at(t, off+32)[24:]))
 			assert.Equal(t, word(78), at(t, first), "publicKeys[0] length")
 			assert.Equal(t, e.PublicKeys[0][:32], at(t, first+32), "publicKeys[0] bytes")
@@ -698,12 +690,10 @@ func TestEnvelopeLayout(t *testing.T) {
 	for i, f := range fields {
 		t.Run(fmt.Sprintf("%02d_%s", i+1, f.name), func(t *testing.T) { f.check(t, head(t, i), i) })
 	}
-	// The head is exactly one word per entry above: the first tail —
-	// rawUnsignedTx's, since tails follow field order — begins where the head
-	// ends.
+	// The first tail, rawUnsignedTx's, begins where the head of len(fields) words ends.
 	assert.Equal(t, 32*len(fields), tail(t, 13), "the tuple head is not %d words: a field was added or dropped", len(fields))
 
-	// And the whole encoding, byte for byte, against the independent vector.
+	// The whole encoding against the layout vector.
 	golden, err := os.ReadFile(layoutVectorFile)
 	require.NoError(t, err)
 	want, err := hex.DecodeString(strings.Join(strings.Fields(string(golden)), ""))
@@ -727,13 +717,12 @@ func word(v uint64) []byte {
 	return w
 }
 
-// refusalVectorDir holds encodings that every envelope decoder, in every
-// language, must refuse. Each is a variant of the layout vector; README.md in
-// that directory names what each one is.
+// refusalVectorDir holds encodings every envelope decoder must refuse, each a variant of the layout
+// vector. Its README.md describes each one.
 const refusalVectorDir = "testdata/refusals"
 
-// TestDecodeRefusesSharedVectors: there is no version, so canonical decoding
-// is the only format guard, and these are the shapes it exists to catch.
+// TestDecodeRefusesSharedVectors checks that Decode, and SplitPackage with a signature appended,
+// refuse each of the seven vectors in refusalVectorDir.
 func TestDecodeRefusesSharedVectors(t *testing.T) {
 	entries, err := os.ReadDir(refusalVectorDir)
 	require.NoError(t, err)
@@ -750,7 +739,7 @@ func TestDecodeRefusesSharedVectors(t *testing.T) {
 			require.NoError(t, err)
 			_, err = csp.Decode(b)
 			require.Error(t, err, "%s decoded; every decoder must refuse it", entry.Name())
-			// And as a package: the signature split must not rescue it.
+			// Nor does it decode as a package.
 			_, _, err = csp.SplitPackage(append(b, make([]byte, csp.ProposerSigLen)...))
 			require.Error(t, err, "%s decoded as a package", entry.Name())
 		})
@@ -758,38 +747,35 @@ func TestDecodeRefusesSharedVectors(t *testing.T) {
 	require.Equal(t, 7, n, "the refusal vectors in %s", refusalVectorDir)
 }
 
-// The kinds are the contract's ICspInstructions.InstructionKind, in order:
-// PAYMENT, CONSOLIDATION, ESCROW_CREATE, ESCROW_RECLAIM.
+// TestInstructionKinds checks that the kind constants are the values of the contract's
+// ICspInstructions.InstructionKind: PAYMENT, CONSOLIDATION, ESCROW_CREATE, ESCROW_RECLAIM.
 func TestInstructionKinds(t *testing.T) {
 	assert.Equal(t, []uint8{0, 1, 2, 3},
 		[]uint8{csp.KindPayment, csp.KindConsolidation, csp.KindEscrowCreate, csp.KindEscrowReclaim})
 }
 
-// A signer key must be a point on the curve: one that is not can sign nothing,
-// so a wallet naming it has fewer signers than it claims.
+// TestValidateRefusesAKeyOffTheCurve checks that Validate refuses a signer key whose X coordinate
+// is not on the curve.
 func TestValidateRefusesAKeyOffTheCurve(t *testing.T) {
 	e := sample()
 	e.PublicKeys[0] = withBytesAt(e.PublicKeys[0], 46, bytes.Repeat([]byte{0xff}, 32)...) // x above the field prime
 	assert.ErrorContains(t, e.Validate(), "publicKeys: reading the coin of key 0: parsing")
 }
 
-// contractsPackageVector is flare-smart-contracts-v2's BtcEnvelope vector
-// (test-forge/unit/tee/structs/BtcEnvelope.t.sol, `_package()`): a version-3
-// proposal package, the envelope followed by the proposer's 65-byte signature,
-// whose keys are the raw 78-byte serialization the registries publish.
+// contractsPackageVectorFile holds flare-smart-contracts-v2's BtcEnvelope package vector
+// (test-forge/unit/tee/structs/BtcEnvelope.t.sol, `_package()`): an envelope followed by the
+// proposer's 65-byte signature, with keys in their 78-byte serialization. The envelope's head
+// carries a version word after the tuple offset and no fee reference. contractsPackageHash is the
+// package's keccak256 and contractsEnvelopeLength the envelope's length in bytes.
 const (
 	contractsPackageVectorFile = "testdata/contracts_btc_envelope_v3_package.hex"
 	contractsPackageHash       = "0x4333e2f2b90446877a32ec0f7ebdda56a2efb00db0e98acff86de9286f5c8de2"
 	contractsEnvelopeLength    = 1760
 )
 
-// The contracts' vector decodes here. BtcEnvelope.t.sol turns the version-3
-// envelope into a BtcEnvelope — the version word removed, the three fee
-// reference words inserted after attempt, every head offset 64 higher — and
-// requires abi.decode and abi.encode to agree with it byte for byte; this test
-// makes the same bytes and requires Decode, which also validates, to accept
-// them. Its keys are the serialization, so a decoder that wanted text would
-// refuse it.
+// TestDecodesTheContractsEnvelopeVector checks that Decode accepts the contracts' vector converted
+// as BtcEnvelope.t.sol converts it: the version word removed, three fee reference words inserted
+// after attempt, and each head offset raised by 64. Each decoded key is 78 bytes.
 func TestDecodesTheContractsEnvelopeVector(t *testing.T) {
 	raw, err := os.ReadFile(contractsPackageVectorFile)
 	require.NoError(t, err)
@@ -799,7 +785,8 @@ func TestDecodesTheContractsEnvelopeVector(t *testing.T) {
 	versioned := pkg[:contractsEnvelopeLength]
 	require.Equal(t, word(3), versioned[32:64], "the vector is version 3")
 
-	// The transformation, as the Solidity test writes it.
+	// The vector's head is 19 words, the version word first; attempt is word 10, and words 11, 12,
+	// 14 and 15 are offsets.
 	const fields, attempt = 19, 10
 	feeBlock := crypto.Keccak256Hash([]byte("fee reference block"))
 	envelope := make([]byte, len(versioned)+64)
@@ -815,6 +802,7 @@ func TestDecodesTheContractsEnvelopeVector(t *testing.T) {
 		}
 		copy(envelope[32*slot:], v)
 	}
+	// The fee reference BtcEnvelope.t.sol inserts.
 	copy(envelope[32*(attempt+1):], feeBlock[:])
 	copy(envelope[32*(attempt+2):], word(101))
 	copy(envelope[32*(attempt+3):], word(1000))

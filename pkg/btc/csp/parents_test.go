@@ -18,8 +18,7 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
-// pkScripts is the P2WSH scriptPubKey of every input of e, as its parent must
-// pay it.
+// pkScripts returns the P2WSH scriptPubKey of each input of e, the script its parent must pay.
 func pkScripts(t *testing.T, e csp.Envelope) [][]byte {
 	t.Helper()
 	scripts, err := e.InputScripts()
@@ -32,8 +31,8 @@ func pkScripts(t *testing.T, e csp.Envelope) [][]byte {
 	return out
 }
 
-// parentTx is a transaction paying outs, with a witness on its one input so
-// that its full and non-witness serializations differ.
+// parentTx returns a transaction paying outs, with a witness on its one input so that its full and
+// non-witness serializations differ.
 func parentTx(seed byte, outs ...*wire.TxOut) *wire.MsgTx {
 	tx := wire.NewMsgTx(2)
 	in := wire.NewTxIn(&wire.OutPoint{Hash: chainhash.Hash{seed}, Index: 7}, nil, wire.TxWitness{{0x01, seed}})
@@ -44,6 +43,7 @@ func parentTx(seed byte, outs ...*wire.TxOut) *wire.MsgTx {
 	return tx
 }
 
+// serialize returns tx's serialization, with witness data if witness is set.
 func serialize(t *testing.T, tx *wire.MsgTx, witness bool) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -55,9 +55,8 @@ func serialize(t *testing.T, tx *wire.MsgTx, witness bool) []byte {
 	return buf.Bytes()
 }
 
-// withParents is sample() spending real parents: input 0 from parents[0]'s
-// output 0, input 1 from parents[1]'s output 1. The parents pay the scripts
-// at the inputs' coordinates and the declared values.
+// withParents returns sample() rewritten to spend input 0 from parents[0]'s output 0 and input 1
+// from parents[1]'s output 1, and those parents, which pay the inputs' scripts and declared values.
 func withParents(t *testing.T) (csp.Envelope, []*wire.MsgTx) {
 	t.Helper()
 	e := sample()
@@ -71,7 +70,7 @@ func withParents(t *testing.T) (csp.Envelope, []*wire.MsgTx) {
 	return e, []*wire.MsgTx{a, b}
 }
 
-// fetcher serves txs by txid as getrawtransaction does, witness included.
+// fetcher returns a lookup that serves txs by txid, witness included, as getrawtransaction does.
 func fetcher(t *testing.T, txs ...*wire.MsgTx) func(chainhash.Hash) ([]byte, error) {
 	t.Helper()
 	byID := map[chainhash.Hash][]byte{}
@@ -87,8 +86,8 @@ func fetcher(t *testing.T, txs ...*wire.MsgTx) func(chainhash.Hash) ([]byte, err
 	}
 }
 
-// bundleOf encodes elements as a parent bundle without any check, so a test
-// can hand CheckParents a bundle EncodeParents would never produce.
+// bundleOf returns elements ABI-encoded as a parent bundle (bytes[]) without any check, so a test
+// can hand CheckParents a bundle EncodeParents would not produce.
 func bundleOf(t *testing.T, elements ...[]byte) []byte {
 	t.Helper()
 	typ, err := abi.NewType("bytes[]", "", nil)
@@ -98,6 +97,9 @@ func bundleOf(t *testing.T, elements ...[]byte) []byte {
 	return b
 }
 
+// TestParentsProveEveryInput checks that CheckParents accepts the bundle EncodeParents builds and
+// returns each input's prevout, and that the bundle is the parents' non-witness serializations in
+// first-spend order.
 func TestParentsProveEveryInput(t *testing.T) {
 	e, parents := withParents(t)
 	bundle, err := e.EncodeParents(fetcher(t, parents...))
@@ -110,13 +112,11 @@ func TestParentsProveEveryInput(t *testing.T) {
 	assert.Equal(t, csp.PrevOut{ValueSat: e.Inputs[0].ValueSat, PkScript: pk[0]}, prev[0])
 	assert.Equal(t, csp.PrevOut{ValueSat: e.Inputs[1].ValueSat, PkScript: pk[1]}, prev[1])
 
-	// The bundle is the non-witness serializations in first-spend order, so a
-	// bundle built by hand from them is byte-identical.
 	assert.Equal(t, bundleOf(t, serialize(t, parents[0], false), serialize(t, parents[1], false)), bundle)
 }
 
-// Two inputs spending one transaction — the previous batch's anchor and its
-// change, say — share one entry.
+// TestParentsAreDistinctInFirstSpendOrder checks that two inputs spending one transaction share one
+// parent entry.
 func TestParentsAreDistinctInFirstSpendOrder(t *testing.T) {
 	e := sample()
 	pk := pkScripts(t, e)
@@ -132,6 +132,9 @@ func TestParentsAreDistinctInFirstSpendOrder(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// TestCheckParentsRefusesABundleThatIsNotTheParents checks that CheckParents returns
+// ErrParentBundle for a bundle with missing, extra, reordered, witness-serialized or altered
+// parents, or that is not canonical ABI.
 func TestCheckParentsRefusesABundleThatIsNotTheParents(t *testing.T) {
 	e, parents := withParents(t)
 	a, b := serialize(t, parents[0], false), serialize(t, parents[1], false)
@@ -157,9 +160,9 @@ func TestCheckParentsRefusesABundleThatIsNotTheParents(t *testing.T) {
 	}
 }
 
-// The bound is on the whole encoding, inclusive: one byte over is refused for
-// its size before it is decoded, and a bundle of exactly the bound is decoded
-// (and here refused only because it is not ABI).
+// TestCheckParentsBoundsTheBundle checks that MaxParentBundleSize is 16 MiB and that CheckParents
+// refuses a bundle one byte over it for its size, while a bundle of exactly that size is decoded
+// and refused as not ABI.
 func TestCheckParentsBoundsTheBundle(t *testing.T) {
 	e, _ := withParents(t)
 	_, err := e.CheckParents(make([]byte, csp.MaxParentBundleSize+1))
@@ -172,15 +175,15 @@ func TestCheckParentsBoundsTheBundle(t *testing.T) {
 	assert.Equal(t, 16_777_216, csp.MaxParentBundleSize)
 }
 
-// A bundle that IS the parents but contradicts the envelope is the envelope's
-// fault: it does not wrap ErrParentBundle, so a consumer refuses instead of
-// fetching again.
+// TestCheckParentsRefusesAnEnvelopeTheParentsContradict checks that when the bundle is the parents
+// but contradicts the envelope's value, coordinates or vout, CheckParents returns an error that
+// does not wrap ErrParentBundle.
 func TestCheckParentsRefusesAnEnvelopeTheParentsContradict(t *testing.T) {
 	t.Run("declared value", func(t *testing.T) {
 		e, parents := withParents(t)
 		bundle, err := e.EncodeParents(fetcher(t, parents...))
 		require.NoError(t, err)
-		e.Inputs[1].ValueSat++ // the fee the envelope implies shrinks by one
+		e.Inputs[1].ValueSat++ // one sat more than the parent pays
 		_, err = e.CheckParents(bundle)
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, csp.ErrParentBundle)
@@ -207,14 +210,13 @@ func TestCheckParentsRefusesAnEnvelopeTheParentsContradict(t *testing.T) {
 	})
 }
 
-// An escrow input's parent is the create: it pays the escrow script, not the
-// plain k-of-n at the timeout coordinates.
+// TestParentsOfAnEscrowInput checks that an escrow input's parent pays the escrow script, and that
+// the same output read as a plain input at the timeout coordinates is refused.
 func TestParentsOfAnEscrowInput(t *testing.T) {
 	e := sample()
 	e.InstructionKind = csp.KindEscrowReclaim
 	e.Escrow = escrowTerms()
-	// The fixture's counterparty key need only be 33 bytes for Validate; a
-	// script is built from it here, so it must be a point: G.
+	// The script is built from the counterparty key, so it must be a curve point: G.
 	e.Escrow.CounterpartyPubKey = common.FromHex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
 	e.Inputs[1] = csp.Input{Txid: [32]byte{0x22}, Vout: 0, ValueSat: 70_000,
 		Chain: uint8(escrow.TimeoutChain), Index: escrow.TimeoutIndex, IsEscrow: true}
@@ -231,7 +233,7 @@ func TestParentsOfAnEscrowInput(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, pk[1], prev[1].PkScript)
 
-	// The same coin read as a plain input at the timeout coordinates is refused.
+	// The same output as a plain input at the timeout coordinates.
 	e.Inputs[1].IsEscrow = false
 	e.Escrow = escrow.Terms{}
 	_, err = e.CheckParents(bundle)
@@ -239,10 +241,12 @@ func TestParentsOfAnEscrowInput(t *testing.T) {
 	assert.Contains(t, err.Error(), "not the script")
 }
 
+// TestEncodeParentsRefusesTheWrongTransaction checks that EncodeParents refuses a fetched
+// transaction that is not the one requested, and returns the fetcher's error.
 func TestEncodeParentsRefusesTheWrongTransaction(t *testing.T) {
 	e, parents := withParents(t)
 	_, err := e.EncodeParents(func(h chainhash.Hash) ([]byte, error) {
-		return serialize(t, parents[0], true), nil // whatever was asked for
+		return serialize(t, parents[0], true), nil // whatever txid is requested
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "fetched transaction")
@@ -252,8 +256,8 @@ func TestEncodeParentsRefusesTheWrongTransaction(t *testing.T) {
 	assert.Contains(t, err.Error(), "no such transaction")
 }
 
-// A producer cannot publish a bundle a consumer refuses: EncodeParents runs
-// CheckParents, so an envelope declaring the wrong value gets no bundle.
+// TestEncodeParentsRefusesAnEnvelopeItCannotProve checks that EncodeParents returns no bundle for
+// an envelope CheckParents would refuse, here one declaring a wrong input value.
 func TestEncodeParentsRefusesAnEnvelopeItCannotProve(t *testing.T) {
 	e, parents := withParents(t)
 	e.Inputs[0].ValueSat--

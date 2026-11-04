@@ -29,7 +29,7 @@ func TestMatchSuccessMultiValue(t *testing.T) {
 func TestMatchSuccessIgnoresTrailingChange(t *testing.T) {
 	recip := pkScript(0xAA)
 	change := pkScript(0xFF)
-	// Last group: recipient output + trailing change (different script) — change ignored.
+	// A last group holding the payment and the change.
 	g := Group{Reference: refA, Outputs: []Output{out(recip, 1000), out(change, 250)}}
 	st, recv, err := Match(g, Expected{Reference: refA, Recipient: recip, Amount: 1000})
 	require.NoError(t, err)
@@ -46,7 +46,7 @@ func TestMatchUndeliverableNoOutputs(t *testing.T) {
 }
 
 func TestMatchUndeliverableOnlyChange(t *testing.T) {
-	// K=0 last group followed by change: no output pays the recipient -> undeliverable.
+	// A K=0 last group holding only the change.
 	g := Group{Reference: refA, Outputs: []Output{out(pkScript(0xFF), 250)}}
 	st, _, err := Match(g, Expected{Reference: refA, Recipient: pkScript(0xAA), Amount: 1000})
 	require.NoError(t, err)
@@ -67,8 +67,8 @@ func TestMatchAmountMismatch(t *testing.T) {
 	require.ErrorIs(t, err, ErrAmountMismatch)
 }
 
-// TestMatchEmptyRecipientIsUndeliverable: an empty recipient script names no
-// recipient, so outputs with an empty script do not count as paying it.
+// TestMatchEmptyRecipientIsUndeliverable checks that a nil or empty recipient gives
+// StatusUndeliverable, even when outputs have an empty script.
 func TestMatchEmptyRecipientIsUndeliverable(t *testing.T) {
 	g := Group{Reference: refA, Outputs: []Output{out(nil, 5), out([]byte{}, 7)}}
 	for _, recipient := range [][]byte{nil, {}} {
@@ -79,9 +79,9 @@ func TestMatchEmptyRecipientIsUndeliverable(t *testing.T) {
 	}
 }
 
-// A value no confirmed transaction can carry is an error, never a status: a
-// negative output could otherwise cancel a real one, and summing unchecked
-// values could wrap an int64 into a "success".
+// TestMatchRefusesValuesOutOfRange checks that an output value or recipient sum outside
+// [0, btcutil.MaxSatoshi] gives ErrValueOutOfRange with StatusNotFound, also for an empty
+// recipient, and that btcutil.MaxSatoshi itself is accepted.
 func TestMatchRefusesValuesOutOfRange(t *testing.T) {
 	recip := pkScript(0xAA)
 	change := pkScript(0xFF)
@@ -100,8 +100,7 @@ func TestMatchRefusesValuesOutOfRange(t *testing.T) {
 		require.Zero(t, recv, name)
 	}
 
-	// An empty recipient must not short-circuit the vetting: a group with an
-	// impossible value gets the error, not Undeliverable.
+	// An empty recipient does not skip the value check.
 	for _, recipient := range [][]byte{nil, {}} {
 		st, recv, err := Match(
 			Group{Reference: refA, Outputs: []Output{out(change, -5)}},
@@ -111,7 +110,7 @@ func TestMatchRefusesValuesOutOfRange(t *testing.T) {
 		require.Zero(t, recv)
 	}
 
-	// The supply itself is still a valid amount.
+	// btcutil.MaxSatoshi itself is a valid amount.
 	st, recv, err := Match(
 		Group{Reference: refA, Outputs: []Output{out(recip, btcutil.MaxSatoshi)}},
 		Expected{Reference: refA, Recipient: recip, Amount: btcutil.MaxSatoshi})

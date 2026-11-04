@@ -15,8 +15,8 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
-// A v0 digest needs no other input's previous output: the hasher, which
-// fetches none, gives the digests btcd computes from the real P2WSH prevouts.
+// TestWitnessSigHasher checks that WitnessSigHasher gives the digests btcd computes from the real
+// P2WSH prevouts, and that SigHash refuses an out-of-range input index or value.
 func TestWitnessSigHasher(t *testing.T) {
 	tx := wire.NewMsgTx(2)
 	tx.AddTxIn(wire.NewTxIn(wire.NewOutPoint(&chainhash.Hash{0x01}, 0), nil, nil))
@@ -48,9 +48,8 @@ func TestWitnessSigHasher(t *testing.T) {
 	require.ErrorContains(t, err, "above the money supply")
 }
 
-// The hasher's digests are BIP-143's, computed here from the specification's
-// field list with plain SHA-256 rather than with btcd's sighash code, so the
-// check does not rest on btcd agreeing with itself.
+// TestWitnessSigHasherMatchesBIP143 checks the hasher's digests against bip143SigHash, which
+// follows the BIP-143 field list with plain SHA-256, independently of btcd's sighash code.
 func TestWitnessSigHasherMatchesBIP143(t *testing.T) {
 	tx := wire.NewMsgTx(2)
 	tx.LockTime = 1_800_000_000
@@ -74,9 +73,9 @@ func TestWitnessSigHasherMatchesBIP143(t *testing.T) {
 	}
 }
 
-// bip143SigHash is the SIGHASH_ALL digest of input i as BIP-143 defines it:
-// the double SHA-256 of version ‖ hashPrevouts ‖ hashSequence ‖ outpoint ‖
-// scriptCode ‖ amount ‖ nSequence ‖ hashOutputs ‖ nLockTime ‖ sighash type.
+// bip143SigHash returns the SIGHASH_ALL digest of input i as BIP-143 defines it: the double
+// SHA-256 of version ‖ hashPrevouts ‖ hashSequence ‖ outpoint ‖ scriptCode ‖ amount ‖ nSequence ‖
+// hashOutputs ‖ nLockTime ‖ sighash type.
 func bip143SigHash(tx *wire.MsgTx, i int, scriptCode []byte, value uint64) []byte {
 	var prevouts, sequences, outputs []byte
 	for _, in := range tx.TxIn {

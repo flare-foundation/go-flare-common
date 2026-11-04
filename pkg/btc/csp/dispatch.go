@@ -10,14 +10,14 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/tee/op"
 )
 
-// OpCommandOf is the command the channel dispatches an attempt of an
-// instruction under (CspSettlement.opCommandOf): a payment is op.Pay at attempt
-// 0 and op.Reissue after; a nullified operation is op.Consolidate, its
-// transaction being one; every other kind keeps its own command at every
-// attempt. A payment is matched before the flag is read: its payments are
-// voided one by one, never the instruction.
+// OpCommandOf returns the command under which the channel dispatches an attempt of an instruction
+// (CspSettlement.opCommandOf). A payment is op.Pay at attempt 0 and op.Reissue at later attempts,
+// whatever nullified is. Any other nullified instruction, and every consolidation, is
+// op.Consolidate; an escrow create is op.EscrowCreate and an escrow reclaim op.EscrowReclaim, at
+// every attempt.
 //
-// nullified is the record's flag as the channel reads it when it dispatches.
+// nullified is the instruction record's flag as the channel reads it at dispatch. It returns an
+// error for a kind above KindEscrowReclaim.
 func OpCommandOf(kind uint8, nullified bool, attempt uint32) (op.Command, error) {
 	switch {
 	case kind > KindEscrowReclaim:
@@ -42,12 +42,10 @@ var instructionIDArgs = abi.Arguments{
 	{Type: abiType("string")}, {Type: abiType("uint64")}, {Type: abiType("uint64")},
 }
 
-// InstructionID is the id the channel dispatches an instruction attempt under,
-// and the one a TEE proxy answers for:
-// keccak256(abi.encode(opType, opCommand, sourceId, accountAddress, id,
-// attempt)). On a CSP account id is the instruction's sequence position, for
-// every kind; opType is the source's (getSourceConfig) and opCommand is
-// OpCommandOf's, both as their bytes32.
+// InstructionID returns the id under which the channel dispatches an instruction attempt:
+// keccak256(abi.encode(opType, opCommand, sourceId, accountAddress, id, attempt)). On a CSP
+// account id is the instruction's sequence position for every kind; opType is the source's
+// (getSourceConfig) and opCommand is OpCommandOf's result, both as bytes32.
 func InstructionID(opType, opCommand common.Hash, sourceID [32]byte, accountAddress string, id, attempt uint64) common.Hash {
 	packed, err := instructionIDArgs.Pack(opType, opCommand, sourceID, accountAddress, id, attempt)
 	if err != nil {

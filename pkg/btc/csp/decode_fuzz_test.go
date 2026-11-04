@@ -2,10 +2,7 @@ package csp
 
 import "testing"
 
-// Decode is handed bytes fetched from the open DAL by txid, with nothing binding
-// them to a hash. Whatever it does with malformed input, it must not panic: a
-// remote-triggerable crash in an attestation verifier stops that data provider
-// voting, which is a liveness attack anyone can run.
+// FuzzDecodeDoesNotPanic checks that Decode returns without panicking on arbitrary input.
 func FuzzDecodeDoesNotPanic(f *testing.F) {
 	f.Add([]byte{})
 	f.Add([]byte{0x00})
@@ -16,7 +13,8 @@ func FuzzDecodeDoesNotPanic(f *testing.F) {
 	})
 }
 
-// decodeConfirmedAttempt and the package helpers take the same open-DAL bytes.
+// FuzzDecodeConfirmedAttemptDoesNotPanic checks that decodeConfirmedAttempt,
+// SplitConfirmedAttemptPackage and SplitPackage return without panicking on arbitrary input.
 func FuzzDecodeConfirmedAttemptDoesNotPanic(f *testing.F) {
 	f.Add([]byte{})
 	f.Add(make([]byte, ConfirmedAttemptLen))

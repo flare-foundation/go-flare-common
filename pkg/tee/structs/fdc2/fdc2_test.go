@@ -10,26 +10,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestEveryRegisteredTypeEncodes guards the one thing that can silently break
-// this package: fdc2.abi and the generated Go struct drifting apart.
-//
-// Nothing enforces the correspondence at compile time. The ABI is data, the
-// struct is code, and a field renamed in one and not the other still builds and
-// still passes every test that does not encode. It then fails at Pack time,
-// inside a verifier, on a request that looks perfectly ordinary — and since the
-// signed FDC2 digest is taken over the ENCODED bodies, a type that cannot
-// encode cannot produce a proof at all.
-//
-// That is not hypothetical: `packageHash` was renamed on
-// ICspProposalCheckRequestBody without the matching rename in fdc2.abi, and
-// for weeks every attempt to encode that request body failed with "field
-// proposalHash for tuple not found in the given struct".
-//
-// Packing a value of each registered type's request and response body is the
-// cheapest statement that both directions still agree.
+// TestEveryRegisteredTypeEncodes checks that every registered attestation type
+// has an entry in bodies and that its request and response body structs pack
+// under the type's arguments from fdc2.abi.
 func TestEveryRegisteredTypeEncodes(t *testing.T) {
-	// One entry per registered attestation type. A new type with no entry fails
-	// the completeness check below rather than being quietly unguarded.
+	// One entry per registered attestation type.
 	bodies := map[AttestationType]struct{ request, response any }{
 		AvailabilityCheck: {
 			ITeeAvailabilityCheckRequestBody{},
@@ -101,12 +86,10 @@ func TestEveryRegisteredTypeEncodes(t *testing.T) {
 	}
 }
 
-// TestWalletDepositBodiesRoundTrip goes further than encoding for the deposit type
-// specifically: every field is given a distinct value and required to survive
-// the trip. Packing alone proves the shapes agree; this proves no field is
-// silently dropped or transposed with its neighbour — which is what an addition
-// in the wrong position looks like, since tuple encoding is positional and two
-// adjacent fields of the same type swap without complaint.
+// TestWalletDepositBodiesRoundTrip checks that WalletDeposit request and
+// response bodies with a distinct value in every field pack and unpack
+// unchanged, so no field is dropped or swapped with a neighbour of the same
+// type.
 func TestWalletDepositBodiesRoundTrip(t *testing.T) {
 	args, ok := AttestationTypeArguments[WalletDeposit]
 	require.True(t, ok, "WalletDeposit is not registered")
@@ -114,17 +97,13 @@ func TestWalletDepositBodiesRoundTrip(t *testing.T) {
 	t.Run("request", func(t *testing.T) {
 		want := IWalletDepositRequestBody{
 			TransactionId: [32]byte{4},
-			// Both indices are 32 bits, as an outpoint's is on the wire: a value
-			// past 65535 has to survive the round trip.
+			// Both indices are uint32; values above 65535 check the full width.
 			OutputIndex:      70_000,
 			ReceivingAddress: "bcrt1qdeposit",
-			// Empty is the chain's native asset, the only one accepted so far; a
-			// non-empty value must still survive, since it is what a proof names.
+			// Non-empty to exercise the bytes field; empty means the native asset.
 			TokenId:          []byte{0xab},
 			MinConfirmations: 6,
-			// 0xFFFFFFFF is "do not look at the inputs", which is what every caller
-			// wanting only the deposit fact sends; a real index is the value the
-			// round trip has to preserve.
+			// A real input index; 0xFFFFFFFF would request no input.
 			InputIndex: 65_536,
 		}
 		require.Equal(t, want, roundTrip[IWalletDepositRequestBody](t, args.Request, want))
@@ -138,8 +117,7 @@ func TestWalletDepositBodiesRoundTrip(t *testing.T) {
 			BlockTimestamp:   12,
 			InputAddress:     "bcrt1qpayer",
 			InputAddressHash: [32]byte{16},
-			// Two distinct sighash bytes: the mixed-signature case that a single
-			// reported byte would hide.
+			// Two distinct sighash bytes, as from an input with mixed signatures.
 			InputSighashTypes:        []byte{0x01, 0x02},
 			HasForbiddenInputAddress: true,
 		}
@@ -147,16 +125,11 @@ func TestWalletDepositBodiesRoundTrip(t *testing.T) {
 	})
 }
 
-// TestBodiesMatchTheSolidityEncoding pins the bodies whose shape changed with
-// flare-smart-contracts-v2 csp-utxo-payments e4d6d26c (and 728b30bf) to bytes produced
-// outside this package: each golden is `cast abi-encode` over a tuple type
-// written by hand from the Solidity struct (userInterfaces/fdc2/I<Type>.sol),
-// not from fdc2.abi. So a field the ABI file and the Go struct both lost, or
-// both reordered, still fails here — the round trip above cannot see that,
-// because both of its ends are read from the same ABI. The FDC2 digest is
-// taken over exactly these bytes.
-//
-// The goldens are reproducible with
+// TestBodiesMatchTheSolidityEncoding checks that request and response bodies
+// of several attestation types pack to golden bytes. Each golden is Foundry's
+// `cast abi-encode` over a tuple type written from the Solidity struct in
+// flare-smart-contracts-v2 (userInterfaces/fdc2/I<Type>.sol) rather than from
+// fdc2.abi. The goldens, in case order, are reproducible with
 //
 //	b(){ printf '0x%s' $(printf "$1%.0s" $(seq 32)); }   # b 11 = 0x1111…11
 //	cast abi-encode 'f((bytes32,string,uint64,uint64))' "($(b 11),bc1qsender,7,3)"
@@ -165,8 +138,10 @@ func TestWalletDepositBodiesRoundTrip(t *testing.T) {
 //	cast abi-encode 'f((uint8,bytes,uint256,bool,uint256,bytes32,uint64,uint64,uint8))' \
 //	    "(1,0xab,500000,true,1234,$(b 44),100,1700000000,2)"
 //	cast abi-encode 'f((string,uint64,uint32,uint64,bytes32))' "(bc1qacct,5,2,9,$(b 55))"
-//	cast abi-encode 'f((address,uint64,uint32,bytes32,bytes32,uint64,uint32))' \
-//	    "(0x00000000000000000000000000000000000A11CE,281479271677951,3,$(b 77),$(b 88),2500,900123)"
+//	cast abi-encode 'f((address,uint256,uint32,bytes32))' \
+//	    "(0x00000000000000000000000000000000000A11CE,0x030101000dbc1bffffd8ef,3,$(b 77))"
+//	cast abi-encode 'f((uint256,bytes,uint64,uint64,string,bytes32,bytes,bool))' \
+//	    "(9,0x0e0f,11,12,bcrt1qpayer,0x1000000000000000000000000000000000000000000000000000000000000000,0x0102,true)"
 //	cast abi-encode 'f((bytes32,string,uint64))' "($(b 66),bc1qpmw,77)"
 //	cast abi-encode 'f((bytes32,uint32,string,bytes,uint16,uint32))' "($(b 04),70000,bcrt1qdeposit,0x,6,65536)"
 func TestBodiesMatchTheSolidityEncoding(t *testing.T) {
@@ -220,9 +195,7 @@ func TestBodiesMatchTheSolidityEncoding(t *testing.T) {
 				TransactionId:  b(0x44),
 				BlockNumber:    100,
 				BlockTimestamp: 1_700_000_000,
-				// Only the outcome: the owners' 728b30bf dropped the resolution
-				// block and time, as the resolution transaction is not the wallet's.
-				Resolution: 2, // ESCROW_RECLAIMED
+				Resolution:     2, // ESCROW_RECLAIMED
 			},
 			golden: "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000120000000000000000000000000000000000000000000000000000000000007a120000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000004d244444444444444444444444444444444444444444444444444444444444444440000000000000000000000000000000000000000000000000000000000000064000000000000000000000000000000000000000000000000000000006553f10000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000001ab00000000000000000000000000000000000000000000000000000000000000",
 		},
@@ -234,9 +207,9 @@ func TestBodiesMatchTheSolidityEncoding(t *testing.T) {
 			golden: "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000a0000000000000000000000000000000000000000000000000000000000000000500000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000009555555555555555555555555555555555555555555555555555555555555555500000000000000000000000000000000000000000000000000000000000000086263317161636374000000000000000000000000000000000000000000000000",
 		},
 		{
-			// The score is 96 bits: the Bitcoin profile packs payments << 80,
-			// (pool improvement + 255) << 64, the fee reference height << 32 and
-			// the inverted fee term.
+			// Score is bitcoinScore(3, 2, 900_123, 10_000) = 0x030101000dbc1bffffd8ef:
+			// 3 payments, pool improvement 2, fee reference height 900123 and fee
+			// term 10000.
 			name: "CspProposalCheck response", typ: CspProposalCheck, arg: response,
 			body: ICspProposalCheckResponseBody{
 				ProposerAddress: common.HexToAddress("0x00000000000000000000000000000000000A11CE"),
@@ -283,6 +256,7 @@ func TestBodiesMatchTheSolidityEncoding(t *testing.T) {
 func request(a AttestationArguments) abi.Argument  { return a.Request }
 func response(a AttestationArguments) abi.Argument { return a.Response }
 
+// roundTrip packs v under arg and returns the unpacked value converted to T.
 func roundTrip[T any](t *testing.T, arg abi.Argument, v T) T {
 	t.Helper()
 
@@ -293,17 +267,16 @@ func roundTrip[T any](t *testing.T, arg abi.Argument, v T) T {
 	require.NoError(t, err)
 	require.Len(t, unpacked, 1)
 
-	// The decoder builds an anonymous struct from the ABI's own components, so
-	// the conversion below succeeds only if that shape matches T field for
-	// field — which is the drift being guarded against.
+	// The decoded value is an anonymous struct built from the ABI's components;
+	// the conversion succeeds only if it matches T field for field.
 	out, ok := abi.ConvertType(unpacked[0], new(T)).(*T)
 	require.True(t, ok, "the decoded value is not a %T", *new(T))
 	return *out
 }
 
-// bitcoinScore packs a Bitcoin proposal's score as the verifiers do:
-// payments << 80 | (poolImprovement + 255) << 64 | feeReferenceHeight << 32 |
-// (0xFFFFFFFF - feeTerm).
+// bitcoinScore returns a Bitcoin proposal's 96-bit score:
+// payments << 80 | (poolImprovement + 255) << 64 | height << 32 |
+// (0xFFFFFFFF - feeTerm), where height is the fee reference height.
 func bitcoinScore(payments, poolImprovement, height, feeTerm uint64) *big.Int {
 	s := new(big.Int).Lsh(new(big.Int).SetUint64(payments), 80)
 	s.Or(s, new(big.Int).Lsh(new(big.Int).SetUint64(poolImprovement+255), 64))
@@ -311,8 +284,8 @@ func bitcoinScore(payments, poolImprovement, height, feeTerm uint64) *big.Int {
 	return s.Or(s, new(big.Int).SetUint64(0xFFFFFFFF-feeTerm))
 }
 
-// TestBtcFeeReferenceBodiesRoundTrip pins the fee reference type's bodies: the
-// block a requester names and the rate R the verifiers return for it.
+// TestBtcFeeReferenceBodiesRoundTrip checks that BtcFeeReference request and
+// response bodies pack and unpack unchanged.
 func TestBtcFeeReferenceBodiesRoundTrip(t *testing.T) {
 	args, ok := AttestationTypeArguments[BtcFeeReference]
 	require.True(t, ok, "BtcFeeReference is not registered")

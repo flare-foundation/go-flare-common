@@ -14,8 +14,8 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
-// vectorTerms are the terms of the script vectors: the preimage all 0xAA, the
-// counterparty fakePubKey(0x10), the expiry 1_700_000_000.
+// vectorTerms returns the terms of the script vectors: the preimage all 0xAA,
+// the counterparty fakePubKey(0x10), the expiry 1_700_000_000.
 func vectorTerms() escrow.Terms {
 	return escrow.Terms{
 		PreimageHash:       escrow.PreimageHash([32]byte(bytes.Repeat([]byte{0xAA}, 32))),
@@ -24,7 +24,7 @@ func vectorTerms() escrow.Terms {
 	}
 }
 
-// vectorKeys are the vectors' n keys, fakePubKey(0x20+i), in that order.
+// vectorKeys returns the vectors' n keys, fakePubKey(0x20+i), in that order.
 func vectorKeys(n int) [][]byte {
 	keys := make([][]byte, n)
 	for i := range keys {
@@ -33,9 +33,9 @@ func vectorKeys(n int) [][]byte {
 	return keys
 }
 
-// TestScriptVectors pins the script bytes and their P2WSH addresses. The
-// length is 87 + 34n bytes, plus one for each of k and n above 16, which is
-// pushed as a two-byte script number.
+// TestScriptVectors checks the script bytes and their P2WSH addresses on three
+// networks. The length is 87 + 34n bytes, plus one for each of k and n above
+// 16, which is pushed as a two-byte script number.
 func TestScriptVectors(t *testing.T) {
 	cases := []struct {
 		n, k    int
@@ -87,10 +87,10 @@ func TestScriptVectors(t *testing.T) {
 	}
 }
 
-// TestScriptExpiryPushIsMinimal pins the CHECKLOCKTIMEVERIFY operand across
-// the 2038 boundary. The pushes are written out from the script-number rules
-// (little-endian magnitude, plus a 0x00 byte when the top bit of the last byte
-// is set), not taken from the encoder under test.
+// TestScriptExpiryPushIsMinimal checks the CHECKLOCKTIMEVERIFY operand's push
+// on both sides of 0x80000000. The expected pushes follow the script-number
+// rules: little-endian magnitude, plus a 0x00 byte when the top bit of the last
+// byte is set.
 func TestScriptExpiryPushIsMinimal(t *testing.T) {
 	const template = "6382012088a820e0e77a507412b120f6ede61f62295b1a7b2ff19d3dcc8f7253e51663470c888e8821023799f7f28db16bfffbbfd700814fe94eef8f33479b773b9a1f515e81b4116d2bac67" +
 		"%s" + "b1695221021f8a566c205633d029094747d2e18f44e05993dda7a5f88f496078205f656e5921024c0c153fa0c946aa3ba2510b8bf4072f83f86eda3b61bc708f903a65727277b821031d17bd8d96b4bdf49dd1436e5af4f0bd3bff939df8cf8fdc1f621e3c89de2a4753ae68"

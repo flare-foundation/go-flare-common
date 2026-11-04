@@ -7,8 +7,9 @@ import (
 	"github.com/btcsuite/btcd/chaincfg"
 )
 
-// Every network listed under a coin type maps back to it, and shares the
-// version bytes of the coin type's key parameters.
+// TestCoinTypeAndNetworksAgree checks that each coin type's key parameters are its first network,
+// that every network listed under a coin type maps back to it and shares its version bytes, and
+// that every test network is coin type 1.
 func TestCoinTypeAndNetworksAgree(t *testing.T) {
 	for coin, want := range map[uint32]*chaincfg.Params{
 		CoinTypeBitcoin: &chaincfg.MainNetParams,
@@ -62,8 +63,8 @@ func TestCoinTypeRefusesUnknownInput(t *testing.T) {
 	}
 }
 
-// The returned slice is a copy: a caller that sorts or trims it does not
-// change the package's table for everyone after it.
+// TestNetworksForCoinTypeReturnsACopy checks that editing a slice NetworksForCoinType returned
+// does not change its later results.
 func TestNetworksForCoinTypeReturnsACopy(t *testing.T) {
 	a, err := NetworksForCoinType(CoinTypeTestnet)
 	if err != nil {

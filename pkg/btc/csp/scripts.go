@@ -8,23 +8,21 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
-// InputScript is what spending one input of the envelope's transaction
-// takes.
+// InputScript is the witness script and signer keys for spending one input of the envelope's
+// transaction.
 type InputScript struct {
 	// WitnessScript is the input's witness script.
 	WitnessScript []byte
-	// SignerKeys are the public keys of the wallet's n signers at the input's
-	// derivation coordinates, one per signer, in the order the script lists
-	// them (BIP-67) — the order the input's signatures must take. For an
-	// escrow input they are the timeout path's keys; the counterparty's key is
-	// not among them.
+	// SignerKeys are the public keys of the wallet's n signers at the input's derivation
+	// coordinates, one per signer, in the order the script lists them (BIP-67). The input's
+	// signatures must follow this order. For an escrow input they are the timeout path's keys and
+	// do not include the counterparty's key.
 	SignerKeys [][]byte
 }
 
-// InputScripts derives every input's witness script from the envelope's
-// signer set: the k-of-n at the input's coordinates or, for an escrow input,
-// the escrow script whose timeout path is the k-of-n at (escrow.TimeoutChain,
-// escrow.TimeoutIndex).
+// InputScripts derives every input's witness script and signer keys from the envelope's signer
+// set: the k-of-n at the input's coordinates or, for an escrow input, the escrow script whose
+// timeout path is the k-of-n at (escrow.TimeoutChain, escrow.TimeoutIndex).
 func (e Envelope) InputScripts() ([]InputScript, error) {
 	params, err := e.KeyParams()
 	if err != nil {
@@ -38,9 +36,6 @@ func (e Envelope) InputScripts() ([]InputScript, error) {
 	out := make([]InputScript, len(e.Inputs))
 	for i, in := range e.Inputs {
 		if in.IsEscrow {
-			// An escrow input is spent through the escrow's timeout path, whose
-			// keys are the wallet's k-of-n at the timeout coordinates: the same
-			// keys, and so the same signature order, as a plain input there.
 			keys, err := account.DeriveKeys(accountXpubs, escrow.TimeoutChain, escrow.TimeoutIndex, params)
 			if err != nil {
 				return nil, fmt.Errorf("deriving the timeout path's keys for input %d: %w", i, err)
@@ -61,9 +56,9 @@ func (e Envelope) InputScripts() ([]InputScript, error) {
 	return out, nil
 }
 
-// SigHashes returns the BIP-143 SIGHASH_ALL digest of every input of the
-// envelope's transaction, over the input's witness script (InputScripts) and
-// value.
+// SigHashes returns the BIP-143 SIGHASH_ALL digest of every input of the envelope's transaction,
+// over the input's witness script (InputScripts) and declared ValueSat. It returns an error if the
+// transaction's input count differs from the envelope's.
 func (e Envelope) SigHashes() ([][]byte, error) {
 	tx, err := e.Tx()
 	if err != nil {

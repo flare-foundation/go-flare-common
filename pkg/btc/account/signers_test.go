@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The coin is read from the wallet-level keys themselves, the same keys
-// ValidateSigners and DeriveAccountXpubs accept for that coin's network.
+// TestWalletKeysCoinType checks that, on mainnet and regtest, WalletKeysCoinType returns the
+// network's coin type for wallet-level keys that ValidateSigners accepts on that network.
 func TestWalletKeysCoinType(t *testing.T) {
 	for _, params := range []*chaincfg.Params{&chaincfg.MainNetParams, &chaincfg.RegressionNetParams} {
 		want, err := CoinTypeFor(params)
@@ -22,8 +22,8 @@ func TestWalletKeysCoinType(t *testing.T) {
 	}
 }
 
-// Each refusal is asserted by its reason, so a case cannot pass by tripping
-// over some other check first.
+// TestWalletKeysCoinTypeRefusals checks each refusal of WalletKeysCoinType by the reason in its
+// error, so a case cannot pass by failing another check first.
 func TestWalletKeysCoinTypeRefusals(t *testing.T) {
 	regtest := generateTestParents(t, &chaincfg.RegressionNetParams, 2)
 	mainnet := generateTestParents(t, &chaincfg.MainNetParams, 1)

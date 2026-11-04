@@ -12,10 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The JSON files under testdata are the vectors every implementation of the
-// fee reference runs — a verifier, a proposer, or a decoder in another
-// language. These tests run them against this one.
-
+// loadVectors returns the cases of the vector file testdata/name. The vector files are shared
+// with other implementations of the fee reference.
 func loadVectors[T any](t *testing.T, name string) []T {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("testdata", name))
@@ -125,9 +123,8 @@ func TestBlockMedianRefusesZeroVsize(t *testing.T) {
 	require.ErrorIs(t, err, ErrZeroVsize)
 }
 
-// A vsize no real transaction can have is an error, not a wrong median: before
-// the bound, two samples of vsize 2^63 and 1 wrapped the cumulative sum and
-// picked the high rate in place of the actual low median.
+// TestBlockMedianRefusesVsizeOverMax checks that a sample above MaxTxVsize gives
+// ErrVsizeTooLarge and that a sample of exactly MaxTxVsize is accepted.
 func TestBlockMedianRefusesVsizeOverMax(t *testing.T) {
 	_, _, err := BlockMedian([]TxSample{
 		{Fee: 1, Vsize: 1 << 63},
@@ -135,15 +132,15 @@ func TestBlockMedianRefusesVsizeOverMax(t *testing.T) {
 	})
 	require.ErrorIs(t, err, ErrVsizeTooLarge)
 
-	// The bound itself is still a valid sample.
+	// A sample of exactly MaxTxVsize is valid.
 	median, ok, err := BlockMedian([]TxSample{{Fee: 1000, Vsize: MaxTxVsize}})
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, Rate(1000, MaxTxVsize), median)
 }
 
-// The median depends only on the (rate, vsize) pairs, not on the order the node
-// listed the transactions in.
+// TestBlockMedianIgnoresInputOrder checks that the median does not depend on the order of the
+// samples.
 func TestBlockMedianIgnoresInputOrder(t *testing.T) {
 	txs := []TxSample{
 		{Fee: 300, Vsize: 100},

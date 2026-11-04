@@ -22,8 +22,7 @@ import (
 
 var params = &chaincfg.RegressionNetParams
 
-// fakeKey derives a private key from a seed byte, so tests name distinct valid
-// keys without fixtures.
+// fakeKey returns a valid private key derived from seed.
 func fakeKey(seed byte) *btcec.PrivateKey {
 	var scalar [32]byte
 	for i := range scalar {
@@ -34,13 +33,13 @@ func fakeKey(seed byte) *btcec.PrivateKey {
 	return priv
 }
 
-// fakePubKey is fakeKey's compressed public key.
+// fakePubKey returns fakeKey(seed)'s compressed public key.
 func fakePubKey(seed byte) []byte {
 	return fakeKey(seed).PubKey().SerializeCompressed()
 }
 
-// parentXpubs is n published wallet-level keys at m/87'/1' (regtest's coin),
-// serialized: the form ForWallet takes.
+// parentXpubs returns n serialized wallet-level xpubs at m/87'/1' (regtest's
+// coin type), the form ForWallet takes.
 func parentXpubs(t *testing.T, n int) [][]byte {
 	t.Helper()
 	out := make([][]byte, 0, n)
@@ -48,7 +47,7 @@ func parentXpubs(t *testing.T, n int) [][]byte {
 		master, err := hdkeychain.NewMaster(bytes.Repeat([]byte{byte(i + 1)}, 32), params)
 		require.NoError(t, err)
 		parent := master
-		for _, h := range []uint32{87, account.CoinTypeTestnet} { // m/87'/1' — wallet level, hardened
+		for _, h := range []uint32{87, account.CoinTypeTestnet} { // m/87'/1', hardened
 			parent, err = parent.Derive(hdkeychain.HardenedKeyStart + h)
 			require.NoError(t, err)
 		}
@@ -61,7 +60,7 @@ func parentXpubs(t *testing.T, n int) [][]byte {
 	return out
 }
 
-// sampleTerms is a valid set of terms.
+// sampleTerms returns a valid set of terms.
 func sampleTerms() escrow.Terms {
 	return escrow.Terms{
 		PreimageHash:       escrow.PreimageHash([32]byte{0xAB}),
@@ -79,7 +78,8 @@ func TestIsZero(t *testing.T) {
 	assert.False(t, escrow.IsZero(escrow.Terms{ExpiresAt: 1}))
 }
 
-// ForWallet's timeout path is the account's k-of-n at the timeout coordinates.
+// TestForWalletUsesTheTimeoutKeys checks that ForWallet builds the timeout path
+// from the account's k-of-n at (TimeoutChain, TimeoutIndex).
 func TestForWalletUsesTheTimeoutKeys(t *testing.T) {
 	parents := parentXpubs(t, 3)
 	terms := sampleTerms()
@@ -96,10 +96,9 @@ func TestForWalletUsesTheTimeoutKeys(t *testing.T) {
 	assert.Equal(t, want, got)
 }
 
-// ForWallet applies the account step itself, so it takes WALLET-level keys:
-// account-level keys are refused outright (applying the step to them would
-// derive one level too deep and yield a plausible but wrong escrow), and a
-// different accountIndex gives a different escrow.
+// TestForWalletAppliesTheAccountStep checks that ForWallet derives the account
+// keys from wallet-level keys: it refuses account-level keys, and a different
+// accountIndex gives a different script.
 func TestForWalletAppliesTheAccountStep(t *testing.T) {
 	parents := parentXpubs(t, 3)
 	terms := sampleTerms()
@@ -125,7 +124,7 @@ func TestForWalletRefusesAThresholdOutOfRange(t *testing.T) {
 	}
 }
 
-// spendValue is the value of the escrow output the spend tests spend.
+// spendValue is the value, in sat, of the escrow output the spend tests spend.
 const spendValue = 100_000
 
 // fixture is a 2-of-3 escrow whose private keys the test holds.
@@ -159,8 +158,8 @@ func newFixture(t *testing.T) fixture {
 	return f
 }
 
-// spend is a transaction locked at lockTime whose one input spends the
-// escrow output, with the prevouts and that input's sighash.
+// spend returns a transaction locked at lockTime whose one input spends the
+// escrow output, with its prevouts and that input's sighash.
 func (f fixture) spend(t *testing.T, lockTime uint32) (*wire.MsgTx, *txscript.MultiPrevOutFetcher, []byte) {
 	t.Helper()
 	pkScript, err := utils.P2WSHScript(f.script)
@@ -182,7 +181,8 @@ func (f fixture) spend(t *testing.T, lockTime uint32) (*wire.MsgTx, *txscript.Mu
 	return tx, prevouts, sighash
 }
 
-// sign is a witness signature: DER with SIGHASH_ALL appended.
+// sign returns priv's witness signature over sighash: DER with SIGHASH_ALL
+// appended.
 func sign(priv *btcec.PrivateKey, sighash []byte) []byte {
 	return append(ecdsa.Sign(priv, sighash).Serialize(), byte(txscript.SigHashAll))
 }
@@ -199,7 +199,7 @@ func execute(tx *wire.MsgTx, prevouts *txscript.MultiPrevOutFetcher) error {
 	return vm.Execute()
 }
 
-// requireScriptError requires err to be the script interpreter's error code.
+// requireScriptError requires err to be a script interpreter error with code.
 func requireScriptError(t *testing.T, err error, code txscript.ErrorCode) {
 	t.Helper()
 	var scriptErr txscript.Error
@@ -244,8 +244,9 @@ func TestTimeoutPathWaitsForExpiry(t *testing.T) {
 	requireScriptError(t, execute(tx, prevouts), txscript.ErrUnsatisfiedLockTime)
 }
 
-// OP_CHECKMULTISIG matches signatures to keys in order, so signatures out of
-// key order do not spend.
+// TestTimeoutPathNeedsKeyOrder checks that signatures out of key order do not
+// spend the timeout path, since OP_CHECKMULTISIG matches signatures to keys in
+// order.
 func TestTimeoutPathNeedsKeyOrder(t *testing.T) {
 	f := newFixture(t)
 	tx, prevouts, sighash := f.spend(t, uint32(f.terms.ExpiresAt))

@@ -1,7 +1,6 @@
-// Package utils holds small Bitcoin helpers shared by the btc packages and
-// their consumers: converting bitcoind's text forms (decimal BTC amounts,
-// hashes in display byte order) to the forms the protocol commits to, and
-// building the scriptPubKey and address of a P2WSH output.
+// Package utils provides Bitcoin helpers shared by the btc packages: parsing bitcoind's decimal
+// BTC amounts, converting hashes between display and internal byte order, building P2WSH scripts,
+// P2WSH addresses and multisig scripts, and computing BIP-143 sighashes.
 package utils
 
 import (
@@ -14,19 +13,16 @@ import (
 
 var errAmount = errors.New("not a BTC amount")
 
-// ParseBTCAmount parses a BTC amount as bitcoind prints it — a plain decimal
-// such as "0.00001410" — into satoshis exactly.
-//
-// Pass a JSON field as a json.Number (its String()), never through float64:
-// two parties rounding a float differently would disagree on the amount. A
-// sign, an exponent, a base prefix, more than 8 decimals, or an amount above
-// the money supply is refused.
+// ParseBTCAmount parses a BTC amount as bitcoind prints it, a plain decimal such as "0.00001410",
+// into exact satoshis. It refuses a sign, an exponent, a base prefix, more than 8 decimals and an
+// amount above btcutil.MaxSatoshi. Pass a JSON amount as a json.Number's String(), not through
+// float64, so that it is not rounded.
 func ParseBTCAmount(s string) (uint64, error) {
 	whole, frac, hasPoint := strings.Cut(s, ".")
 	if whole == "" || (hasPoint && frac == "") || len(frac) > 8 {
 		return 0, fmt.Errorf("%w: %q", errAmount, s)
 	}
-	if len(whole) > 8 { // 21,000,000 has 8 digits; leading zeros beyond that are not printed
+	if len(whole) > 8 { // 21,000,000 has 8 digits, and bitcoind prints no leading zeros
 		return 0, fmt.Errorf("%w: %q", errAmount, s)
 	}
 	var sat uint64

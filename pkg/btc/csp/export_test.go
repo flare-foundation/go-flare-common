@@ -1,4 +1,4 @@
 package csp
 
-// Exported for the external tests only.
+// DecodeConfirmedAttempt exposes decodeConfirmedAttempt to the csp_test package.
 var DecodeConfirmedAttempt = decodeConfirmedAttempt

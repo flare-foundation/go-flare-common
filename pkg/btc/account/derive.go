@@ -1,30 +1,11 @@
-// Package account handles a Bitcoin account of a Flare-managed wallet: the
-// wallet's key tree at m/87'/coin'/accountIndex. It derives the account's keys
-// and scripts, lays out its derivation indices, and validates the
-// BtcAccountConfigured attestation that registers the account with its anchor
-// UTXOs.
+// Package account provides the keys and scripts of a Bitcoin account of a Flare-managed wallet,
+// whose key tree is m/87'/coin'/account/chain/index: serialized-key handling, signer-set
+// validation, account-level and leaf derivation of the k-of-n P2WSH multisig, the checks of the
+// BtcAccountConfigured request and the anchor derivation-index layout.
 //
-// Every key this package takes or returns is the 78-byte BIP-32 serialization
-// of an extended public key (SerializedXpubLen), the form the chain carries;
-// Base58Check text is for people and configuration files only
-// (SerializedXpubFromText, SerializedXpubToText).
-//
-// Every script is a k-of-n multisig: BIP-32 child derivation from n extended
-// public keys and BIP-67 lexicographic key sorting. It is spent as P2WSH, so
-// its address is the BIP-141 witness script hash, Bech32-encoded (BIP-173) for
-// a network by utils.P2WSHAddress.
-//
-// DeriveKeys and DeriveScript are path-agnostic: they consume account-level
-// xpubs and the leaf chain/index, so the same code works for the BIP-87 path
-// (m/87'/coin'/account, recommended for multisig) and the legacy BIP-44 path.
-//
-// Account derivation is NON-HARDENED. The signers publish ONE wallet-level
-// (parent) xpub at m/87'/coin'; the account-level xpub is its non-hardened
-// child at accountIndex (DeriveAccountXpubs), and every leaf script is then
-// derived from that account-level xpub via DeriveScript. A single published
-// parent xpub therefore serves all accountIndex values with no per-account
-// attestation. A hardened account boundary would buy no real protection: a
-// leaked child key already forces a full rotation of the signers' keys.
+// Every key the package takes or returns is the 78-byte BIP-32 serialization of an extended public
+// key (SerializedXpubLen). Account derivation is non-hardened, so the account-level keys follow
+// from the published wallet-level keys m/87'/coin' alone (DeriveAccountXpubs).
 package account
 
 import (
@@ -39,9 +20,8 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
-// Chain selects between the external (receive) and internal (change)
-// chains when deriving a leaf address from an account-level xpub. The
-// convention is shared by BIP-44 and BIP-87: external = 0, internal = 1.
+// Chain selects the external (receive, 0) or internal (change, 1) chain below an account-level
+// key, as in BIP-44 and BIP-87.
 type Chain uint32
 
 const (
@@ -49,37 +29,25 @@ const (
 	Internal Chain = 1
 )
 
-// DeriveKeys derives the signers' public keys at the given chain and leaf
-// index from the account-level xpubs: one per signer, compressed, distinct, in
-// BIP-67 order, which is the order a script lists them and its signatures
-// must take.
+// DeriveKeys derives the signers' public keys at the given chain and leaf index from the
+// account-level xpubs: one compressed key per signer, in BIP-67 order, which is the order a script
+// lists them and its signatures must follow.
 //
-// Each xpub must be the serialization of an account-level key — i.e. the
-// non-hardened child of the published wallet-level (parent) xpub at
-// accountIndex (m/87'/coin_type'/account, account NON-hardened; see
-// DeriveAccountXpubs and the package doc). The older BIP-44 leaf shape is also
-// accepted. Callers that hold the published parent xpubs derive the
-// account-level xpubs with DeriveAccountXpubs first.
-// The procedure applies CKDpub twice -- once for the chain (External or
-// Internal; any other value is refused), once for the leaf index -- then
-// BIP-67-sorts the resulting compressed pubkeys.
-//
-// params supplies only the extended-key version bytes the xpubs must carry,
-// so key parameters (csp.Envelope.KeyParams) suffice.
+// Each xpub must be an account-level key (DeriveAccountXpubs derives them from the published
+// wallet-level keys). The path above it is not checked, so a BIP-44 account-level key works too.
+// params supplies only the public version bytes the xpubs must carry, so key parameters
+// (csp.Envelope.KeyParams) suffice. DeriveKeys returns an error if chain is neither External nor
+// Internal, if there are more than 20 xpubs (the OP_CHECKMULTISIG limit), or if two signers derive
+// the same key.
 func DeriveKeys(
 	xpubs [][]byte,
 	chain Chain,
 	leafIndex uint32,
 	params *chaincfg.Params,
 ) ([][]byte, error) {
-	// The chain is protocol-bound: 0 external, 1 internal (BIP-44/87).
-	// Silently deriving any other value would put funds on paths no wallet
-	// scans.
 	if chain > Internal {
 		return nil, fmt.Errorf("chain %d is not the external (0) or internal (1) chain", chain)
 	}
-	// Bounded before deriving, so an oversized set costs no work: every
-	// script built from these keys lists them for OP_CHECKMULTISIG.
 	if len(xpubs) > txscript.MaxPubKeysPerMultiSig {
 		return nil, fmt.Errorf("n=%d exceeds OP_CHECKMULTISIG limit of %d", len(xpubs), txscript.MaxPubKeysPerMultiSig)
 	}
@@ -105,10 +73,7 @@ func DeriveKeys(
 		pubKeys[i] = pk.SerializeCompressed()
 	}
 
-	// Reject duplicate derived pubkeys: identical keys collapse signer
-	// independence (a single holder can satisfy multiple CHECKMULTISIG slots),
-	// so a k-of-n with repeats is not a genuine k-of-n. This guards the keys
-	// directly, complementing the parent-xpub uniqueness check in Validate.
+	// A repeated key would let one holder fill several OP_CHECKMULTISIG slots.
 	seen := make(map[string]struct{}, len(pubKeys))
 	for i, pk := range pubKeys {
 		if _, dup := seen[string(pk)]; dup {
@@ -124,13 +89,12 @@ func DeriveKeys(
 	return pubKeys, nil
 }
 
-// DeriveScript derives the account's k-of-n multisig at the given chain and
-// leaf index from the account-level xpubs: its witness script and the keys it
-// lists (DeriveKeys), in the script's order.
+// DeriveScript derives the account's k-of-n multisig at the given chain and leaf index from the
+// account-level xpubs: its witness script and the keys it lists (DeriveKeys), in the script's
+// order. threshold is k and must be in [1, len(xpubs)].
 //
-// No address is encoded: test networks share version bytes but not the Bech32
-// prefix, so a caller that needs the address encodes the script for its own
-// network (utils.P2WSHAddress).
+// No address is returned, since the test networks share version bytes but not the Bech32 prefix;
+// utils.P2WSHAddress encodes the script for a given network.
 func DeriveScript(
 	xpubs [][]byte,
 	threshold int,
@@ -154,22 +118,14 @@ func DeriveScript(
 	return witnessScript, pubKeys, nil
 }
 
-// DeriveAccountXpubs maps the published wallet-level (parent) xpubs to their
-// account-level xpubs by applying a single NON-HARDENED CKDpub step at
-// accountIndex, as IBtcAccountConfigured defines the account-level keys.
+// DeriveAccountXpubs derives the account-level xpubs m/87'/coin'/accountIndex from the published
+// wallet-level xpubs by one non-hardened CKDpub step, as IBtcAccountConfigured defines the
+// account-level keys. The results are in input order and are what DeriveKeys and DeriveScript
+// take.
 //
-// Each input must be the serialization of a wallet-level (parent) xpub, i.e.
-// one level above the account (BIP-87 m/87'/coin'), as the registry publishes
-// it, and that is enforced: a key at any other depth, or under another coin's
-// child number, is refused rather than silently derived one level off (an
-// account-level input would otherwise yield plausible but wrong keys —
-// see ValidateSigners for why the coin is the child number, not the version
-// bytes). The results are the serializations of the account-level xpubs
-// (m/87'/coin'/accountIndex), in the same order, that DeriveKeys and
-// DeriveScript consume.
-// accountIndex must be in the BIP-32 non-hardened range (< 2^31) — the account
-// level is not hardened, so it is derivable from the public parent xpub
-// alone, which is exactly what lets one published parent serve every account.
+// Each input must be a wallet-level key (m/87'/coin', BIP-32 depth 2) with params' public version
+// bytes and params' coin type as its child number; a key at another depth or under another coin is
+// refused. accountIndex must be below 2^31, the BIP-32 non-hardened range.
 func DeriveAccountXpubs(
 	parentXpubs [][]byte,
 	accountIndex uint32,
@@ -202,13 +158,10 @@ func DeriveAccountXpubs(
 	return out, nil
 }
 
-// requireWalletLevel checks that key is at the wallet level m/87'/coin'
-// (BIP-32 depth 2) under coin. The depth says the level; the child number says
-// WHICH coin. A key at m/87'/0' re-serialized as a tpub passes the version
-// check on a test network and is still a mainnet key: the coin level is
-// hardened, so it is the child number, not the version bytes, that separates
-// one network's keys from another's.
-// The message reads as a predicate of its subject ("key 0 is …").
+// requireWalletLevel checks that key is at the wallet level m/87'/coin' (BIP-32 depth 2) with
+// child number coin'. The version bytes alone do not identify the network, since a mainnet key
+// re-serialized under tpub version bytes passes a test network's version check. The error is
+// phrased to follow a subject ("key 0 is …").
 func requireWalletLevel(key *hdkeychain.ExtendedKey, coin uint32, params *chaincfg.Params) error {
 	if d := key.Depth(); d != WalletKeyDepth {
 		return fmt.Errorf("at BIP-32 depth %d, want the wallet level, depth %d (m/87'/coin')", d, WalletKeyDepth)

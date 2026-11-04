@@ -10,21 +10,15 @@ import (
 // input and output counts, and the marker and flag.
 const baseWeight = 42
 
-// InputWeight is the weight of one k-of-n P2WSH input of the wallet's at its
-// witness maximum: 171 + 73k + 34n weight units, every signature at its
-// 73-byte DER maximum with its sighash byte. An escrow input is counted alike:
-// its witness differs in shape but not materially in size, and over-counting
-// errs the safe way.
+// InputWeight returns the weight of one input spending the wallet's k-of-n P2WSH script at its
+// witness maximum: 171 + 73k + 34n weight units, with every signature at its 73-byte DER maximum
+// including the sighash byte. JudgedVsize counts an escrow input at the same weight.
 func InputWeight(k, n int) int64 { return int64(171 + 73*k + 34*n) }
 
-// JudgedVsize is the virtual size a CSP proposal's fee rate is judged and
-// scored by: the unsigned transaction with every input at InputWeight and
-// every output at its serialized size, rounded up to whole vbytes.
-//
-// The signed size is not known until the machines have signed, and differs
-// between signers, so every party — the proposer pricing a candidate, every
-// FDC2 verifier checking it — uses this bound instead, and so agrees on one
-// number. k and n are the account's threshold and signer count.
+// JudgedVsize returns the virtual size, in vbytes, by which a CSP proposal's fee rate is judged and
+// scored: the weight of tx with every input at InputWeight(k, n) and every output at its serialized
+// size, rounded up to whole vbytes. It does not depend on signatures. k and n are the account's
+// threshold and signer count; it returns an error unless 1 <= k <= n.
 func JudgedVsize(tx *wire.MsgTx, k, n int) (int64, error) {
 	if k < 1 || n < k {
 		return 0, fmt.Errorf("a %d-of-%d signer set", k, n)
@@ -37,8 +31,8 @@ func JudgedVsize(tx *wire.MsgTx, k, n int) (int64, error) {
 	return (weight + 3) / 4, nil
 }
 
-// JudgedVsize is the envelope's transaction's JudgedVsize under its own
-// signer set.
+// JudgedVsize returns the JudgedVsize of the envelope's transaction with the envelope's Threshold
+// as k and its number of PublicKeys as n.
 func (e Envelope) JudgedVsize() (int64, error) {
 	tx, err := e.Tx()
 	if err != nil {

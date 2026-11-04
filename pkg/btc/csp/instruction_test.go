@@ -16,12 +16,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// proposerKey signs the packages these tests build. The envelope names the
-// matching address, because BindPackage requires the two to agree.
+// proposerKey is the key the tests sign packages with. BindPackage requires the envelope to name
+// its address.
 var proposerKey, _ = crypto.HexToECDSA("4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318")
 
-// packageOf returns what a proposer publishes: the envelope followed by its
-// signature over the envelope's own hash.
+// packageOf returns e's package: its encoding followed by proposerKey's signature over
+// e.Hash(chainID).
 func packageOf(t *testing.T, e csp.Envelope, chainID uint64) []byte {
 	t.Helper()
 	h, err := e.Hash(chainID)
@@ -33,8 +33,9 @@ func packageOf(t *testing.T, e csp.Envelope, chainID uint64) []byte {
 	return raw
 }
 
-// An envelope's package is its encoding followed by the signature, and its
-// signer is the proposer it names, on the chain it was signed for.
+// TestEnvelopePackageAndSigner checks that Package appends the signature to the encoding and that
+// Signer returns the proposer only for the chain signed for and the proposer the envelope names.
+// A short signature and a V of 27 or 28 are refused.
 func TestEnvelopePackageAndSigner(t *testing.T) {
 	e := sample()
 	e.ProposerAddress = crypto.PubkeyToAddress(proposerKey.PublicKey)
@@ -69,7 +70,7 @@ func TestEnvelopePackageAndSigner(t *testing.T) {
 	assert.Error(t, err, "a signature with V in Ethereum's form")
 }
 
-// boundPair returns a published package and the instruction that decided on it.
+// boundPair returns a signed package and an instruction that binds it.
 func boundPair(t *testing.T) ([]byte, csp.Instruction) {
 	t.Helper()
 	e := sample()
@@ -81,22 +82,19 @@ func boundPair(t *testing.T) ([]byte, csp.Instruction) {
 			{TeeId: common.HexToAddress("0xA11CE"), KeyId: 1},
 			{TeeId: common.HexToAddress("0xB0B"), KeyId: 2},
 		},
-		WalletId:         e.WalletId,
-		SourceId:         e.SourceId,
-		AccountIndex:     e.AccountIndex,
-		AccountHash:      e.AccountHash,
-		SequencePosition: e.SequencePosition,
-		Attempt:          e.Attempt,
-		PackageHash:      h,
-		// The COMMITMENT, not a txid. The instruction is chain-neutral and the
-		// facts it stands for — the lane, the nonce, the transaction, the fee
-		// reference — are the execution plane's, so the same helper the
-		// verifier uses builds it.
+		WalletId:            e.WalletId,
+		SourceId:            e.SourceId,
+		AccountIndex:        e.AccountIndex,
+		AccountHash:         e.AccountHash,
+		SequencePosition:    e.SequencePosition,
+		Attempt:             e.Attempt,
+		PackageHash:         h,
 		ChainCommitmentHash: e.ChainCommitmentHash(),
 		Proposer:            e.ProposerAddress,
 	}
 }
 
+// TestInstructionRoundTrip checks that DecodeInstruction returns the instruction Encode encoded.
 func TestInstructionRoundTrip(t *testing.T) {
 	_, in := boundPair(t)
 	b, err := in.Encode()
@@ -106,14 +104,16 @@ func TestInstructionRoundTrip(t *testing.T) {
 	assert.Equal(t, in, got)
 }
 
+// TestBindPackageAcceptsTheDecidedPackage checks that BindPackage accepts the package the
+// instruction names.
 func TestBindPackageAcceptsTheDecidedPackage(t *testing.T) {
 	raw, in := boundPair(t)
 	_, err := in.BindPackage(raw, testChainID)
 	require.NoError(t, err)
 }
 
-// A bare envelope does not bind: the signature is what says the proposal is the
-// work of the party being paid for it.
+// TestBindPackageRejectsAnUnsignedProposal checks that BindPackage refuses an envelope without a
+// signature with ErrUnsignedPackage.
 func TestBindPackageRejectsAnUnsignedProposal(t *testing.T) {
 	e := sample()
 	e.ProposerAddress = crypto.PubkeyToAddress(proposerKey.PublicKey)
@@ -128,9 +128,8 @@ func TestBindPackageRejectsAnUnsignedProposal(t *testing.T) {
 	assert.ErrorIs(t, err, csp.ErrUnsignedPackage, "an unsigned proposal was accepted for signing")
 }
 
-// The theft this check prevents: republishing a rival's envelope under your own
-// commitment. The envelope still names its true author, so the signature is
-// what catches it.
+// TestBindPackageRejectsAnotherPartysSignature checks that BindPackage refuses a package whose
+// signature is not by the proposer its envelope names, even when the package hash matches.
 func TestBindPackageRejectsAnotherPartysSignature(t *testing.T) {
 	other, err := crypto.HexToECDSA("1111111111111111111111111111111111111111111111111111111111111111")
 	require.NoError(t, err)
@@ -153,8 +152,8 @@ func TestBindPackageRejectsAnotherPartysSignature(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// The DAL is untrusted content-addressed storage. Without this check a machine
-// would sign whatever bytes it was handed.
+// TestBindPackageRejectsASubstitutedProposal checks that BindPackage refuses a validly signed
+// package other than the one the instruction names.
 func TestBindPackageRejectsASubstitutedProposal(t *testing.T) {
 	_, in := boundPair(t)
 
@@ -171,22 +170,24 @@ func TestBindPackageRejectsASubstitutedProposal(t *testing.T) {
 	assert.Error(t, err, "a proposal with a different input value was accepted")
 }
 
-// A proposal decided on one chain must not bind on another.
+// TestBindPackageIsChainBound checks that BindPackage refuses the package on another chain.
 func TestBindPackageIsChainBound(t *testing.T) {
 	raw, in := boundPair(t)
 	_, err := in.BindPackage(raw, testChainID+1)
 	assert.Error(t, err)
 }
 
+// TestBindPackageRejectsIdentityMismatch checks that BindPackage refuses a package whose envelope's
+// attempt differs from the instruction's while the package hash matches.
 func TestBindPackageRejectsIdentityMismatch(t *testing.T) {
 	raw, in := boundPair(t)
-	in.Attempt++ // hash still matches the package; the identity no longer does
+	in.Attempt++
 	_, err := in.BindPackage(raw, testChainID)
 	assert.Error(t, err)
 }
 
-// The chain keys an account by (sourceId, account), so an envelope for another
-// source is not the one decided even when every other identity field agrees.
+// TestBindPackageRejectsSourceMismatch checks that BindPackage refuses an envelope for another
+// source when every other identity field agrees.
 func TestBindPackageRejectsSourceMismatch(t *testing.T) {
 	raw, in := boundPair(t)
 	in.SourceId[0] ^= 0xff
@@ -194,8 +195,8 @@ func TestBindPackageRejectsSourceMismatch(t *testing.T) {
 	assert.ErrorContains(t, err, "different source")
 }
 
-// The instruction's accountHash comes from the chain; an envelope naming
-// another account is not the one decided.
+// TestBindPackageRejectsAccountMismatch checks that BindPackage refuses an envelope whose account
+// hash differs from the instruction's.
 func TestBindPackageRejectsAccountMismatch(t *testing.T) {
 	raw, in := boundPair(t)
 	in.AccountHash[0] ^= 0xff
@@ -203,6 +204,8 @@ func TestBindPackageRejectsAccountMismatch(t *testing.T) {
 	assert.ErrorContains(t, err, "different account")
 }
 
+// TestKeysForSelectsThisMachine checks that KeysFor returns only the given TEE's key IDs, and none
+// for a TEE the instruction does not list.
 func TestKeysForSelectsThisMachine(t *testing.T) {
 	me := common.HexToAddress("0xA11CE")
 	other := common.HexToAddress("0xB0B")
@@ -212,12 +215,11 @@ func TestKeysForSelectsThisMachine(t *testing.T) {
 		{TeeId: other, KeyId: 2},
 	}}
 	assert.Equal(t, []uint64{7}, in.KeysFor(me))
-	// A machine that is not a signer for this wallet gets nothing, so it
-	// declines rather than hunting for a key it was never asked to use.
 	assert.Empty(t, in.KeysFor(common.HexToAddress("0xDEAD")))
 }
 
-// A signed package whose envelope names no fee reference is refused for that.
+// TestSplitPackageReportsTheEnvelopesRefusal checks that SplitPackage reports the envelope's own
+// refusal for a signed package whose envelope has a zero fee reference.
 func TestSplitPackageReportsTheEnvelopesRefusal(t *testing.T) {
 	b, err := os.ReadFile("testdata/refusals/zero_fee_reference.hex")
 	require.NoError(t, err)
@@ -227,8 +229,9 @@ func TestSplitPackageReportsTheEnvelopesRefusal(t *testing.T) {
 	require.ErrorContains(t, err, "fee reference")
 }
 
-// A package is the envelope's encoding, a whole number of words, followed by
-// the signature; anything else carries no signature.
+// TestSplitPackageRequiresTheSignature checks that SplitPackage splits an envelope's encoding
+// followed by a ProposerSigLen-byte signature, and returns ErrUnsignedPackage for a bare envelope
+// or a signature of the wrong length.
 func TestSplitPackageRequiresTheSignature(t *testing.T) {
 	e := sample()
 	encoded, err := e.Encode()

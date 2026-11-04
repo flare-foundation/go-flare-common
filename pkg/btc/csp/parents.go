@@ -13,66 +13,32 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
-// Parent transactions.
-//
-// An envelope declares each input's value (Input.ValueSat) because BIP-143
-// signs over it, and nothing in the envelope proves it. BIP-143 binds each
-// signature to its OWN input's value only, so a signer that signs input by
-// input cannot add the values up from the signatures it gives, and a fee
-// computed from declared values is only as good as whoever checked them. The
-// FDC2 verifiers check them against their own nodes; a signer that keeps a
-// validation of its own (a Core Vault custodian) has no node to check them
-// against.
-//
-// The transactions the inputs spend from — the PARENTS — close that gap
-// without a node and without trusting whoever serves them. A parent is named
-// by its txid, the double SHA-256 of its non-witness serialization, and the
-// envelope commits to every input's txid, so a parent that hashes to the
-// input's txid is that transaction: its output at the input's vout states the
-// value and the scriptPubKey the input spends. Nothing in a parent can be
-// forged, only withheld. This is the reason PSBT carries a SegWit v0 input's
-// full previous transaction (BIP-174 PSBT_IN_NON_WITNESS_UTXO).
-//
-// The parents travel BESIDE the package, not in it: the envelope's layout is
-// the contract's, they add nothing the verifiers need, and their binding to
-// the package is already transitive through the input txids. What they do not
-// prove is that an output is unspent or confirmed — a signature over an input
-// that does not exist, or no longer does, makes a transaction that cannot
-// confirm, which is the protection BIP-143 already gives.
-
-// MaxParentTxSize bounds one parent's non-witness serialization: no
-// transaction's non-witness bytes can exceed a block's base size, a quarter of
-// its 4,000,000 weight units.
+// MaxParentTxSize is the largest non-witness serialization of one parent, in bytes, that
+// CheckParents accepts: a block's base size, a quarter of its 4,000,000 weight units.
 const MaxParentTxSize = 1_000_000
 
-// MaxParentBundleSize bounds a parent bundle: its whole canonical
-// abi.encode(bytes[]) encoding, offsets, lengths and padding included, is at
-// most 16 MiB. It is the one measurement every holder applies — the proposer
-// that serves the bundle, the collector that mirrors it, the Core Vault
-// collect backend and signer that check it — so a bundle one byte longer is
-// refused everywhere, and a producer that built one could never have it
-// served.
+// MaxParentBundleSize is the largest parent bundle, in bytes, that CheckParents accepts (16 MiB),
+// measured over the whole abi.encode(bytes[]) encoding including offsets, lengths and padding.
+// EncodeParents does not return a larger bundle.
 const MaxParentBundleSize = 16 << 20
 
-// ErrParentBundle is a parent bundle that does not hold exactly the envelope's
-// parents in canonical form. The fault is in the bundle, not the envelope: a
-// consumer may fetch it again from another source. A bundle that does hold the
-// parents but contradicts the envelope (CheckParents) is the envelope's fault
-// and does not wrap it.
+// ErrParentBundle is wrapped by CheckParents' error when the bundle exceeds MaxParentBundleSize, is
+// not canonically encoded, or does not hold exactly the envelope's parents in canonical non-witness
+// serialization. It marks a fault in the bundle, not the envelope: when a parent contradicts an
+// input's declared value or script, the error does not wrap it.
 var ErrParentBundle = errors.New("the parent bundle does not hold the envelope's parent transactions")
 
-// parentsArgument is bytes[]: the parents' non-witness serializations.
+// parentsArgument is the ABI type of a parent bundle, bytes[].
 var parentsArgument = abi.Argument{Type: abiType("bytes[]")}
 
-// PrevOut is the output an envelope input spends, as its parent states it.
+// PrevOut is the output an envelope input spends, as its parent states it. ValueSat is in satoshis.
 type PrevOut struct {
 	ValueSat uint64
 	PkScript []byte
 }
 
-// ParentTxids are the distinct transactions the envelope's inputs spend from,
-// in the order of their first spend — the order of a parent bundle. An input
-// spending a second output of a transaction already listed adds nothing.
+// ParentTxids returns the distinct txids of the transactions the envelope's inputs spend, in the
+// order of their first spend. This is the order of a parent bundle.
 func (e Envelope) ParentTxids() []chainhash.Hash {
 	seen := make(map[chainhash.Hash]bool, len(e.Inputs))
 	out := make([]chainhash.Hash, 0, len(e.Inputs))
@@ -86,15 +52,14 @@ func (e Envelope) ParentTxids() []chainhash.Hash {
 	return out
 }
 
-// EncodeParents builds the envelope's parent bundle: abi.encode(bytes[]), one
-// element per ParentTxids entry, in that order, each the parent's non-witness
-// serialization. fetch returns a parent's raw transaction as bitcoind's
-// getrawtransaction does — with or without witness data, which is dropped.
+// EncodeParents builds the envelope's parent bundle: the canonical abi.encode(bytes[]) of the
+// non-witness serializations of the transactions its inputs spend, one element per ParentTxids
+// entry and in that order.
 //
-// The bundle is a function of the envelope alone, so its bytes, like the
-// package's, never change under a given packageHash. It is checked with
-// CheckParents before it is returned, so a producer never publishes a bundle
-// a consumer refuses.
+// fetch returns a parent's raw transaction as bitcoind's getrawtransaction does, with or without
+// witness data; witness data is dropped. It returns an error if fetch fails, or if a fetched
+// transaction does not decode, has trailing bytes or has another txid. The bundle is checked with
+// CheckParents before it is returned, and CheckParents' error is returned unwrapped.
 func (e Envelope) EncodeParents(fetch func(txid chainhash.Hash) ([]byte, error)) ([]byte, error) {
 	txids := e.ParentTxids()
 	parents := make([][]byte, len(txids))
@@ -130,20 +95,14 @@ func (e Envelope) EncodeParents(fetch func(txid chainhash.Hash) ([]byte, error))
 	return bundle, nil
 }
 
-// CheckParents holds a parent bundle to the envelope and returns, per input,
-// the output it spends as the parent states it.
+// CheckParents checks a parent bundle against the envelope and returns, per input, the output it
+// spends as its parent states it. The envelope must pass Validate.
 //
-// The bundle must be at most MaxParentBundleSize bytes and the canonical
-// encoding of exactly the envelope's parents in ParentTxids order, each in its canonical non-witness serialization and
-// hashing to its txid; anything else wraps ErrParentBundle. Every input's
-// output must then exist, carry the input's declared ValueSat, and pay the
-// P2WSH of the witness script the input is signed over (InputScripts) — the
-// wallet's k-of-n at the input's coordinates, or the escrow script. A
-// disagreement there is the envelope's: its declared value or coordinates are
-// not the coin it spends.
-//
-// Once it passes, InputSum, the fee and every SigHashes digest rest on values
-// the parents prove, and every input is proven to be the wallet's own coin.
+// The bundle must be at most MaxParentBundleSize bytes and the canonical encoding of exactly the
+// envelope's parents in ParentTxids order, each in its canonical non-witness serialization, at most
+// MaxParentTxSize bytes and hashing to its txid; otherwise the error wraps ErrParentBundle. Each
+// input's spent output must then exist, hold the input's declared ValueSat and pay the P2WSH of the
+// input's witness script (InputScripts); otherwise the error does not wrap ErrParentBundle.
 func (e Envelope) CheckParents(bundle []byte) ([]PrevOut, error) {
 	if err := e.Validate(); err != nil {
 		return nil, err
@@ -197,8 +156,8 @@ func (e Envelope) CheckParents(bundle []byte) ([]PrevOut, error) {
 	return out, nil
 }
 
-// parseParent parses one bundle element: the canonical non-witness
-// serialization of the transaction txid names.
+// parseParent parses one bundle element. raw must be at most MaxParentTxSize bytes and the
+// canonical non-witness serialization of the transaction with the given txid.
 func parseParent(raw []byte, txid chainhash.Hash) (*wire.MsgTx, error) {
 	if len(raw) > MaxParentTxSize {
 		return nil, fmt.Errorf("%d bytes exceeds the %d-byte bound", len(raw), MaxParentTxSize)
@@ -211,9 +170,8 @@ func parseParent(raw []byte, txid chainhash.Hash) (*wire.MsgTx, error) {
 	if r.Len() != 0 {
 		return nil, fmt.Errorf("followed by %d trailing bytes", r.Len())
 	}
-	// The txid hashes the re-serialization, so a non-minimal encoding of the
-	// same transaction would pass the hash check; it is refused here, giving
-	// each parent one byte string.
+	// The txid is computed over the re-serialization, so a non-minimal encoding would pass the
+	// hash check; requiring the bytes to match gives each parent one encoding.
 	var buf bytes.Buffer
 	if err := tx.SerializeNoWitness(&buf); err != nil {
 		return nil, fmt.Errorf("serializing: %w", err)

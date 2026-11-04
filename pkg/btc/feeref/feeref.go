@@ -1,33 +1,11 @@
-// Package feeref computes the fee reference rate R of a CSP proposal and the
-// fee judgements made against it.
+// Package feeref computes the fee reference rate R of a CSP proposal over the window of Bitcoin
+// blocks ending at its fee reference block, and the acceptable fee-rate range and score fee term
+// derived from R. LoadWindow and LoadReference read the window from a bitcoind client.
 //
-// A proposal names a recent Bitcoin block (the fee reference block, by height
-// and hash). Every party reads the W blocks ending at that block and computes
-// the same R from them, so the score's fee term and the bottom of the
-// acceptable fee-rate range are functions of data every verifier agrees on.
-// The top of the range may also follow the verifier's own node estimate (Top),
-// which can only widen the range, never narrow it. The proposer computes R to
-// fill the envelope, the FDC2 verifier recomputes it and refuses a proposal
-// that disagrees, and both score a fee with FeeTerm — so the arithmetic lives
-// here, once.
-//
-// Everything is integer arithmetic with floor division, and rates are in
-// satoshis per 1000 virtual bytes (sat/kvB). A product that would not fit in a
-// uint64 saturates at math.MaxUint64 rather than wrapping.
-//
-// # R
-//
-// Per block, over its non-coinbase transactions: each transaction's rate is
-// floor(fee × 1000 / vsize); with the transactions ordered by rate, the block's
-// median is the rate of the first transaction at which twice the cumulative
-// vsize reaches the block's total vsize — the vsize-weighted median. It depends
-// only on the (rate, vsize) pairs, so the order of transactions of equal rate
-// does not matter.
-// A block with no non-coinbase transaction has no sample.
-//
-// Over the window: R is the lower median of the block medians of the blocks
-// that have a sample, raised to the governed floor; with no sample at all, R is
-// the floor.
+// R is the lower median of the window's per-block vsize-weighted median rates (BlockMedian),
+// raised to a floor (Reference). All arithmetic is on integers with floor division, and rates
+// are in satoshis per 1000 virtual bytes (sat/kvB). A result that does not fit in a uint64
+// saturates at math.MaxUint64.
 package feeref
 
 import (
@@ -41,8 +19,8 @@ import (
 // BIPS is the denominator of every basis-point parameter.
 const BIPS = 10000
 
-// MaxFeeTerm is the fee term of a proposal paying nothing, and the cap on any
-// other: the score packs the term into 32 bits.
+// MaxFeeTerm is the largest fee term: the term of a zero rate and the cap on any other. The
+// score packs the term into 32 bits.
 const MaxFeeTerm = math.MaxUint32
 
 // TxSample is one non-coinbase transaction of a block.
@@ -51,34 +29,28 @@ type TxSample struct {
 	Vsize uint64 // virtual bytes
 }
 
-// Block is one block of the window: its non-coinbase transactions.
+// Block is one block of the window: its hash, height and non-coinbase transactions.
 type Block struct {
 	Hash   [32]byte // internal byte order
 	Height uint32
 	Txs    []TxSample
 }
 
-// MaxTxVsize is the largest virtual size a transaction can have: the
-// 4,000,000-weight consensus block limit divided by the witness scale factor.
+// MaxTxVsize is the largest virtual size a transaction can have: the 4,000,000-weight consensus
+// block limit divided by the witness scale factor.
 const MaxTxVsize = 1_000_000
 
-// ErrZeroVsize is returned for a transaction sample with no size; no real
-// transaction has one, and it has no rate.
+// ErrZeroVsize is returned for a transaction sample with zero vsize.
 var ErrZeroVsize = errors.New("transaction with zero vsize")
 
-// ErrVsizeTooLarge is returned for a transaction sample larger than
-// MaxTxVsize. No real transaction is, so corrupt node data becomes an error
-// rather than a wrong R.
+// ErrVsizeTooLarge is returned for a transaction sample with vsize above MaxTxVsize.
 var ErrVsizeTooLarge = errors.New("transaction vsize exceeds the consensus maximum")
 
-// ErrVsizeSumOverflow is returned when the samples' total vsize does not fit
-// in a uint64. Valid block data cannot reach it; the explicit check keeps the
-// public helper safe for arbitrary input.
+// ErrVsizeSumOverflow is returned when the samples' total vsize does not fit in a uint64.
 var ErrVsizeSumOverflow = errors.New("total vsize overflows")
 
-// Rate is floor(fee × 1000 / vsize) in sat/kvB — the rate a block sample is
-// measured by and a proposal's fee is judged by. vsize must be positive; a zero
-// vsize gives 0.
+// Rate returns the fee rate floor(fee × 1000 / vsize) in sat/kvB, by which both block samples
+// and a proposal's fee are measured. A zero vsize gives 0.
 func Rate(fee, vsize uint64) uint64 {
 	if vsize == 0 {
 		return 0
@@ -86,8 +58,11 @@ func Rate(fee, vsize uint64) uint64 {
 	return mulDiv(fee, 1000, vsize)
 }
 
-// BlockMedian is the vsize-weighted median rate of a block's non-coinbase
-// transactions. ok is false when the block has no sample.
+// BlockMedian returns the vsize-weighted median rate of a block's non-coinbase transactions:
+// with the transactions ordered by Rate, the rate of the first at which twice the cumulative
+// vsize reaches the total vsize. The result does not depend on the order of txs, and ok is false
+// when txs is empty. A sample with zero vsize gives ErrZeroVsize, one above MaxTxVsize gives
+// ErrVsizeTooLarge, and a total vsize that overflows gives ErrVsizeSumOverflow.
 func BlockMedian(txs []TxSample) (median uint64, ok bool, err error) {
 	if len(txs) == 0 {
 		return 0, false, nil
@@ -115,8 +90,7 @@ func BlockMedian(txs []TxSample) (median uint64, ok bool, err error) {
 	var covered uint64
 	for _, r := range rs {
 		covered += r.vsize
-		// 2×covered ≥ total, written without the doubling so no vsize data,
-		// however large, can wrap it.
+		// 2×covered ≥ total, without a doubling that could overflow.
 		if covered >= total-covered {
 			return r.rate, true, nil
 		}
@@ -125,8 +99,8 @@ func BlockMedian(txs []TxSample) (median uint64, ok bool, err error) {
 	return rs[len(rs)-1].rate, true, nil
 }
 
-// reference is R from the block medians of the window's blocks that have a
-// sample: their lower median, at least floor. With no median it is floor.
+// reference returns the lower median of medians raised to floor, or floor when medians is empty.
+// It does not modify medians.
 func reference(medians []uint64, floor uint64) uint64 {
 	if len(medians) == 0 {
 		return floor
@@ -136,7 +110,9 @@ func reference(medians []uint64, floor uint64) uint64 {
 	return max(s[(len(s)-1)/2], floor)
 }
 
-// Reference is R over a window of blocks.
+// Reference returns R over a window of blocks: the lower median of the BlockMedian values of the
+// blocks that have one, raised to floor, or floor when no block has one. It returns the first
+// BlockMedian error.
 func Reference(blocks []Block, floor uint64) (uint64, error) {
 	medians := make([]uint64, 0, len(blocks))
 	for _, b := range blocks {
@@ -151,34 +127,32 @@ func Reference(blocks []Block, floor uint64) (uint64, error) {
 	return reference(medians, floor), nil
 }
 
-// Bottom is the lowest acceptable rate: R × minBIPS / 10000.
+// Bottom returns the lowest acceptable fee rate, R × minBIPS / 10000.
 func Bottom(r uint64, minBIPS uint16) uint64 {
 	return mulDiv(r, uint64(minBIPS), BIPS)
 }
 
-// Top is the highest acceptable rate: R × maxBIPS / 10000, or the same
-// multiple of estimate, the verifier's own node estimate, when that is higher.
-// The estimate can only widen the range, never narrow it; a verifier without
-// one passes 0.
+// Top returns the highest acceptable fee rate: R × maxBIPS / 10000, or estimate × maxBIPS / 10000
+// when that is higher. estimate is the verifier's own node fee estimate, or 0 for none; it can
+// only widen the range.
 func Top(r uint64, maxBIPS uint16, estimate uint64) uint64 {
 	return max(mulDiv(r, uint64(maxBIPS), BIPS), mulDiv(estimate, uint64(maxBIPS), BIPS))
 }
 
-// InRange reports whether rate lies in [Bottom, Top].
+// InRange reports whether rate lies in [Bottom(r, minBIPS), Top(r, maxBIPS, estimate)].
 func InRange(rate, r uint64, minBIPS, maxBIPS uint16, estimate uint64) bool {
 	return Bottom(r, minBIPS) <= rate && rate <= Top(r, maxBIPS, estimate)
 }
 
-// Target is the rate the score aims at: R × targetBIPS / 10000, at least 1.
+// Target returns the rate the score aims at, R × targetBIPS / 10000, at least 1.
 func Target(r uint64, targetBIPS uint16) uint64 {
 	return max(1, mulDiv(r, uint64(targetBIPS), BIPS))
 }
 
-// FeeTerm is the score's fee term: the ratio of rate to the target T (or of T
-// to rate), in basis points, capped at MaxFeeTerm. Exactly on target it is
-// 10000; over- and under-paying by the same factor cost the same, and a rate
-// of zero gets MaxFeeTerm. Lower is better — the score packs
-// MaxFeeTerm − FeeTerm.
+// FeeTerm returns the score's fee term: max(rate, T) × 10000 / min(rate, T) for the target
+// T = Target(r, targetBIPS), capped at MaxFeeTerm. It is 10000 on target, over- and under-paying
+// by the same factor give the same term, and a zero rate gives MaxFeeTerm. Lower is better; the
+// score packs MaxFeeTerm − FeeTerm.
 func FeeTerm(rate, r uint64, targetBIPS uint16) uint64 {
 	if rate == 0 {
 		return MaxFeeTerm
@@ -193,8 +167,8 @@ func FeeTerm(rate, r uint64, targetBIPS uint16) uint64 {
 	return min(dist, MaxFeeTerm)
 }
 
-// mulDiv is floor(a × b / d) over the full 128-bit product, saturating at
-// math.MaxUint64 when the quotient does not fit. d must be positive.
+// mulDiv returns floor(a × b / d) over the full 128-bit product, saturating at math.MaxUint64
+// when the quotient does not fit. d must be positive.
 func mulDiv(a, b, d uint64) uint64 {
 	hi, lo := bits.Mul64(a, b)
 	if hi >= d {

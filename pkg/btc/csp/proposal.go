@@ -9,10 +9,9 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/signing"
 )
 
-// proposalHash is what a proposer signs for a proposal's encoding: keccak256 of
-// the encoding under the CSPProposal domain, bound to chainID. An Envelope and
-// a ConfirmedAttempt share the domain; their encodings are disjoint, so the
-// hash of one never stands for the other.
+// proposalHash returns the hash a proposer signs for a proposal's encoding: keccak256 of encoded
+// under the signing.CSPProposal domain, bound to chainID. Envelope and ConfirmedAttempt share it;
+// their encodings differ in the first word.
 func proposalHash(encoded []byte, chainID uint64) (common.Hash, error) {
 	h, err := signing.NewPayload(signing.CSPProposal, chainID, [32]byte(crypto.Keccak256Hash(encoded))).Hash()
 	if err != nil {
@@ -21,8 +20,8 @@ func proposalHash(encoded []byte, chainID uint64) (common.Hash, error) {
 	return h, nil
 }
 
-// pack is a proposal package: the encoding followed by the proposer's
-// [R || S || V] signature.
+// pack returns a proposal package, encoded followed by the proposer's [R || S || V] signature. It
+// returns an error unless signature is ProposerSigLen bytes.
 func pack(encoded, signature []byte) ([]byte, error) {
 	if len(signature) != ProposerSigLen {
 		return nil, fmt.Errorf("signature must be %d bytes, got %d", ProposerSigLen, len(signature))
@@ -30,8 +29,7 @@ func pack(encoded, signature []byte) ([]byte, error) {
 	return append(encoded, signature...), nil
 }
 
-// signedBy recovers the signer of a proposal hash and requires it to be the
-// proposer the proposal names.
+// signedBy recovers the signer of a proposal hash and returns an error unless it is proposer.
 func signedBy(hash common.Hash, signature []byte, proposer common.Address) (common.Address, error) {
 	signer, err := signatureSigner(hash[:], signature)
 	if err != nil {

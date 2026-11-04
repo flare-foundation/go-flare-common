@@ -10,17 +10,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// scoreVector is one entry of testdata/score_vectors.json.
 type scoreVector struct {
 	Name                 string `json:"name"`
 	PaymentsDelivered    uint64 `json:"paymentsDelivered"`
 	InputsConsumed       int64  `json:"inputsConsumed"`
 	ChangeOutputsCreated int64  `json:"changeOutputsCreated"`
 	FeeTerm              uint64 `json:"feeTerm"`
-	// ExpectedScore is decimal text: a uint96 does not fit a JSON number
-	// every reader parses exactly.
+	// ExpectedScore is the score as decimal text, since not every JSON reader parses a uint96
+	// number exactly.
 	ExpectedScore string `json:"expectedScore"`
 }
 
+// loadScoreVectors returns the vectors in testdata/score_vectors.json.
 func loadScoreVectors(t *testing.T) []scoreVector {
 	t.Helper()
 	raw, err := os.ReadFile("testdata/score_vectors.json")
@@ -30,8 +32,8 @@ func loadScoreVectors(t *testing.T) []scoreVector {
 	return vectors
 }
 
-// rule1 scores p's values under RuleVersion1, failing the test on an error:
-// these tests exercise the packing, and the version check has its own test.
+// rule1 returns ScoreWith's score of the given terms under p with RuleVersion1, failing the test on
+// an error.
 func rule1(t *testing.T, p ScoreParams, payments uint64, inputs, change int64, feeTerm uint64) Score {
 	t.Helper()
 	p.RuleVersion = RuleVersion1
@@ -40,9 +42,8 @@ func rule1(t *testing.T, p ScoreParams, payments uint64, inputs, change int64, f
 	return s
 }
 
-// ScoreWith is ruleVersion 1 and refuses to pack under any other: a score
-// packed under an unknown rule would rank a proposal by a number no verifier
-// attests.
+// TestScoreWithRefusesOtherRuleVersions checks that ScoreWith returns ErrRuleVersion for any rule
+// version other than RuleVersion1.
 func TestScoreWithRefusesOtherRuleVersions(t *testing.T) {
 	for _, v := range []uint8{0, 2, 255} {
 		_, err := ScoreWith(ScoreParams{RuleVersion: v}, 1, 1, 1, 1)
@@ -52,8 +53,9 @@ func TestScoreWithRefusesOtherRuleVersions(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-// The golden vectors are rule 1 with nothing free, as the btc-proposer
-// computed them before the score moved here.
+// TestScoreGoldenVectors checks ScoreWith under RuleVersion1 with no free change outputs against
+// testdata/score_vectors.json, that bits 32–63 of each expected score are zero, and that
+// ScoreFromBig returns the same score.
 func TestScoreGoldenVectors(t *testing.T) {
 	for _, v := range loadScoreVectors(t) {
 		t.Run(v.Name, func(t *testing.T) {
@@ -70,8 +72,8 @@ func TestScoreGoldenVectors(t *testing.T) {
 	}
 }
 
-// Payments dominate improvement, improvement dominates the fee, and equal
-// terms produce equal, never displacing, scores.
+// TestScoreOrdering checks on the ordering vectors that payments dominate pool improvement,
+// improvement dominates the fee term, and equal terms give equal scores.
 func TestScoreOrdering(t *testing.T) {
 	byName := make(map[string]scoreVector)
 	for _, v := range loadScoreVectors(t) {
@@ -87,9 +89,8 @@ func TestScoreOrdering(t *testing.T) {
 	assert.Equal(t, score("ordering-equal-a"), score("ordering-equal-b"))
 }
 
-// verifierScore transcribes ruleVersion 1 in the form an FDC2 verifier writes
-// it: over ints and a big.Int, with the free-change allowance as the chain
-// holds it (uint8) and the fee term passed in.
+// verifierScore returns the rule 1 score computed as an FDC2 verifier computes it, over ints and a
+// big.Int, with the free change allowance as a uint8:
 //
 //	poolImprovement = inputsConsumed − max(0, change − scoreFreeChangeOutputs) + 255
 //	score           = payments << 80 | poolImprovement << 64 | (2^32 − 1 − feeTerm)
@@ -107,10 +108,9 @@ func verifierScore(paymentCount uint32, inputs, change int, feeTerm uint64, free
 	return s.Or(s, new(big.Int).SetUint64(maxFeeTerm-feeTerm))
 }
 
-// Under every free-change allowance below, ScoreWith is the transcription
-// over vectors that reach the allowance, the term's floor at the widest change
-// a uint8 cap admits, more than 255 inputs, and both field caps — all within
-// the domain a verifier scores.
+// TestScoreWithIsTheTranscription checks that ScoreWith equals verifierScore under several free
+// change allowances, over vectors covering the allowance, the improvement term's floor, more than
+// 255 inputs and both field caps.
 func TestScoreWithIsTheTranscription(t *testing.T) {
 	vectors := []struct {
 		payments       uint32
@@ -142,8 +142,8 @@ func TestScoreWithIsTheTranscription(t *testing.T) {
 	}
 }
 
-// With four free, a four-way split costs nothing against one change output,
-// and a fifth output is still charged.
+// TestFreeChangeOutputsMakeTheUsualSplitFree checks that with four free change outputs, four change
+// outputs score as one and a fifth is charged.
 func TestFreeChangeOutputsMakeTheUsualSplitFree(t *testing.T) {
 	p := ScoreParams{FreeChangeOutputs: 4}
 	one := rule1(t, p, 2, 6, 1, 1000)
@@ -154,9 +154,9 @@ func TestFreeChangeOutputsMakeTheUsualSplitFree(t *testing.T) {
 	assert.Equal(t, uint32(6+255), four.hi&0xFFFF, "improvement is inputs − charged + 255")
 }
 
-// Across every uint8 change count and every input count a TRUC transaction
-// holds, two batches with the same payments and fee compare as their
-// unbounded inputs − charged change do.
+// TestScoreWithOrdersAsTheUnboundedTerm checks that, for equal payments and fee term, ScoreWith
+// orders batches as their unbounded inputs − charged change does, for change counts up to 255 and
+// input counts up to 250.
 func TestScoreWithOrdersAsTheUnboundedTerm(t *testing.T) {
 	type batch struct{ inputs, change int64 }
 	var batches []batch
@@ -178,8 +178,8 @@ func TestScoreWithOrdersAsTheUnboundedTerm(t *testing.T) {
 	}
 }
 
-// Outside the domain a verifier scores, the improvement term stops at its
-// field's edges rather than spilling into the fields beside it.
+// TestScoreWithBoundsTheImprovementField checks that an improvement term outside the domain a
+// verifier scores saturates at its field's bounds without reaching the adjacent fields.
 func TestScoreWithBoundsTheImprovementField(t *testing.T) {
 	high := rule1(t, ScoreParams{}, 1, 1<<20, 0, 0)
 	assert.Equal(t, uint32(0xFFFF), high.hi&0xFFFF)
@@ -191,9 +191,9 @@ func TestScoreWithBoundsTheImprovementField(t *testing.T) {
 	assert.Equal(t, uint32(1), low.hi>>shiftPayments)
 }
 
-// The fee term is 10000 on the target, alike for double and half, the
-// field's cap for a zero fee, and the score ranks the nearer rate higher on
-// either side of the target.
+// TestFeeTermRanksTheTargetFirst checks that FeeTerm is 10000 on the target, equal for double and
+// half the target, and the field's cap for a zero fee, and that the score ranks the rate nearer the
+// target higher on either side of it.
 func TestFeeTermRanksTheTargetFirst(t *testing.T) {
 	p := ScoreParams{RuleVersion: 1, FeeTargetBIPS: 10_000}
 	const r, vsize = 2000, 500 // the target is 2000 sat/kvB: 1000 sat on 500 vB
@@ -215,7 +215,7 @@ func TestFeeTermRanksTheTargetFirst(t *testing.T) {
 	assert.Equal(t, uint64(10_000), ScoreParams{FeeTargetBIPS: 20_000}.FeeTerm(2000, vsize, r))
 }
 
-// Bits 32–63 are zero whatever the proposal.
+// TestScoreCarriesNoHeight checks that bits 32–63 of a score are zero whatever the terms.
 func TestScoreCarriesNoHeight(t *testing.T) {
 	p := ScoreParams{FeeTargetBIPS: 10_000}
 	for _, s := range []Score{rule1(t, p, 3, 4, 1, 10_000), rule1(t, p, 65535, 1<<20, 0, 0), rule1(t, p, 0, 0, 255, 1<<40)} {
@@ -223,9 +223,9 @@ func TestScoreCarriesNoHeight(t *testing.T) {
 	}
 }
 
-// On one block the whole score must be strictly higher; against a stale
-// leader's block only payments and improvement count, and a tie goes to the
-// newer block — CspProposals._contest with FEE_SCORE_BITS.
+// TestScoreOutscores checks Outscores against CspProposals._contest: on the leader's block the
+// whole score must be strictly higher, and against a stale leader only the bits above FeeScoreBits
+// count, with a tie going to the newer block.
 func TestScoreOutscores(t *testing.T) {
 	p := ScoreParams{FeeTargetBIPS: 10_000}
 	leader := rule1(t, p, 3, 4, 1, 10_000)
@@ -253,8 +253,8 @@ func TestScoreOutscores(t *testing.T) {
 	assert.Equal(t, 64, FeeScoreBits, "BtcAccounts.FEE_SCORE_BITS")
 }
 
-// The binding's *big.Int and the value agree across the 96 bits, and a value
-// no uint96 holds is refused, not truncated.
+// TestScoreBigRoundTrip checks that ScoreFromBig inverts Big across the 96 bits and refuses nil and
+// values no uint96 holds. It also checks Cmp across the two words, ScoreFromUint64 and MarshalText.
 func TestScoreBigRoundTrip(t *testing.T) {
 	for _, s := range []Score{{}, {hi: 1}, {lo: 1}, {hi: 0x0003_0105, lo: 0xFFFF_D8EF}, MaxScore} {
 		back, err := ScoreFromBig(s.Big())

@@ -11,13 +11,13 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
-// BlockReader is the part of a bitcoind client the window needs. Hashes are in
-// display order, as the RPC takes and returns them.
+// BlockReader is the part of a bitcoind client that LoadWindow uses. Hashes are hex in display
+// byte order, as the RPC takes and returns them.
 type BlockReader interface {
-	// FetchBlockHash is the result of `getblockhash height`.
+	// FetchBlockHash returns the result of `getblockhash height`.
 	FetchBlockHash(ctx context.Context, height uint32) (string, error)
-	// FetchBlock is the raw JSON result of `getblock hash 2`: the block with
-	// every transaction decoded, including its fee.
+	// FetchBlock returns the raw JSON result of `getblock hash 2`: the block with every
+	// transaction decoded, including its fee.
 	FetchBlock(ctx context.Context, hash string) (json.RawMessage, error)
 }
 
@@ -37,10 +37,9 @@ type rpcBlock struct {
 	} `json:"tx"`
 }
 
-// parseBlock reads a `getblock hash 2` result into a Block. The first
-// transaction is the coinbase and is left out; every other transaction must
-// carry its fee (a node without undo data for the block omits it, and then the
-// block cannot be measured).
+// parseBlock decodes a `getblock hash 2` result into a Block without its first transaction, the
+// coinbase, and returns it with the previous block's hash in display order. Every other
+// transaction must carry its fee, which a node without undo data for the block omits.
 func parseBlock(raw []byte) (Block, string, error) {
 	var rb rpcBlock
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -78,13 +77,14 @@ func parseBlock(raw []byte) (Block, string, error) {
 	return b, rb.PreviousBlockHash, nil
 }
 
-// LoadWindow reads the window of `window` blocks ending at the reference block
-// (height, hash), newest first — fewer when the chain is shorter. hash is in
-// internal byte order.
+// LoadWindow reads the window of up to window blocks ending at the reference block (height,
+// hash), newest first, with fewer blocks when height+1 < window. hash is in internal byte order,
+// and window must be positive.
 //
-// The reader's block at height must be hash, else ErrNotOnChain. The rest of
-// the window is the reference block's ancestors, followed by previousblockhash,
-// so a reorg between two reads cannot mix two chains into one window.
+// It returns ErrNotOnChain when the reader's block at height is not hash. The other blocks are
+// fetched by following previousblockhash from the reference block, so the window is one chain
+// even if the node reorganizes between reads. A fetched block with an unexpected hash or height
+// is an error.
 func LoadWindow(ctx context.Context, r BlockReader, height uint32, hash [32]byte, window uint16) ([]Block, error) {
 	if window == 0 {
 		return nil, errors.New("empty window")
@@ -119,8 +119,8 @@ func LoadWindow(ctx context.Context, r BlockReader, height uint32, hash [32]byte
 	return blocks, nil
 }
 
-// LoadReference is R over the window ending at the reference block (height,
-// hash), with the governed window size and floor.
+// LoadReference returns R for the reference block (height, hash): Reference with floor over the
+// window of window blocks that LoadWindow reads.
 func LoadReference(ctx context.Context, r BlockReader, height uint32, hash [32]byte, window uint16, floor uint64) (uint64, error) {
 	blocks, err := LoadWindow(ctx, r, height, hash, window)
 	if err != nil {

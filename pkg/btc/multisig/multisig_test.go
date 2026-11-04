@@ -24,18 +24,16 @@ import (
 
 var params = &chaincfg.RegressionNetParams
 
-// wallet is a 2-of-3 whose private keys the test holds, so it can play all
-// three signers.
+// wallet is a k-of-n wallet whose private keys the test holds, so the test can
+// act as every signer.
 type wallet struct {
 	masters []*hdkeychain.ExtendedKey
 	parents [][]byte // the published keys, serialized
 	k       int
 }
 
-// newWallet builds an n-of-k wallet whose seeds depend on the SALT as well as
-// the key index, so two wallets in one test are actually different. Without
-// that they are byte-identical, and a test about "a key from another wallet"
-// silently becomes a test about the same key twice.
+// newWallet returns a k-of-n wallet whose seeds depend on salt and the key
+// index; wallets with different salts have different keys.
 func newWallet(t *testing.T, n, k int, salt byte) wallet {
 	t.Helper()
 	w := wallet{k: k}
@@ -46,8 +44,8 @@ func newWallet(t *testing.T, n, k int, salt byte) wallet {
 		}
 		root, err := hdkeychain.NewMaster(seed, params)
 		require.NoError(t, err)
-		// The PUBLISHED level, m/87'/1' — what a signer registers and what an
-		// envelope's PublicKeys carries.
+		// The published level, m/87'/1', which an envelope's PublicKeys
+		// carries.
 		purpose, err := root.Derive(hdkeychain.HardenedKeyStart + 87)
 		require.NoError(t, err)
 		m, err := purpose.Derive(hdkeychain.HardenedKeyStart + account.CoinTypeTestnet)
@@ -62,7 +60,7 @@ func newWallet(t *testing.T, n, k int, salt byte) wallet {
 	return w
 }
 
-// privKey derives signer i's private key for one address.
+// privKey returns signer's private key at (accountIndex, chain, index).
 func (w wallet) privKey(t *testing.T, signer int, accountIndex uint32, chain account.Chain, index uint32) *btcec.PrivateKey {
 	t.Helper()
 	acct, err := w.masters[signer].Derive(accountIndex)
@@ -76,8 +74,9 @@ func (w wallet) privKey(t *testing.T, signer int, accountIndex uint32, chain acc
 	return priv
 }
 
-// spendable builds a one-input, one-output transaction spending the wallet's
-// address at (chain, index), and the envelope that describes it.
+// spendable returns the envelope of a one-input, one-output transaction that
+// spends valueSat from the wallet's address at account 0, external chain,
+// index 0, and that address's witness script.
 func spendable(t *testing.T, w wallet, valueSat int64) (csp.Envelope, []byte) {
 	t.Helper()
 	acct, err := account.DeriveAccountXpubs(w.parents, 0, params)
@@ -117,7 +116,8 @@ type sliceWriter struct{ b *[]byte }
 
 func (s *sliceWriter) Write(p []byte) (int, error) { *s.b = append(*s.b, p...); return len(p), nil }
 
-// signAll produces signer i's signature for every input of the transaction.
+// signAll returns signer's answer: a signature over every input of the
+// envelope's transaction.
 func signAll(t *testing.T, w wallet, env csp.Envelope, script []byte, signer int) multisig.Answer {
 	t.Helper()
 	tx, err := env.Tx()
@@ -144,24 +144,19 @@ func signAll(t *testing.T, w wallet, env csp.Envelope, script []byte, signer int
 	return ans
 }
 
-// signDER signs a hash the way a signer returns it: DER, without the trailing
-// sighash-type byte, which assembly appends.
+// signDER returns priv's signature over hash as a signer returns it: DER,
+// without the sighash-type byte.
 func signDER(priv *btcec.PrivateKey, hash []byte) []byte {
 	return ecdsa.Sign(priv, hash).Serialize()
 }
 
-// TestAssembledWitnessSatisfiesTheScript runs Bitcoin's own script interpreter
-// over the result.
-//
-// The assertion that matters: not that assembly produced bytes, but that the
-// consensus engine accepts them. A witness with the signatures in the wrong
-// order, or missing CHECKMULTISIG's dummy item, is well-formed and still
-// unspendable.
+// TestAssembledWitnessSatisfiesTheScript checks that a 2-of-3 assembly keeps
+// the envelope's txid and that the script interpreter accepts its witness.
 func TestAssembledWitnessSatisfiesTheScript(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
 	env, script := spendable(t, w, 100_000)
 
-	// Two of three signers, which is exactly the threshold.
+	// Two of three signers: exactly the threshold.
 	answers := []multisig.Answer{
 		signAll(t, w, env, script, 0),
 		signAll(t, w, env, script, 2),
@@ -173,8 +168,9 @@ func TestAssembledWitnessSatisfiesTheScript(t *testing.T) {
 	requireSpends(t, tx, script, 100_000)
 }
 
-// requireSpends runs the script interpreter, with standard relay's flags, over
-// input 0 of tx spending a P2WSH output of witnessScript worth valueSat.
+// requireSpends requires the script interpreter, with standard relay's flags,
+// to accept input 0 of tx spending a P2WSH output of witnessScript worth
+// valueSat.
 func requireSpends(t *testing.T, tx *wire.MsgTx, witnessScript []byte, valueSat int64) {
 	t.Helper()
 	pk, err := utils.P2WSHScript(witnessScript)
@@ -187,8 +183,8 @@ func requireSpends(t *testing.T, tx *wire.MsgTx, witnessScript []byte, valueSat 
 	require.NoError(t, vm.Execute(), "the script interpreter must accept the assembled witness")
 }
 
-// TestEscrowReclaimSatisfiesTheScript: an escrow input is assembled as the
-// escrow's timeout path, which the script interpreter accepts once the
+// TestEscrowReclaimSatisfiesTheScript checks that an escrow input is assembled
+// as the escrow's timeout path, which the script interpreter accepts once the
 // transaction's lock time reaches the expiry.
 func TestEscrowReclaimSatisfiesTheScript(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
@@ -230,8 +226,8 @@ func TestEscrowReclaimSatisfiesTheScript(t *testing.T) {
 	requireSpends(t, signed, script, 100_000)
 }
 
-// TestBelowThresholdIsNotAssembled: one signature of a 2-of-3 is not a batch
-// that can be broadcast, and saying so is the facilitator's only real state.
+// TestBelowThresholdIsNotAssembled checks that one signature of a 2-of-3 makes
+// Assemble return ErrNotEnoughSignatures.
 func TestBelowThresholdIsNotAssembled(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
 	env, script := spendable(t, w, 100_000)
@@ -241,8 +237,8 @@ func TestBelowThresholdIsNotAssembled(t *testing.T) {
 	require.ErrorIs(t, err, multisig.ErrNotEnoughSignatures)
 }
 
-// TestExtraSignaturesAreTrimmed: three of three is more than CHECKMULTISIG
-// wants, and a witness carrying all of them fails. Exactly k are used.
+// TestExtraSignaturesAreTrimmed checks that given three of three signatures,
+// Assemble places exactly k in the witness and the witness spends.
 func TestExtraSignaturesAreTrimmed(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
 	env, script := spendable(t, w, 100_000)
@@ -259,8 +255,8 @@ func TestExtraSignaturesAreTrimmed(t *testing.T) {
 	requireSpends(t, tx, script, 100_000)
 }
 
-// TestForeignSignatureIsLeftOut: a signature from a key outside the wallet's
-// script has no slot to sit in. It is left out, and named when the input falls
+// TestForeignSignatureIsLeftOut checks that a signature from a key outside the
+// wallet's script is left out, and named in the error when the input falls
 // short of k.
 func TestForeignSignatureIsLeftOut(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
@@ -277,7 +273,7 @@ func TestForeignSignatureIsLeftOut(t *testing.T) {
 }
 
 // corrupted returns signer's answer with its first signature altered so that
-// it still parses but no longer verifies.
+// it parses but does not verify.
 func corrupted(t *testing.T, w wallet, env csp.Envelope, script []byte, signer int) multisig.Answer {
 	t.Helper()
 	a := signAll(t, w, env, script, signer)
@@ -285,9 +281,9 @@ func corrupted(t *testing.T, w wallet, env csp.Envelope, script []byte, signer i
 	return a
 }
 
-// TestCorruptSignatureIsLeftOut: a signature that does not verify against the
-// sighash is left out rather than placed in a witness the mempool would refuse,
-// and named when the input falls short of k.
+// TestCorruptSignatureIsLeftOut checks that a signature that does not verify
+// against the sighash is left out, and named in the error when the input falls
+// short of k.
 func TestCorruptSignatureIsLeftOut(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
 	env, script := spendable(t, w, 100_000)
@@ -297,8 +293,8 @@ func TestCorruptSignatureIsLeftOut(t *testing.T) {
 	assert.ErrorContains(t, err, "does not verify")
 }
 
-// TestBadSignatureDoesNotBlockAssembly: k verified signatures assemble even
-// when another signer's signature is bad.
+// TestBadSignatureDoesNotBlockAssembly checks that k verified signatures
+// assemble even when another signer's signature is bad.
 func TestBadSignatureDoesNotBlockAssembly(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
 	env, script := spendable(t, w, 100_000)
@@ -312,8 +308,8 @@ func TestBadSignatureDoesNotBlockAssembly(t *testing.T) {
 	requireSpends(t, tx, script, 100_000)
 }
 
-// TestHighSSignatureIsNormalised: a high-S signature verifies, but standard
-// relay refuses it, so assembly places its low-S form in the witness.
+// TestHighSSignatureIsNormalised checks that a high-S signature is accepted and
+// placed in the witness in its low-S form, which standard relay requires.
 func TestHighSSignatureIsNormalised(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
 	env, script := spendable(t, w, 100_000)
@@ -342,8 +338,8 @@ func highS(t *testing.T, der []byte) []byte {
 	return append(out, sb...)
 }
 
-// derInteger is the DER content of a non-negative big-endian integer: leading
-// zero bytes dropped, and one added back when the top bit is set.
+// derInteger returns the DER content of a non-negative big-endian integer:
+// leading zero bytes dropped, and one added back when the top bit is set.
 func derInteger(b [32]byte) []byte {
 	v := bytes.TrimLeft(b[:], "\x00")
 	if len(v) == 0 || v[0]&0x80 != 0 {
@@ -352,9 +348,9 @@ func derInteger(b [32]byte) []byte {
 	return v
 }
 
-// The envelope is the facilitator's only source of keys, so a package naming a
-// different signer set must not assemble into the real wallet's witness: the
-// scripts derived from the wrong keys do not match the signatures' sighash.
+// TestAssemblyUsesTheEnvelopesKeys checks that Assemble takes the signer set
+// from the envelope: one wallet's signatures are left out of an envelope that
+// names another wallet's keys.
 func TestAssemblyUsesTheEnvelopesKeys(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
 	other := newWallet(t, 3, 2, 0xA5)
@@ -368,8 +364,9 @@ func TestAssemblyUsesTheEnvelopesKeys(t *testing.T) {
 		"signatures by the real wallet's keys were placed in another wallet's script")
 }
 
-// TestInputSignatureJSON pins the JSON a TEE machine sends for each input of a
-// Bitcoin batch: hex with a 0x prefix, under these names, in this order.
+// TestInputSignatureJSON checks InputSignature's JSON form, the one a TEE
+// machine sends for each input of a Bitcoin batch: hex with a 0x prefix, under
+// these names, in this order.
 func TestInputSignatureJSON(t *testing.T) {
 	s := multisig.InputSignature{Index: 1, Signature: []byte{0x30, 0x44}, PubKey: []byte{0x02, 0xab}}
 	const want = `{"index":1,"signature":"0x3044","pubKey":"0x02ab"}`

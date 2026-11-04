@@ -32,7 +32,8 @@ var (
 	other  = [32]byte{'t', 'e', 's', 't', 'B', 'T', 'C'}
 )
 
-// fakeList is a per-source list with a version, read at recorded blocks.
+// fakeList is an in-memory list per source, with a version, that records the
+// block of every read.
 type fakeList struct {
 	hashes  map[[32]byte][][32]byte
 	version map[[32]byte]uint64
@@ -254,7 +255,7 @@ func TestReadSnapshotGivesUpWhenTheVersionNeverSettles(t *testing.T) {
 	require.ErrorIs(t, err, forbidden.ErrVersionChanged)
 }
 
-// shortList serves a total count its pages do not add up to.
+// shortList reports a total count one more than its pages hold.
 type shortList struct{ *fakeList }
 
 func (s shortList) GetForbiddenAddressHashes(opts *bind.CallOpts, src [32]byte, start, count *big.Int) (forbidden.Page, error) {
@@ -308,7 +309,7 @@ func TestCacheKeepsItsSnapshotWhenARereadFails(t *testing.T) {
 	require.Error(t, err)
 
 	list.err = nil
-	list.version[source] = 1 // as if the addition had not happened, to see the cached copy
+	list.version[source] = 1 // the cached snapshot's version
 	s2, err := c.Snapshot(ctx, big.NewInt(12), source)
 	require.NoError(t, err)
 	assert.Same(t, s1, s2)

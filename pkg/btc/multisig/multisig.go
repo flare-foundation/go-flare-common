@@ -1,10 +1,8 @@
 // Package multisig assembles the signatures of a wallet's k-of-n signers into
-// a spendable Bitcoin transaction.
-//
-// Assembly is keyless: it uses only the finalized envelope, the wallet's
-// published keys and the signatures the signers returned, so anyone may do it.
-// Bitcoin signs each input separately, so a batch can be assembled only when
-// every one of its inputs has k verified signatures.
+// a signed Bitcoin transaction. Assembly needs no private keys: only the
+// finalized envelope, which carries the wallet's published keys, and the
+// signers' signatures. A transaction is assembled only when every one of its
+// inputs has k verified signatures.
 package multisig
 
 import (
@@ -23,54 +21,51 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
 )
 
-// ErrNotEnoughSignatures means some input has fewer than k verified signatures.
-// Assemble joins it with the reasons any signatures for that input were left
-// out. Callers wait and retry: signatures arrive from independent signers, and
-// arriving late is ordinary.
+// ErrNotEnoughSignatures is returned by Assemble when an input has fewer than k
+// verified signatures. Assemble joins it with the reasons any signatures for
+// that input were left out.
 var ErrNotEnoughSignatures = errors.New("not enough verified signatures")
 
 // InputSignature is one signer's signature over one input.
 //
-// Its JSON form is also the per-input part of the response a TEE machine
-// returns for a Bitcoin batch, so renaming, retagging or adding a field
-// changes that wire format; a field that is not part of it must be tagged
-// `json:"-"`.
+// Its JSON form is the per-input part of a TEE machine's response for a
+// Bitcoin batch, so renaming, retagging or adding a field changes that wire
+// format.
 type InputSignature struct {
 	// Index is the input's position in the transaction.
 	Index int `json:"index"`
-	// Signature is DER, WITHOUT the trailing sighash-type byte: whether a
-	// signature is SIGHASH_ALL is a property of how it is used, so the byte is
-	// appended at assembly rather than carried.
+	// Signature is DER without the trailing sighash-type byte, which Assemble
+	// appends.
 	Signature hexutil.Bytes `json:"signature"`
-	// PubKey is the compressed key that produced it, which is how the signature
-	// is placed in the script's BIP-67 order.
+	// PubKey is the compressed key that produced the signature. Assemble uses
+	// it to place the signature in the script's key order.
 	PubKey hexutil.Bytes `json:"pubKey"`
 }
 
-// Answer is one signer's reply for a whole batch.
+// Answer is one signer's signatures for a whole batch.
 type Answer struct {
-	// Signer identifies the source, for error messages only. Assembly does not
-	// trust it: a signature counts because it verifies, not because of who sent
-	// it, so a signer claiming another's identity gains nothing.
+	// Signer identifies the signer in error messages only. Assemble does not
+	// otherwise use it: a signature counts only if it verifies.
 	Signer     int
 	Signatures []InputSignature
 }
 
-// Assemble builds the witness for every input and returns the signed
-// transaction. The signer set comes from the envelope. A txid does not cover
-// the witness, so the transaction's is the envelope's (csp.Envelope.TxID).
+// Assemble builds the witness of every input and returns the signed
+// transaction. The transaction and the signer set come from the envelope, and
+// the txid is the envelope's (csp.Envelope.TxID). An escrow input is spent
+// through the escrow's timeout path.
 //
 // Every signature is verified against its input's sighash. One whose key is not
 // in the input's script, that does not parse or that does not verify is left
-// out, so a faulty signer cannot stop k correct ones. An input left with fewer
-// than k signatures fails with ErrNotEnoughSignatures.
+// out, so k valid signatures assemble whatever the others are. If an input has
+// fewer than k verified signatures, Assemble returns ErrNotEnoughSignatures.
 func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, error) {
 	tx, err := env.Tx()
 	if err != nil {
 		return nil, fmt.Errorf("decoding the proposal's transaction: %w", err)
 	}
-	// SigHashes holds the transaction to the envelope's inputs, so every
-	// index below names the same input in both.
+	// SigHashes fails unless the transaction has one input per envelope input,
+	// so every index below names the same input in both.
 	sigHashes, err := env.SigHashes()
 	if err != nil {
 		return nil, fmt.Errorf("computing the input sighashes: %w", err)
@@ -92,12 +87,10 @@ func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, error) {
 	return tx, nil
 }
 
-// verifiedSlots maps each verified signature over input i to the position of
-// its key in the script, and returns the reason for every signature it left
-// out.
-//
-// OP_CHECKMULTISIG walks signatures and public keys in lockstep, so the witness
-// must order signatures by their key's slot, not by arrival.
+// verifiedSlots maps each verified signature over input i, with SIGHASH_ALL
+// appended, to the position of its key in keys, and returns the reason for
+// every signature over input i it left out. The witness must order signatures
+// by that position, since OP_CHECKMULTISIG matches signatures to keys in order.
 func verifiedSlots(i int, sigHash []byte, keys [][]byte, answers []Answer) (map[int][]byte, []error) {
 	bySlot := map[int][]byte{}
 	var refused []error
@@ -130,17 +123,15 @@ func verifiedSlots(i int, sigHash []byte, keys [][]byte, answers []Answer) (map[
 				continue
 			}
 
-			// Serialize emits the low-S form, the only one standard relay
-			// accepts. Signers return DER without the sighash type, so it
-			// is appended here.
+			// Serialize emits the low-S form, which standard relay requires.
 			bySlot[slot] = append(sig.Serialize(), byte(txscript.SigHashAll))
 		}
 	}
 	return bySlot, refused
 }
 
-// stack builds one input's witness from exactly k signatures in key order: a
-// plain k-of-n spend, or an escrow's timeout path.
+// stack builds one input's witness from the first k signatures in key order: a
+// plain k-of-n spend, or an escrow's timeout path when isEscrow is set.
 func stack(bySlot map[int][]byte, k int, script []byte, isEscrow bool) wire.TxWitness {
 	slots := make([]int, 0, len(bySlot))
 	for s := range bySlot {
@@ -155,8 +146,7 @@ func stack(bySlot map[int][]byte, k int, script []byte, isEscrow bool) wire.TxWi
 	if isEscrow {
 		return escrow.TimeoutPathWitness(sigs, script)
 	}
-	// The leading empty item is CHECKMULTISIG's off-by-one, which consensus
-	// preserves.
+	// The leading empty item is OP_CHECKMULTISIG's dummy element.
 	w := append(wire.TxWitness{nil}, sigs...)
 	return append(w, script)
 }

@@ -1,26 +1,21 @@
 // Package forbidden screens a Bitcoin transaction's inputs against the
 // forbidden address list of flare-smart-contracts-v2 (IForbiddenAddressList).
-//
 // It computes WalletDeposit's hasForbiddenInputAddress: true when any input
 // spends from an address on the list of the proof's source, as the list stood
-// at one Flare block. There is no threshold and no sum of values: one listed
-// input is enough. Every verifier must compute it the same way, or their votes
-// split, so the rule lives here once.
+// at one Flare block.
 //
-// The list keeps one list per FDC source id and keys each entry by the
-// standard address hash, keccak256(bytes(address)), of the address in its
-// canonical form (Canonical, AddressHash).
-//
-// There are two ways to read it, and both give the same verdict:
+// The contract keeps one list per FDC source id and keys each entry by the
+// address hash keccak256(bytes(address)) of the address in its canonical form
+// (Canonical, AddressHash). The list is read in one of two ways, with the same
+// verdict:
 //
 //   - Screen looks up each input's hash with isForbiddenHash at the block.
 //   - ReadSnapshot pages the source's hashes with getForbiddenAddressHashes at
 //     the block, all under one version, into a Snapshot that screens without
-//     further reads. A Cache keeps the snapshot per source and re-reads only
-//     when getVersion at a later block shows the version moved.
+//     further reads. A Cache keeps one snapshot per source and re-reads it only
+//     when getVersion at a later block reports another version.
 //
-// Any failed read is an error, never an empty list: a verifier that cannot
-// read the list cannot answer.
+// A failed read is returned as an error, never treated as an empty list.
 package forbidden
 
 import (
@@ -65,23 +60,24 @@ type Result struct {
 }
 
 var (
-	// ErrNoBlock is returned when a read is not given the Flare block to read at.
+	// ErrNoBlock is returned when a read is given a nil Flare block number.
 	ErrNoBlock = errors.New("a Flare block number is required")
 	// ErrVersionChanged is returned by ReadSnapshot when the pages it read
-	// never agreed on one version and one total count.
+	// never agreed on one version and one total count, and by Cache.Snapshot
+	// when the snapshot's version differs from getVersion's.
 	ErrVersionChanged = errors.New("the list changed while it was paged")
 )
 
 // DefaultPageSize is the page size ReadSnapshot uses when given zero.
 const DefaultPageSize = 500
 
-// maxSnapshotAttempts bounds how often ReadSnapshot starts again when the
-// pages disagree. At one fixed block they agree unless the node's state
-// changed under the read, so a few attempts is plenty.
+// maxSnapshotAttempts is how many times ReadSnapshot reads the list before it
+// returns ErrVersionChanged.
 const maxSnapshotAttempts = 3
 
-// Canonical returns the form of a Bitcoin address the list is keyed by:
-// lowercase for a Bech32 or Bech32m (SegWit) address, Base58 as written.
+// Canonical returns the form of a Bitcoin address the list is keyed by: a
+// Bech32 or Bech32m (SegWit) address, with prefix bc1, tb1 or bcrt1 in either
+// case, is lowercased; any other address is returned as written.
 func Canonical(address string) string {
 	lower := strings.ToLower(address)
 	for _, hrp := range []string{"bc1", "tb1", "bcrt1"} {
@@ -100,11 +96,11 @@ func AddressHash(address string) common.Hash {
 // Screen reports whether any of the inputs spends from an address on the
 // source's list, looking each distinct address up with isForbiddenHash at
 // block. addresses are the inputs' prevout addresses as the node reports them;
-// an empty one (a coinbase input, or a script with no address form) cannot
-// match and is not looked up.
+// an empty one (a coinbase input, or a script with no address form) never
+// matches and is not looked up.
 //
-// Every read uses block, so the verdict is the list as it stood there. Any
-// failed read is returned as an error.
+// Every read uses block, so the verdict is the list as it stood there. A nil
+// block returns ErrNoBlock, and any failed read is returned as an error.
 func Screen(ctx context.Context, list Lookup, block *big.Int, sourceID [32]byte, addresses []string) (Result, error) {
 	if block == nil {
 		return Result{}, ErrNoBlock
@@ -175,7 +171,8 @@ func (s *Snapshot) Screen(addresses []string) Result {
 // (DefaultPageSize for zero). Every page must report the same version and
 // total count, and the pages must hold exactly that many distinct hashes; if
 // they do not, it starts again, and after a few attempts returns
-// ErrVersionChanged. Any failed read is returned as an error.
+// ErrVersionChanged. A nil block returns ErrNoBlock, and any failed read is
+// returned as an error.
 func ReadSnapshot(ctx context.Context, list Pager, block *big.Int, sourceID [32]byte, pageSize uint64) (*Snapshot, error) {
 	if block == nil {
 		return nil, ErrNoBlock
@@ -235,9 +232,9 @@ func readPages(opts *bind.CallOpts, list Pager, sourceID [32]byte, pageSize uint
 }
 
 // Cache keeps one Snapshot per source and re-reads a source's list only when
-// its version moved. A version identifies the list's contents, since every
-// change raises it, so a snapshot read at an earlier block answers for a later
-// one with the same version. It is safe for concurrent use.
+// its version changes. Every change to a list raises its version, so a
+// snapshot read at an earlier block answers for a later block with the same
+// version. A Cache is safe for concurrent use.
 type Cache struct {
 	list     Pager
 	pageSize uint64
@@ -254,7 +251,8 @@ func NewCache(list Pager, pageSize uint64) *Cache {
 
 // Snapshot returns the source's list as it stood at block: the cached snapshot
 // when getVersion at block equals its version, a fresh ReadSnapshot otherwise.
-// Any failed read is returned as an error and leaves the cache as it was.
+// A nil block returns ErrNoBlock. Any failed read is returned as an error and
+// leaves the cache unchanged.
 func (c *Cache) Snapshot(ctx context.Context, block *big.Int, sourceID [32]byte) (*Snapshot, error) {
 	if block == nil {
 		return nil, ErrNoBlock

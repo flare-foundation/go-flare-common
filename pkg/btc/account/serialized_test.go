@@ -56,9 +56,9 @@ func TestSerializedXpubIsTheBIP32Serialization(t *testing.T) {
 	}
 }
 
-// Every published key of a wallet round-trips: text → serialization → text,
-// and the key parsed from the serialization derives the same children as the
-// one parsed from the text.
+// TestSerializedXpubsRoundTrip checks that validXpubs' keys convert from text to serialization and
+// back unchanged, that the serializations pass ValidateSigners, and that a key parsed from the
+// serialization derives the same child as one parsed from the text.
 func TestSerializedXpubsRoundTrip(t *testing.T) {
 	texts := validXpubs()
 	serialized := make([][]byte, len(texts))
@@ -91,7 +91,7 @@ func TestSerializedXpubsRoundTrip(t *testing.T) {
 	}
 }
 
-// The parsed key does not share the caller's buffer.
+// TestParseSerializedXpubCopies checks that the parsed key does not share the caller's buffer.
 func TestParseSerializedXpubCopies(t *testing.T) {
 	b := mustHex(t, bip32Vector1Serialized)
 	key, err := ParseSerializedXpub(b)
@@ -106,10 +106,9 @@ func TestParseSerializedXpubCopies(t *testing.T) {
 	}
 }
 
-// What the contract refuses as a key's data — any other length (the
-// Base58Check text, a bare point, the serialization with its checksum), a
-// private key, a marker that is no compressed point, a point off the curve —
-// ParseSerializedXpub refuses too.
+// TestParseSerializedXpubRefusals checks that ParseSerializedXpub and SerializedXpubToText refuse
+// what the contract refuses as a key: any length but 78, a private key marker, a marker that is not
+// a compressed point, and a point off the curve.
 func TestParseSerializedXpubRefusals(t *testing.T) {
 	good := mustHex(t, bip32Vector1Serialized)
 	with := func(off int, b ...byte) []byte {
@@ -142,7 +141,8 @@ func TestParseSerializedXpubRefusals(t *testing.T) {
 	}
 }
 
-// A private key has no serialized published form, from either side.
+// TestPrivateKeysAreNotSerialized checks that SerializeXpub and SerializedXpubFromText refuse a
+// private key, and that they refuse a nil key and malformed text respectively.
 func TestPrivateKeysAreNotSerialized(t *testing.T) {
 	master, err := hdkeychain.NewMaster(bytes.Repeat([]byte{1}, 32), &chaincfg.MainNetParams)
 	if err != nil {

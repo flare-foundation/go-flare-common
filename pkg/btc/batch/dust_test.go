@@ -10,15 +10,16 @@ func p2wpkh() []byte { return append([]byte{0x00, 0x14}, make([]byte, 20)...) }
 func p2wsh() []byte  { return append([]byte{0x00, 0x20}, make([]byte, 32)...) }
 func p2tr() []byte   { return append([]byte{0x51, 0x20}, make([]byte, 32)...) }
 
-// p2pkh is OP_DUP OP_HASH160 <20> OP_EQUALVERIFY OP_CHECKSIG.
+// p2pkh returns OP_DUP OP_HASH160 <20 zero bytes> OP_EQUALVERIFY OP_CHECKSIG.
 func p2pkh() []byte {
 	return append(append([]byte{0x76, 0xa9, 0x14}, make([]byte, 20)...), 0x88, 0xac)
 }
 
-// p2sh is OP_HASH160 <20> OP_EQUAL.
+// p2sh returns OP_HASH160 <20 zero bytes> OP_EQUAL.
 func p2sh() []byte { return append(append([]byte{0xa9, 0x14}, make([]byte, 20)...), 0x87) }
 
-// At Core's default dust relay fee the thresholds are the ones Core computes.
+// TestDustThresholdAtCoresDefault checks the thresholds of common script types at Bitcoin Core's
+// default dust relay fee against the values Core computes.
 func TestDustThresholdAtCoresDefault(t *testing.T) {
 	for _, c := range []struct {
 		name   string
@@ -40,8 +41,8 @@ func TestMinDustRelayFeeMatchesTheContract(t *testing.T) {
 	assert.Equal(t, uint16(3000), MinDustRelayFeeSatPerKvB)
 }
 
-// The threshold scales with the rate, floored, and a zero rate makes nothing
-// dust: the rate is taken as given.
+// TestDustThresholdScalesWithTheRate checks that the threshold scales with the rate, floored, and
+// is 0 at a zero rate.
 func TestDustThresholdScalesWithTheRate(t *testing.T) {
 	assert.Equal(t, int64(660), DustThreshold(p2wsh(), 6000))
 	assert.Equal(t, int64(0), DustThreshold(p2wsh(), 1)) // 110 × 1 / 1000

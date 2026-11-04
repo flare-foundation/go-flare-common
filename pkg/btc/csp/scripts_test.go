@@ -12,8 +12,8 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
-// A plain input's script and keys are the wallet's k-of-n at the input's
-// coordinates.
+// TestInputScripts checks that each plain input's witness script and signer keys are the wallet's
+// k-of-n derived at the input's chain and index.
 func TestInputScripts(t *testing.T) {
 	e := sample()
 	params, err := e.KeyParams()
@@ -32,9 +32,8 @@ func TestInputScripts(t *testing.T) {
 	}
 }
 
-// An escrow input's script is the escrow's, the script escrow.ForWallet builds
-// from the parent keys, and its keys are the k-of-n at the timeout
-// coordinates.
+// TestInputScriptsOfAnEscrowInput checks that an escrow input's witness script is the one
+// escrow.ForWallet builds and its signer keys are the wallet's keys at the timeout coordinates.
 func TestInputScriptsOfAnEscrowInput(t *testing.T) {
 	e := sample()
 	counterparty, err := btcec.NewPrivateKey()
@@ -61,8 +60,8 @@ func TestInputScriptsOfAnEscrowInput(t *testing.T) {
 	assert.Equal(t, timeoutKeys, ins[1].SignerKeys)
 }
 
-// SigHashes is the BIP-143 digest of each input over the scripts InputScripts
-// derives and the values the envelope carries.
+// TestSigHashes checks that SigHashes returns each input's BIP-143 digest over the script
+// InputScripts derives and the value the envelope carries.
 func TestSigHashes(t *testing.T) {
 	e := sample()
 	got, err := e.SigHashes()

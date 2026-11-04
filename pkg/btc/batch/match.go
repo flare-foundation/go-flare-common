@@ -7,66 +7,60 @@ import (
 	"github.com/btcsuite/btcd/btcutil"
 )
 
-// Status mirrors the attestation's transactionStatus field.
+// Status is a payment's status, as in the attestation's transactionStatus field.
 type Status uint8
 
 const (
-	// StatusSuccess — the payment was delivered: value outputs to the expected
-	// recipient sum to the expected amount.
+	// StatusSuccess means the value outputs to the expected recipient sum to the expected amount.
 	StatusSuccess Status = 0
-	// StatusUndeliverable — the group carries no value to the expected recipient
-	// (K=0). For a PMW redeem this means the amount was below the recipient's
-	// dust threshold and was redirected to change. Whether that is legitimately
-	// sub-dust is a dust-threshold check the caller may perform against the
-	// instruction amount.
+	// StatusUndeliverable means the group pays nothing to the expected recipient (K=0), as for an
+	// amount below the recipient's dust threshold. Match does not check the threshold; the caller
+	// may, with DustThreshold.
 	StatusUndeliverable Status = 1
-	// StatusNotFound — no confirmed transaction / group for this payment. Match
-	// returns it only together with an error.
+	// StatusNotFound means no confirmed transaction or group matches the payment. Match returns
+	// it only together with an error.
 	StatusNotFound Status = 2
 )
 
-// Expected is the on-chain payment instruction a group is checked against. The
-// recipient is a scriptPubKey — the caller decodes the instruction's
-// recipientAddress to its script (keeping this package free of address/network
-// concerns).
+// Expected is the payment instruction a group is checked against. Recipient is the scriptPubKey
+// the caller decodes from the instruction's recipient address.
 type Expected struct {
-	Reference []byte // paymentReference
+	Reference []byte // payment reference
 	Recipient []byte // recipient scriptPubKey
-	Amount    int64  // satoshis the instruction says to send
+	Amount    int64  // amount to send, in satoshis
 }
 
-// Match consistency errors (the on-chain group contradicts the instruction).
+// Errors returned by Match when a group contradicts its instruction.
 var (
+	// ErrReferenceMismatch is returned when the group's reference differs from the instruction's.
 	ErrReferenceMismatch = errors.New("group reference does not match the instruction")
-	ErrAmountMismatch    = errors.New("value to recipient does not equal the instruction amount")
-	// ErrValueOutOfRange — an output value, or the sum to the recipient, is
-	// negative or above the total bitcoin supply. No confirmed transaction
-	// carries one, so the group does not describe a real transaction.
+	// ErrAmountMismatch is returned when the group pays the recipient a positive amount other
+	// than the instruction amount.
+	ErrAmountMismatch = errors.New("value to recipient does not equal the instruction amount")
+	// ErrValueOutOfRange is returned when an output value, or the sum paid to the recipient, is
+	// negative or above btcutil.MaxSatoshi.
 	ErrValueOutOfRange = errors.New("output value outside the valid satoshi range")
 )
 
-// Match evaluates a payment group against its expected instruction and returns
-// the payment status and received amount (satoshis).
+// Match checks a payment group against its instruction and returns the payment status and the
+// amount received, in satoshis:
 //
-//   - The group's reference must equal the instruction's reference (otherwise
-//     the caller mapped the wrong group / batch) → ErrReferenceMismatch.
-//   - Every output value must lie in [0, btcutil.MaxSatoshi], and so must the
-//     recipient sum → ErrValueOutOfRange otherwise.
-//   - Value outputs paying the expected recipient are summed (outputs to any
-//     other script — e.g. the trailing change — are ignored):
-//   - sum > 0 and == amount → StatusSuccess, receivedAmount = sum.
-//   - sum > 0 and != amount → ErrAmountMismatch (amount-balance violation).
-//   - sum == 0 → StatusUndeliverable, receivedAmount 0.
+//   - A reference other than exp.Reference gives ErrReferenceMismatch.
+//   - An output value, or the sum paid to exp.Recipient, outside [0, btcutil.MaxSatoshi] gives
+//     ErrValueOutOfRange.
+//   - Otherwise the values of the outputs paying exp.Recipient are summed and other outputs are
+//     ignored. A sum of 0 gives StatusUndeliverable, a sum equal to exp.Amount gives
+//     StatusSuccess, and any other sum gives ErrAmountMismatch.
 //
-// An empty recipient script names no recipient, so nothing can pay it and the
-// group is StatusUndeliverable. Match does not compute dust thresholds; that is
-// the caller's responsibility.
+// An error comes with StatusNotFound and a zero amount. An empty exp.Recipient matches no output,
+// so the group is StatusUndeliverable. Change outputs in the group count as payments when
+// exp.Recipient is the change script, so the caller must not pass that script as a recipient.
+// Match does not compute dust thresholds.
 func Match(g Group, exp Expected) (Status, int64, error) {
 	if !bytes.Equal(g.Reference, exp.Reference) {
 		return StatusNotFound, 0, ErrReferenceMismatch
 	}
-	// Values are vetted before any status can be reached, so a group that does
-	// not describe a real transaction never gets one — not even Undeliverable.
+	// Values are checked before any status is returned, including Undeliverable.
 	for _, o := range g.Outputs {
 		if o.Value < 0 || o.Value > btcutil.MaxSatoshi {
 			return StatusNotFound, 0, ErrValueOutOfRange
@@ -78,8 +72,7 @@ func Match(g Group, exp Expected) (Status, int64, error) {
 	var received int64
 	for _, o := range g.Outputs {
 		if bytes.Equal(o.PkScript, exp.Recipient) {
-			// Both terms are at most MaxSatoshi, so the sum cannot wrap an
-			// int64; the check keeps it a real amount.
+			// Both terms are at most MaxSatoshi, so the sum cannot overflow an int64.
 			received += o.Value
 			if received > btcutil.MaxSatoshi {
 				return StatusNotFound, 0, ErrValueOutOfRange

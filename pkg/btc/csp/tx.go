@@ -11,13 +11,11 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/batch"
 )
 
-// maxSatoshi is the most any amount, or any sum of amounts, can be.
+// maxSatoshi is the largest valid amount, or sum of amounts, in satoshis.
 const maxSatoshi = uint64(btcutil.MaxSatoshi)
 
-// Tx parses the envelope's transaction.
-//
-// RawUnsignedTx is the non-witness serialization, the byte string the txid is
-// computed over, and it must hold exactly one transaction.
+// Tx parses the envelope's RawUnsignedTx, a non-witness serialization. It returns an error if the
+// bytes do not decode or are followed by trailing bytes.
 func (e Envelope) Tx() (*wire.MsgTx, error) {
 	r := bytes.NewReader(e.RawUnsignedTx)
 	var tx wire.MsgTx
@@ -30,9 +28,8 @@ func (e Envelope) Tx() (*wire.MsgTx, error) {
 	return &tx, nil
 }
 
-// TxID is the id of the transaction the envelope commits to. The transaction
-// of an envelope that passes Validate always parses; for any other TxID is
-// zero.
+// TxID returns the txid of the envelope's transaction, or the zero hash if Tx fails. Tx does not
+// fail for an envelope that passes Validate.
 func (e Envelope) TxID() chainhash.Hash {
 	tx, err := e.Tx()
 	if err != nil {
@@ -41,8 +38,9 @@ func (e Envelope) TxID() chainhash.Hash {
 	return tx.TxHash()
 }
 
-// OutputSum is the total value the transaction pays out; subtracted from
-// InputSum it is the fee. No output, and no total, may exceed the money supply.
+// OutputSum returns the total value of the transaction's outputs, in satoshis; InputSum minus
+// OutputSum is the fee. It returns an error if the transaction does not parse, an output is
+// negative, or an output or the total exceeds the money supply.
 func (e Envelope) OutputSum() (uint64, error) {
 	tx, err := e.Tx()
 	if err != nil {
@@ -61,8 +59,8 @@ func (e Envelope) OutputSum() (uint64, error) {
 	return sum, nil
 }
 
-// InputSum is the total value the envelope's inputs bring in. For an envelope
-// that passes Validate it is at most the money supply.
+// InputSum returns the total of the inputs' declared ValueSat, in satoshis. For an envelope that
+// passes Validate it is at most the money supply.
 func (e Envelope) InputSum() uint64 {
 	var sum uint64
 	for _, i := range e.Inputs {
@@ -71,21 +69,14 @@ func (e Envelope) InputSum() uint64 {
 	return sum
 }
 
-// PaymentGroups counts the payments the transaction makes: the payment groups
-// of its batch layout (batch.Parse), each opened by a reference OP_RETURN.
-// Change is never an OP_RETURN, so it cannot be counted as a payment however
-// many change outputs there are.
+// PaymentGroups returns the number of payments the transaction makes: the payment groups of its
+// batch layout (batch.Parse), each opened by a reference OP_RETURN. Change outputs are never
+// counted. Callers check the envelope's declared PaymentCount against it.
 //
-// A payment's outputs after the prefix are its groups, then change. Every other
-// kind pays its own outputs first — a consolidation's change, an escrow
-// create's escrow, a reclaim's change — so for those kinds the outputs between
-// the prefix and the first group are the instruction's own, set aside rather
-// than refused as value before a group.
-//
-// This is what binds the envelope's declared PaymentCount to the transaction.
-// The count decides the range the chain marks settled, so without this check a
-// proposal could claim more payments than it pays and the difference would be
-// recorded as delivered while the money never moved.
+// For a payment, the outputs after the batch prefix are its groups, then change. For every other
+// kind, the outputs between the prefix and the first OP_RETURN are the instruction's own (a
+// consolidation's or reclaim's change, an escrow create's escrow) and are skipped before parsing.
+// It returns an error if the transaction does not parse or does not follow the batch layout.
 func (e Envelope) PaymentGroups() (uint32, error) {
 	tx, err := e.Tx()
 	if err != nil {
@@ -106,8 +97,8 @@ func (e Envelope) PaymentGroups() (uint32, error) {
 	return uint32(len(b.Groups)), nil
 }
 
-// isOpReturn reports whether pkScript is an OP_RETURN output, canonical or not:
-// batch.Parse judges its push.
+// isOpReturn reports whether pkScript starts with OP_RETURN, whatever follows; batch.Parse checks
+// the push.
 func isOpReturn(pkScript []byte) bool {
 	return len(pkScript) > 0 && pkScript[0] == txscript.OP_RETURN
 }

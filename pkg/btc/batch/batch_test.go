@@ -9,8 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// --- fixture helpers -------------------------------------------------------
-
 func nonceScript(t *testing.T, nonce uint64) []byte {
 	t.Helper()
 	payload := make([]byte, 0, noncePayloadLen)
@@ -28,9 +26,9 @@ func opReturn(t *testing.T, data []byte) []byte {
 	return s
 }
 
-// pkScript returns a distinct, arbitrary (but valid-length) output script.
+// pkScript returns a P2WSH-shaped script, OP_0 followed by a push of 32 tag bytes.
 func pkScript(tag byte) []byte {
-	s := make([]byte, 34) // P2WSH-shaped: OP_0 <32 bytes>
+	s := make([]byte, 34)
 	s[0] = txscript.OP_0
 	s[1] = 0x20
 	for i := 2; i < len(s); i++ {
@@ -41,7 +39,7 @@ func pkScript(tag byte) []byte {
 
 func out(script []byte, v int64) Output { return Output{PkScript: script, Value: v} }
 
-// prefix builds the fixed [anchor, P2A, nonce] output prefix.
+// prefix returns the three prefix outputs [anchor, P2A, nonce OP_RETURN] for nonce.
 func prefix(t *testing.T, nonce uint64) []Output {
 	t.Helper()
 	return []Output{
@@ -57,20 +55,18 @@ var (
 	refC = []byte{0xc0, 0xc1, 0xc2}
 )
 
-// --- tests -----------------------------------------------------------------
-
 func TestParseHappyPath(t *testing.T) {
 	recipA := pkScript(0xAA)
 	recipC := pkScript(0xCC)
 	change := pkScript(0xFF)
 
 	outs := append(prefix(t, 5),
-		out(opReturn(t, refA), 0), // group 0 opener
-		out(recipA, 1000),         //   delivered
-		out(opReturn(t, refB), 0), // group 1 opener (undeliverable, no value)
-		out(opReturn(t, refC), 0), // group 2 opener (last)
-		out(recipC, 500),          //   delivered
-		out(change, 250),          //   trailing change -> lands in last group
+		out(opReturn(t, refA), 0), // group 0
+		out(recipA, 1000),         //   payment
+		out(opReturn(t, refB), 0), // group 1, no value output
+		out(opReturn(t, refC), 0), // group 2, the last
+		out(recipC, 500),          //   payment
+		out(change, 250),          //   change, parsed into the last group
 	)
 
 	b, err := Parse(outs, nil)
@@ -85,7 +81,7 @@ func TestParseHappyPath(t *testing.T) {
 	require.Empty(t, b.Groups[1].Outputs) // K=0
 
 	require.Equal(t, refC, b.Groups[2].Reference)
-	require.Len(t, b.Groups[2].Outputs, 2) // recipient + trailing change
+	require.Len(t, b.Groups[2].Outputs, 2) // payment and change
 }
 
 func TestParseValueBeforeGroupRejected(t *testing.T) {
@@ -153,8 +149,6 @@ func TestParseWithChangeSeparatesChange(t *testing.T) {
 	recipA := pkScript(0xAA)
 	change := pkScript(0xFF)
 
-	// Two change outputs, the shape a batch takes when it is replenishing the
-	// confirmed pool it leaves for its successor.
 	outs := append(prefix(t, 7),
 		out(opReturn(t, refA), 0),
 		out(recipA, 1000),
@@ -171,10 +165,8 @@ func TestParseWithChangeSeparatesChange(t *testing.T) {
 	require.Equal(t, int64(400), b.Change[1].Value)
 }
 
-// A K=0 group is the reference OP_RETURN standing alone. Change-blind parsing
-// puts the trailing change inside it, and a caller that reads "this group holds
-// outputs" as "it paid someone other than its recipient" then rejects an honest
-// batch. Change-aware parsing is what keeps that check meaningful.
+// TestParseWithChangeLeavesAK0GroupEmpty checks that a K=0 group followed by change holds the
+// change when Parse has no change script, and is empty when it has one.
 func TestParseWithChangeLeavesAK0GroupEmpty(t *testing.T) {
 	change := pkScript(0xFF)
 	outs := append(prefix(t, 8),
@@ -184,17 +176,17 @@ func TestParseWithChangeLeavesAK0GroupEmpty(t *testing.T) {
 
 	blind, err := Parse(outs, nil)
 	require.NoError(t, err)
-	require.Len(t, blind.Groups[0].Outputs, 1) // change absorbed into the group
+	require.Len(t, blind.Groups[0].Outputs, 1) // the change
 	require.Empty(t, blind.Change)
 
 	aware, err := Parse(outs, change)
 	require.NoError(t, err)
-	require.Empty(t, aware.Groups[0].Outputs) // genuinely K=0
+	require.Empty(t, aware.Groups[0].Outputs)
 	require.Len(t, aware.Change, 1)
 }
 
-// TestNonCanonicalOpReturnIsRefused: an OP_RETURN carries its payload in one
-// minimal push, so no two scripts carry the same reference or nonce.
+// TestNonCanonicalOpReturnIsRefused checks that Parse refuses a reference OP_RETURN, and
+// ParseNonce a nonce OP_RETURN, that does not push exactly one minimally encoded payload.
 func TestNonCanonicalOpReturnIsRefused(t *testing.T) {
 	ref := make([]byte, 32)
 	ref[0] = 0xa0
@@ -213,7 +205,7 @@ func TestNonCanonicalOpReturnIsRefused(t *testing.T) {
 		})
 	}
 
-	// The nonce output is held to the same rule.
+	// A nonce payload split into two pushes around a non-push opcode.
 	split := append(append([]byte{txscript.OP_RETURN, 4}, nonce[:4]...), append([]byte{txscript.OP_DUP, 8}, nonce[4:]...)...)
 	outs := prefix(t, 0)
 	outs[nonceOutputIndex] = out(split, 0)
@@ -221,8 +213,8 @@ func TestNonCanonicalOpReturnIsRefused(t *testing.T) {
 	require.ErrorIs(t, err, ErrNonceOpReturn)
 }
 
-// The builders produce the scripts the parser reads: the canonical
-// NullDataScript forms, and BIP-433's P2A.
+// TestScriptBuilders checks that P2AScript is BIP-433's pay-to-anchor script, that NonceScript
+// and ReferenceScript build the NullDataScript forms, and that Parse reads a batch built with them.
 func TestScriptBuilders(t *testing.T) {
 	require.Equal(t, []byte{0x51, 0x02, 0x4e, 0x73}, P2AScript(), "BIP-433's pay-to-anchor")
 	require.Equal(t, nonceScript(t, 42), NonceScript(42))
