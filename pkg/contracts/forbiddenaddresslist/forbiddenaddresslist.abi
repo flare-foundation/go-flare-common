@@ -386,7 +386,7 @@
     "name": "getNetwork",
     "outputs": [
       {
-        "internalType": "enum ISourceConfig.Network",
+        "internalType": "enum IExternalNetwork.Network",
         "name": "",
         "type": "uint8"
       }
