@@ -84,6 +84,27 @@ const (
 	BtcFeeReference AttestationType = "BtcFeeReference"
 )
 
+// IWalletOperationStatus.OperationKind values, the Kind of a WalletOperationStatus response: the
+// operation's instruction kind less one, a payment being no operation.
+const (
+	OperationKindConsolidation uint8 = 0
+	OperationKindEscrowCreate  uint8 = 1
+	OperationKindEscrowReclaim uint8 = 2
+)
+
+// IWalletOperationStatus.OperationResolution values, the Resolution of a WalletOperationStatus
+// response: how an escrow ended.
+const (
+	// ResolutionNone is the resolution when the request names no resolving transaction.
+	ResolutionNone uint8 = 0
+	// ResolutionEscrowRescued is an escrow the counterparty took with the preimage: Bitcoin's hash
+	// path, XRPL's EscrowFinish.
+	ResolutionEscrowRescued uint8 = 1
+	// ResolutionEscrowReclaimed is an escrow that went back to the wallet after expiry: Bitcoin's
+	// timeout path, XRPL's EscrowCancel.
+	ResolutionEscrowReclaimed uint8 = 2
+)
+
 var attestationTypes = []AttestationType{
 	AvailabilityCheck,
 	WalletPaymentStatus,

@@ -2,6 +2,7 @@ package escrow_test
 
 import (
 	"bytes"
+	"encoding/hex"
 	"slices"
 	"testing"
 
@@ -253,4 +254,46 @@ func TestTimeoutPathNeedsKeyOrder(t *testing.T) {
 	sigs := [][]byte{sign(f.signers[2], sighash), sign(f.signers[0], sighash)}
 	tx.TxIn[0].Witness = escrow.TimeoutPathWitness(sigs, f.script)
 	requireScriptError(t, execute(tx, prevouts), txscript.ErrNullFail)
+}
+
+// TestPathOf checks that PathOf reads the branch from the witnesses escrow.HashPathWitness and
+// escrow.TimeoutPathWitness build, reads the selector as Script reads truth, and refuses a witness that
+// does not end in the escrow's script.
+func TestPathOf(t *testing.T) {
+	script := []byte{0x63, 0x01, 0x02, 0x68}
+	path, err := escrow.PathOf(escrow.HashPathWitness([]byte{0x30}, [32]byte{0x01}, script), script)
+	require.NoError(t, err)
+	require.Equal(t, escrow.HashPath, path)
+	path, err = escrow.PathOf(escrow.TimeoutPathWitness([][]byte{{0x30}, {0x31}}, script), script)
+	require.NoError(t, err)
+	require.Equal(t, escrow.TimeoutPath, path)
+
+	for selector, want := range map[string]escrow.Path{
+		"":         escrow.TimeoutPath,
+		"00":       escrow.TimeoutPath,
+		"80":       escrow.TimeoutPath, // negative zero
+		"0080":     escrow.TimeoutPath,
+		"01":       escrow.HashPath,
+		"0001":     escrow.HashPath,
+		"8000":     escrow.HashPath,
+		"00000002": escrow.HashPath,
+	} {
+		b, err := hex.DecodeString(selector)
+		require.NoError(t, err)
+		path, err := escrow.PathOf(wire.TxWitness{b, script}, script)
+		require.NoError(t, err, selector)
+		require.Equal(t, want, path, selector)
+	}
+
+	for name, w := range map[string]wire.TxWitness{
+		"another script":  {{0x01}, {0x63}},
+		"only the script": {script},
+		"empty":           {},
+		"script not last": {script, {0x01}},
+	} {
+		_, err := escrow.PathOf(w, script)
+		require.ErrorIs(t, err, escrow.ErrNotEscrowWitness, name)
+	}
+	_, err = escrow.PathOf(wire.TxWitness{{0x01}, {}}, nil)
+	require.ErrorIs(t, err, escrow.ErrNotEscrowWitness, "no witness script")
 }

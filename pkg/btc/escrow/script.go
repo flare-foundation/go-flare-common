@@ -3,6 +3,7 @@ package escrow
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"math"
 
@@ -128,4 +129,45 @@ func TimeoutPathWitness(sigs [][]byte, witnessScript []byte) wire.TxWitness {
 	w = append(w, nil)
 	w = append(w, sigs...)
 	return append(w, nil, witnessScript)
+}
+
+// Path is the branch of the escrow script a spend takes. Its values are the WalletOperationStatus
+// OperationResolution the branch ends the escrow with.
+type Path uint8
+
+const (
+	// HashPath is the OP_IF branch: the counterparty takes the coin with the preimage.
+	HashPath Path = 1
+	// TimeoutPath is the OP_ELSE branch: the wallet takes the coin back after ExpiresAt.
+	TimeoutPath Path = 2
+)
+
+// ErrNotEscrowWitness is returned by PathOf when the witness does not end in the escrow's witness
+// script preceded by a selector.
+var ErrNotEscrowWitness = errors.New("the witness does not spend the escrow's script")
+
+// PathOf returns the branch a witness spending the escrow takes. The witness must end in the
+// selector OP_IF consumes and witnessScript. The selector is read as Script reads truth, so true
+// is HashPath and false TimeoutPath. PathOf reads only the selector: consensus has checked the
+// rest of a confirmed spend.
+func PathOf(witness wire.TxWitness, witnessScript []byte) (Path, error) {
+	n := len(witness)
+	if n < 2 || len(witnessScript) == 0 || !bytes.Equal(witness[n-1], witnessScript) {
+		return 0, ErrNotEscrowWitness
+	}
+	if castToBool(witness[n-2]) {
+		return HashPath, nil
+	}
+	return TimeoutPath, nil
+}
+
+// castToBool reports whether a stack item is true as Script reads it: any non-zero byte, except a
+// lone sign bit in the last byte (negative zero).
+func castToBool(b []byte) bool {
+	for i, c := range b {
+		if c != 0 {
+			return i != len(b)-1 || c != 0x80
+		}
+	}
+	return false
 }
