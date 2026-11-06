@@ -9,6 +9,9 @@ import (
 	"github.com/btcsuite/btcd/txscript"
 )
 
+// Purpose is the BIP-87 purpose index, the first, hardened level of a wallet-level key m/87'/coin'.
+const Purpose = 87
+
 // WalletKeyDepth is the BIP-32 depth of a published wallet-level key
 // m/87'/coin'. Only at this depth is a key's child number its coin type.
 const WalletKeyDepth = 2

@@ -28,8 +28,8 @@ import (
 // AccountIndex, PublicKeys and Threshold with an Anchors that keeps the registered set as its
 // prefix. Validate does not check the prefix; the contract that holds the registered set does.
 //
-// The change address is not part of the request: it is the P2WSH multisig at internal-chain leaf 0
-// (m/87'/coin'/account/1/0).
+// The change address is not part of the request: it is the P2WSH multisig at (ChangeChain,
+// ChangeIndex), m/87'/coin'/account/1/0.
 type Configured fdc2.IBtcAccountConfiguredRequestBody
 
 // Derivation-index layout of an account's external chain: indices [0, MaxAnchors) are anchor

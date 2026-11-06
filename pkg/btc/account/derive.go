@@ -29,6 +29,13 @@ const (
 	Internal Chain = 1
 )
 
+// ChangeChain and ChangeIndex are the derivation coordinates of an account's change address, the
+// P2WSH multisig at m/87'/coin'/account/1/0.
+const (
+	ChangeChain        = Internal
+	ChangeIndex uint32 = 0
+)
+
 // DeriveKeys derives the signers' public keys at the given chain and leaf index from the
 // account-level xpubs: one compressed key per signer, in BIP-67 order, which is the order a script
 // lists them and its signatures must follow.

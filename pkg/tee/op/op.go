@@ -2,6 +2,9 @@
 package op
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/flare-foundation/go-flare-common/pkg/convert"
 )
@@ -165,6 +168,12 @@ func IsValid(t Type, c Command) bool {
 	}
 
 	return !t.isF()
+}
+
+// Commands returns the commands valid with the system type t, sorted. It returns nil for a type
+// that is not a system type.
+func Commands(t Type) []Command {
+	return slices.Sorted(maps.Keys(validSystemPairs[t]))
 }
 
 // IsValidPair checks whether the hashed operation type and command form a valid pair.
