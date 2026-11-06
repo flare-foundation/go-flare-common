@@ -1,6 +1,11 @@
 [
   {
     "inputs": [],
+    "name": "AllWalletOwnersNotAllowedOnMainnet",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "AlreadyInProductionMode",
     "type": "error"
   },
