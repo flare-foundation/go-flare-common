@@ -21,6 +21,7 @@ import (
 
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/txscript"
+	"github.com/btcsuite/btcd/wire"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -107,9 +108,9 @@ func abiType(t string) abi.Type {
 
 // Validate returns an error if the envelope is structurally unusable: a zero sequence position, an
 // unknown instruction kind, an empty transaction, a missing fee reference, no inputs or more than
-// MaxInputs, a transaction that does not parse or does not spend exactly Inputs in order, input
-// values totalling more than the coin supply, invalid input coordinates or escrow terms, an invalid
-// signer set, or a zero WalletRegistry or AccountHash. Encode calls it.
+// MaxInputs, a transaction that does not parse, does not spend exactly Inputs in order or spends
+// an outpoint twice, input values totalling more than the coin supply, invalid input coordinates
+// or escrow terms, an invalid signer set, or a zero WalletRegistry or AccountHash. Encode calls it.
 func (e Envelope) Validate() error {
 	if e.SequencePosition == 0 {
 		return errors.New("sequence position 0 names no instruction; positions start at 1")
@@ -145,10 +146,16 @@ func (e Envelope) Validate() error {
 	}
 	escrowInputs := 0
 	var inputTotal uint64
+	spent := make(map[wire.OutPoint]bool, len(tx.TxIn))
 	for i, in := range e.Inputs {
-		if op := tx.TxIn[i].PreviousOutPoint; [32]byte(op.Hash) != in.Txid || op.Index != in.Vout {
+		op := tx.TxIn[i].PreviousOutPoint
+		if [32]byte(op.Hash) != in.Txid || op.Index != in.Vout {
 			return fmt.Errorf("input %d: the transaction spends %s, the envelope describes %x:%d", i, op, in.Txid, in.Vout)
 		}
+		if spent[op] {
+			return fmt.Errorf("input %d spends %s, which an earlier input already spends", i, op)
+		}
+		spent[op] = true
 		if in.ValueSat > maxSatoshi-inputTotal {
 			return fmt.Errorf("input values up to input %d total more than %d", i, maxSatoshi)
 		}

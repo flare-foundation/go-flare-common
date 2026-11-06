@@ -209,8 +209,9 @@ func TestInputOrderIsCommitted(t *testing.T) {
 }
 
 // TestValidateHoldsTheTransactionToTheInputs checks that Validate refuses a transaction that does
-// not parse, has trailing bytes or spends other outpoints than Inputs, and inputs totalling more
-// than the money supply. At exactly the supply it passes, and TxID is the transaction's hash.
+// not parse, has trailing bytes, spends other outpoints than Inputs or one outpoint twice, and
+// inputs totalling more than the money supply. At exactly the supply it passes, and TxID is the
+// transaction's hash.
 func TestValidateHoldsTheTransactionToTheInputs(t *testing.T) {
 	maxSat := uint64(btcutil.MaxSatoshi)
 	cases := map[string]struct {
@@ -225,7 +226,11 @@ func TestValidateHoldsTheTransactionToTheInputs(t *testing.T) {
 		"another vout": {func(e *csp.Envelope) {
 			e.RawUnsignedTx = unsignedTx([]csp.Input{e.Inputs[0], {Txid: e.Inputs[1].Txid, Vout: 7}})
 		}, "the transaction spends"},
-		"fewer inputs":            {func(e *csp.Envelope) { e.RawUnsignedTx = unsignedTx(e.Inputs[:1]) }, "spends 1 inputs"},
+		"fewer inputs": {func(e *csp.Envelope) { e.RawUnsignedTx = unsignedTx(e.Inputs[:1]) }, "spends 1 inputs"},
+		"an outpoint twice": {func(e *csp.Envelope) {
+			e.Inputs[1].Txid, e.Inputs[1].Vout = e.Inputs[0].Txid, e.Inputs[0].Vout
+			e.RawUnsignedTx = unsignedTx(e.Inputs)
+		}, "already spends"},
 		"value above the supply":  {func(e *csp.Envelope) { e.Inputs[1].ValueSat = maxSat + 1 }, "total more than"},
 		"values above the supply": {func(e *csp.Envelope) { e.Inputs[0].ValueSat, e.Inputs[1].ValueSat = maxSat, 1 }, "total more than"},
 	}

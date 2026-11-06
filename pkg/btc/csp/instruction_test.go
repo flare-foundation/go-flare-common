@@ -3,6 +3,7 @@ package csp_test
 import (
 	"bytes"
 	"encoding/hex"
+	"math/big"
 	"os"
 	"strings"
 	"testing"
@@ -35,7 +36,7 @@ func packageOf(t *testing.T, e csp.Envelope, chainID uint64) []byte {
 
 // TestEnvelopePackageAndSigner checks that Package appends the signature to the encoding and that
 // Signer returns the proposer only for the chain signed for and the proposer the envelope names.
-// A short signature and a V of 27 or 28 are refused.
+// A short signature, a V of 27 or 28 and the high-S form of a valid signature are refused.
 func TestEnvelopePackageAndSigner(t *testing.T) {
 	e := sample()
 	e.ProposerAddress = crypto.PubkeyToAddress(proposerKey.PublicKey)
@@ -68,6 +69,17 @@ func TestEnvelopePackageAndSigner(t *testing.T) {
 	eth[csp.ProposerSigLen-1] += 27
 	_, err = e.Signer(eth, testChainID)
 	assert.Error(t, err, "a signature with V in Ethereum's form")
+
+	// (r, N-s, V^1) recovers the same key but is not canonical.
+	highS := append([]byte{}, sig...)
+	s := new(big.Int).SetBytes(sig[32:64])
+	new(big.Int).Sub(crypto.S256().Params().N, s).FillBytes(highS[32:64])
+	highS[64] ^= 1
+	pub, err := crypto.SigToPub(accounts.TextHash(h[:]), highS)
+	require.NoError(t, err)
+	require.Equal(t, e.ProposerAddress, crypto.PubkeyToAddress(*pub), "the high-S form recovers the proposer")
+	_, err = e.Signer(highS, testChainID)
+	assert.ErrorContains(t, err, "not canonical")
 }
 
 // boundPair returns a signed package and an instruction that binds it.
