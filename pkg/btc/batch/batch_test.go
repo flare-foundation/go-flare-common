@@ -128,6 +128,29 @@ func TestParseNonceErrors(t *testing.T) {
 	})
 }
 
+// TestCheckFeeBump checks that output [1] passes when it pays P2AScript with a value in
+// [0, P2AValueSat], and is refused for another script, a value outside that range, or fewer than
+// three outputs.
+func TestCheckFeeBump(t *testing.T) {
+	withFeeBump := func(script []byte, v int64) []Output {
+		return []Output{out(pkScript(0x01), 1000), out(script, v), out(nonceScript(t, 1), 0)}
+	}
+	for _, v := range []int64{0, 1, P2AValueSat} {
+		require.NoError(t, CheckFeeBump(withFeeBump(P2AScript(), v)), "value %d", v)
+	}
+	for name, c := range map[string]struct {
+		outs []Output
+		want error
+	}{
+		"another script":           {withFeeBump(pkScript(0x02), P2AValueSat), ErrFeeBumpOutput},
+		"above P2AValueSat":        {withFeeBump(P2AScript(), P2AValueSat+1), ErrFeeBumpOutput},
+		"a negative value":         {withFeeBump(P2AScript(), -1), ErrFeeBumpOutput},
+		"fewer than three outputs": {withFeeBump(P2AScript(), P2AValueSat)[:2], ErrTooFewOutputs},
+	} {
+		require.ErrorIs(t, CheckFeeBump(c.outs), c.want, name)
+	}
+}
+
 func TestFromMsgTx(t *testing.T) {
 	tx := wire.NewMsgTx(wire.TxVersion)
 	tx.AddTxIn(wire.NewTxIn(&wire.OutPoint{}, nil, nil))

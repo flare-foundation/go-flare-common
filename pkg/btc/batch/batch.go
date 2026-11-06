@@ -28,8 +28,11 @@ const (
 	// PrefixOutputs is the number of outputs before the payment groups: [0] the next anchor,
 	// [1] the P2A fee-bump output and [2] the nonce OP_RETURN.
 	PrefixOutputs = 3
-	// P2AValueSat is the value of the P2A fee-bump output, in satoshis.
+	// P2AValueSat is the most the P2A fee-bump output may hold, in satoshis, and the value a batch
+	// gives it. The output is keyless, so anyone may take what it holds.
 	P2AValueSat = 330
+	// feeBumpOutputIndex is the index of the P2A fee-bump output.
+	feeBumpOutputIndex = 1
 	// nonceOutputIndex is the index of the nonce OP_RETURN.
 	nonceOutputIndex = 2
 	// noncePayloadLen is the length of the nonce OP_RETURN payload: FLR\0 (4 bytes) and a
@@ -58,10 +61,14 @@ func ReferenceScript(reference [32]byte) []byte {
 	return append([]byte{txscript.OP_RETURN, txscript.OP_DATA_32}, reference[:]...)
 }
 
-// Errors returned by ParseNonce and Parse when the outputs do not follow the batch layout.
+// Errors returned by CheckFeeBump, ParseNonce and Parse when the outputs do not follow the batch
+// layout.
 var (
 	// ErrTooFewOutputs is returned when there are fewer than PrefixOutputs outputs.
 	ErrTooFewOutputs = errors.New("transaction has fewer than the 3 prefix outputs")
+	// ErrFeeBumpOutput is returned when output [1] does not pay P2AScript or holds a value
+	// outside [0, P2AValueSat].
+	ErrFeeBumpOutput = errors.New("output[1] is not the P2A fee-bump output")
 	// ErrNonceOpReturn is returned when output [2] is not a canonical
 	// OP_RETURN <FLR\0><uint64 nonce>.
 	ErrNonceOpReturn = errors.New("output[2] is not a valid Flare nonce OP_RETURN")
@@ -103,6 +110,23 @@ func FromMsgTx(tx *wire.MsgTx) []Output {
 		outputs[i] = Output{PkScript: o.PkScript, Value: o.Value}
 	}
 	return outputs
+}
+
+// CheckFeeBump checks output [1], the fee-bump output: it must pay P2AScript and hold at most
+// P2AValueSat satoshis. It returns ErrTooFewOutputs for fewer than PrefixOutputs outputs and
+// ErrFeeBumpOutput, wrapped with the reason, when output [1] is not the fee-bump output.
+func CheckFeeBump(outputs []Output) error {
+	if len(outputs) < PrefixOutputs {
+		return ErrTooFewOutputs
+	}
+	out := outputs[feeBumpOutputIndex]
+	if !bytes.Equal(out.PkScript, P2AScript()) {
+		return fmt.Errorf("%w: it does not pay the P2A script", ErrFeeBumpOutput)
+	}
+	if out.Value < 0 || out.Value > P2AValueSat {
+		return fmt.Errorf("%w: it holds %d sat, outside [0, %d]", ErrFeeBumpOutput, out.Value, P2AValueSat)
+	}
+	return nil
 }
 
 // ParseNonce returns the batch nonce from output [2], OP_RETURN <FLR\0><uint64 big-endian>. It
