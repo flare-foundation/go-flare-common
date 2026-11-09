@@ -69,8 +69,8 @@ func SplitPackage(raw []byte) (Envelope, []byte, error) {
 // BindPackage checks that proposal package bytes fetched from the DAL are the ones the instruction
 // decided on, and returns the envelope. The keccak256 of raw, signature included, must equal
 // PackageHash; the package must split into a canonical envelope signed by its ProposerAddress over
-// Hash(chainID); and the envelope's wallet id, account index, sequence position, attempt, source id
-// and account hash must equal the instruction's.
+// Hash(chainID); the envelope's wallet id, account index, sequence position, attempt, source id
+// and account hash, and its ChainCommitmentHash, must equal the instruction's.
 //
 // BindPackage does not check that AccountHash is the hash of the address PublicKeys derive at
 // AccountIndex. A caller that needs that computes it with AccountHashOf, which requires the
@@ -86,6 +86,10 @@ func (i Instruction) BindPackage(raw []byte, chainID uint64) (Envelope, error) {
 	}
 	if err := i.bindIdentity(e, sig, chainID); err != nil {
 		return Envelope{}, err
+	}
+	if h := e.ChainCommitmentHash(); h != common.Hash(i.ChainCommitmentHash) {
+		return Envelope{}, fmt.Errorf("the envelope's chain commitment hash %s does not match the instruction's %s",
+			h, common.Hash(i.ChainCommitmentHash))
 	}
 	return e, nil
 }

@@ -216,6 +216,23 @@ func TestBindPackageRejectsAccountMismatch(t *testing.T) {
 	assert.ErrorContains(t, err, "different account")
 }
 
+// TestBindPackageRejectsCommitmentMismatch checks that BindPackage refuses an instruction whose
+// ChainCommitmentHash is not the envelope's.
+func TestBindPackageRejectsCommitmentMismatch(t *testing.T) {
+	raw, in := boundPair(t)
+	in.ChainCommitmentHash[0] ^= 0xff
+	_, err := in.BindPackage(raw, testChainID)
+	assert.ErrorContains(t, err, "chain commitment hash")
+
+	raw, in = boundPair(t)
+	e, err := csp.Decode(raw[:len(raw)-csp.ProposerSigLen])
+	require.NoError(t, err)
+	e.FeeReference.Height++
+	in.ChainCommitmentHash = e.ChainCommitmentHash()
+	_, err = in.BindPackage(raw, testChainID)
+	assert.ErrorContains(t, err, "chain commitment hash", "a commitment under another fee reference")
+}
+
 // TestKeysForSelectsThisMachine checks that KeysFor returns only the given TEE's key IDs, and none
 // for a TEE the instruction does not list.
 func TestKeysForSelectsThisMachine(t *testing.T) {
