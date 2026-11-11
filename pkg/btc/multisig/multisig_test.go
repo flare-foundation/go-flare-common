@@ -183,10 +183,10 @@ func requireSpends(t *testing.T, tx *wire.MsgTx, witnessScript []byte, valueSat 
 	require.NoError(t, vm.Execute(), "the script interpreter must accept the assembled witness")
 }
 
-// TestEscrowReclaimSatisfiesTheScript checks that an escrow input is assembled
+// TestEscrowInputSatisfiesTheScript checks that an escrow input is assembled
 // as the escrow's timeout path, which the script interpreter accepts once the
 // transaction's lock time reaches the expiry.
-func TestEscrowReclaimSatisfiesTheScript(t *testing.T) {
+func TestEscrowInputSatisfiesTheScript(t *testing.T) {
 	w := newWallet(t, 3, 2, 0x00)
 	counterparty, err := btcec.NewPrivateKey()
 	require.NoError(t, err)
@@ -211,9 +211,9 @@ func TestEscrowReclaimSatisfiesTheScript(t *testing.T) {
 		Threshold: uint64(w.k), PublicKeys: w.parents, RawUnsignedTx: raw,
 		Inputs: []csp.Input{{
 			Txid: [32]byte(prev), ValueSat: 100_000,
-			Chain: uint8(escrow.TimeoutChain), Index: escrow.TimeoutIndex, IsEscrow: true,
+			Chain: uint8(escrow.TimeoutChain), Index: escrow.TimeoutIndex, EscrowCreatePosition: 7,
 		}},
-		Escrow: terms,
+		SpentEscrows: []escrow.Terms{terms},
 	}
 
 	signed, err := multisig.Assemble(env, []multisig.Answer{

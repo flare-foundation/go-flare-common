@@ -21,8 +21,9 @@ type InputScript struct {
 }
 
 // InputScripts derives every input's witness script and signer keys from the envelope's signer
-// set: the k-of-n at the input's coordinates or, for an escrow input, the escrow script whose
-// timeout path is the k-of-n at (escrow.TimeoutChain, escrow.TimeoutIndex).
+// set: the k-of-n at the input's coordinates or, for an escrow input, the script of the escrow its
+// SpentEscrows entry describes, whose timeout path is the k-of-n at (escrow.TimeoutChain,
+// escrow.TimeoutIndex). It returns an error if an escrow input has no SpentEscrows entry.
 func (e Envelope) InputScripts() ([]InputScript, error) {
 	params, err := e.KeyParams()
 	if err != nil {
@@ -34,13 +35,19 @@ func (e Envelope) InputScripts() ([]InputScript, error) {
 	}
 	k := int(e.Threshold)
 	out := make([]InputScript, len(e.Inputs))
+	spentEscrow := 0
 	for i, in := range e.Inputs {
-		if in.IsEscrow {
+		if in.EscrowCreatePosition != 0 {
+			if spentEscrow >= len(e.SpentEscrows) {
+				return nil, fmt.Errorf("input %d spends an escrow but the envelope carries %d spent escrow terms", i, len(e.SpentEscrows))
+			}
+			terms := e.SpentEscrows[spentEscrow]
+			spentEscrow++
 			keys, err := account.DeriveKeys(accountXpubs, escrow.TimeoutChain, escrow.TimeoutIndex, params)
 			if err != nil {
 				return nil, fmt.Errorf("deriving the timeout path's keys for input %d: %w", i, err)
 			}
-			script, err := escrow.Script(e.Escrow, keys, k)
+			script, err := escrow.Script(terms, keys, k)
 			if err != nil {
 				return nil, fmt.Errorf("building the escrow script for input %d: %w", i, err)
 			}

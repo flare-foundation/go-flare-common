@@ -10,8 +10,7 @@
 // compared byte for byte; the Base58Check text form (account.SerializedXpubToText) is not part of
 // any encoding. The coin type is read from the keys (Envelope.CoinType). Transaction ids and block
 // hashes, Input.Txid included, are in internal byte order. An envelope contains no Bitcoin address:
-// recipients are scriptPubKeys inside RawUnsignedTx, and the account is named by WalletRegistry and
-// AccountHash.
+// recipients are scriptPubKeys inside RawUnsignedTx, and the account is named by AccountHash.
 package csp
 
 import (
@@ -38,7 +37,6 @@ const (
 	KindPayment uint8 = iota
 	KindConsolidation
 	KindEscrowCreate
-	KindEscrowReclaim
 )
 
 // MaxInputs is the largest number of inputs Validate accepts, which bounds a verifier's work on a
@@ -53,9 +51,11 @@ const MaxInputs = 1024
 //     must equal the prevout's value.
 //   - Chain and Index are the derivation coordinates of the keys that sign the input. Chain is 0 for
 //     external and 1 for internal (change), per BIP-32.
-//   - IsEscrow marks an input whose witness script is the envelope's escrow script rather than the
-//     k-of-n multisig at (Chain, Index). The coordinates name the keys each signer uses either way,
-//     and for an escrow input they must be (escrow.TimeoutChain, escrow.TimeoutIndex).
+//   - EscrowCreatePosition is zero for a funding coin. For an escrow input, an expired escrow spent
+//     through its timeout path, it is the sequence position of the escrow create whose HTLC output
+//     the input spends, and the input's witness script is that escrow's script, built from its
+//     Envelope.SpentEscrows entry. The coordinates name the keys each signer uses either way, and for
+//     an escrow input they must be (escrow.TimeoutChain, escrow.TimeoutIndex).
 type Input = tee.TeeStructsBtcInput
 
 // FeeReference is IBtcParams.BtcFeeReference, as generated: the block a proposal's fee is judged
@@ -68,24 +68,23 @@ type FeeReference = tee.IBtcParamsBtcFeeReference
 // TestEnvelopeLayout checks word by word.
 //
 //   - InstructionKind is the kind of the instruction the proposal fills, one of KindPayment,
-//     KindConsolidation, KindEscrowCreate and KindEscrowReclaim.
+//     KindConsolidation and KindEscrowCreate.
 //   - FeeReference names the fee reference block, the newest block of the window the reference rate
 //     is computed over, by BlockHash and Height. RateSatPerKvB is that block's reference rate R in
 //     sat/kvB, as the proposer computed it (package feeref).
 //   - RawUnsignedTx is the transaction's non-witness serialization, which is also its txid preimage.
 //     Every transaction an envelope describes is SegWit.
 //   - Inputs describe the transaction's inputs, in the transaction's order.
-//   - Escrow holds the terms of the escrow a KindEscrowCreate transaction pays into or a
-//     KindEscrowReclaim transaction spends, and is zero (escrow.IsZero) for payments and
-//     consolidations. Signers build the escrow script from these terms and PublicKeys
-//     (escrow.Script). Validate checks only that an escrow input has terms and that terms carry a
-//     33-byte counterparty key; whether the terms fit the instruction kind is left to the verifier.
+//   - Escrow holds the terms of the escrow a KindEscrowCreate transaction pays into, and is zero
+//     (escrow.IsZero) for every other kind. Whether the terms fit the instruction kind is left to the
+//     verifier.
+//   - SpentEscrows holds the terms of each escrow the transaction spends: the j-th entry belongs to
+//     the j-th input with a non-zero EscrowCreatePosition. Signers build an escrow input's witness
+//     script from its entry and PublicKeys (escrow.Script).
 //   - PublicKeys are the wallet's n keys at m/87'/coin' as the registry publishes them (the 78-byte
 //     BIP-32 serialization), in registry order. The order does not affect any script, since BIP-67
 //     sorts the leaf keys, but it is part of the encoding. The keys also name the coin (CoinType).
 //   - Threshold is k in the k-of-n.
-//   - WalletRegistry is the contract the wallet is registered in (the TEE manager or the custodian
-//     wallet manager). A walletId is unique only within its registry.
 //   - AccountHash is keccak256(abi.encode(sourceId, accountAddress)) (AccountHashOf), the key the
 //     contract stores the account under and the topic of its events.
 type Envelope tee.TeeStructsBtcEnvelope
@@ -109,13 +108,15 @@ func abiType(t string) abi.Type {
 // Validate returns an error if the envelope is structurally unusable: a zero sequence position, an
 // unknown instruction kind, an empty transaction, a missing fee reference, no inputs or more than
 // MaxInputs, a transaction that does not parse, does not spend exactly Inputs in order or spends
-// an outpoint twice, input values totalling more than the coin supply, invalid input coordinates
-// or escrow terms, an invalid signer set, or a zero WalletRegistry or AccountHash. Encode calls it.
+// an outpoint twice, input values totalling more than the coin supply, invalid input coordinates,
+// an escrow input at input 0 or spending a create another input spends, SpentEscrows not matching
+// the escrow inputs, escrow terms without a 33-byte counterparty key, an invalid signer set, or a
+// zero AccountHash. Encode calls it.
 func (e Envelope) Validate() error {
 	if e.SequencePosition == 0 {
 		return errors.New("sequence position 0 names no instruction; positions start at 1")
 	}
-	if e.InstructionKind > KindEscrowReclaim {
+	if e.InstructionKind > KindEscrowCreate {
 		return fmt.Errorf("instruction kind %d is not one of the contract's InstructionKind", e.InstructionKind)
 	}
 	if len(e.RawUnsignedTx) == 0 {
@@ -144,7 +145,7 @@ func (e Envelope) Validate() error {
 	if len(tx.TxIn) != len(e.Inputs) {
 		return fmt.Errorf("transaction spends %d inputs but the envelope describes %d", len(tx.TxIn), len(e.Inputs))
 	}
-	escrowInputs := 0
+	spentCreates := make(map[uint64]bool)
 	var inputTotal uint64
 	spent := make(map[wire.OutPoint]bool, len(tx.TxIn))
 	for i, in := range e.Inputs {
@@ -163,35 +164,50 @@ func (e Envelope) Validate() error {
 		if in.Chain > 1 {
 			return fmt.Errorf("input %d has chain %d, want 0 (external) or 1 (internal)", i, in.Chain)
 		}
-		if in.IsEscrow {
-			escrowInputs++
-			if i == 0 {
-				return errors.New("input 0 is the anchor and can never be an escrow output")
-			}
-			if account.Chain(in.Chain) != escrow.TimeoutChain || in.Index != escrow.TimeoutIndex {
-				return fmt.Errorf("escrow input %d is at (%d, %d); an escrow's timeout path is at (%d, %d)",
-					i, in.Chain, in.Index, escrow.TimeoutChain, escrow.TimeoutIndex)
-			}
+		if in.EscrowCreatePosition == 0 {
+			continue
+		}
+		if i == 0 {
+			return errors.New("input 0 is the anchor and can never be an escrow output")
+		}
+		if account.Chain(in.Chain) != escrow.TimeoutChain || in.Index != escrow.TimeoutIndex {
+			return fmt.Errorf("escrow input %d is at (%d, %d); an escrow's timeout path is at (%d, %d)",
+				i, in.Chain, in.Index, escrow.TimeoutChain, escrow.TimeoutIndex)
+		}
+		if spentCreates[in.EscrowCreatePosition] {
+			return fmt.Errorf("input %d spends the escrow of create %d, which an earlier input already spends",
+				i, in.EscrowCreatePosition)
+		}
+		spentCreates[in.EscrowCreatePosition] = true
+	}
+	if len(e.SpentEscrows) != len(spentCreates) {
+		return fmt.Errorf("%d escrow inputs but %d spent escrow terms; each escrow input needs its terms to rebuild its witness script",
+			len(spentCreates), len(e.SpentEscrows))
+	}
+	if !escrow.IsZero(e.Escrow) {
+		if err := checkCounterpartyKey(e.Escrow); err != nil {
+			return fmt.Errorf("escrow: %w", err)
 		}
 	}
-	if escrowInputs > 1 {
-		return fmt.Errorf("%d escrow inputs; one instruction reclaims one escrow", escrowInputs)
-	}
-	hasTerms := !escrow.IsZero(e.Escrow)
-	if escrowInputs == 1 && !hasTerms {
-		return errors.New("an escrow input needs the escrow terms to rebuild its witness script")
-	}
-	if hasTerms && len(e.Escrow.CounterpartyPubKey) != 33 {
-		return fmt.Errorf("escrow counterparty key is %d bytes, want a 33-byte compressed key", len(e.Escrow.CounterpartyPubKey))
+	for j, t := range e.SpentEscrows {
+		if err := checkCounterpartyKey(t); err != nil {
+			return fmt.Errorf("spent escrow %d: %w", j, err)
+		}
 	}
 	if err := e.validateSigners(); err != nil {
 		return err
 	}
-	if e.WalletRegistry == (common.Address{}) {
-		return errors.New("envelope names no wallet registry")
-	}
 	if e.AccountHash == ([32]byte{}) {
 		return errors.New("envelope names no account hash")
+	}
+	return nil
+}
+
+// checkCounterpartyKey returns an error unless the terms carry a 33-byte counterparty key, the
+// compressed form escrow.Script requires.
+func checkCounterpartyKey(t escrow.Terms) error {
+	if len(t.CounterpartyPubKey) != 33 {
+		return fmt.Errorf("counterparty key is %d bytes, want a 33-byte compressed key", len(t.CounterpartyPubKey))
 	}
 	return nil
 }

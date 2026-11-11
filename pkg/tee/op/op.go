@@ -56,15 +56,13 @@ const (
 	Pay     Command = "PAY"
 	Reissue Command = "REISSUE"
 
-	// EscrowCreate, EscrowReclaim and Consolidate are the CSP maintenance
-	// commands, for a batch that creates an HTLC escrow, one that spends it back
-	// through its timeout branch, and one that merges the wallet's own coins. A
-	// signer handles them like a payment batch, with the same anchor-in,
-	// anchor-out, nonce OP_RETURN shape and BIP-143 sighash; the contract
-	// dispatches each under its own command.
-	EscrowCreate  Command = "ESCROW_CREATE"
-	EscrowReclaim Command = "ESCROW_RECLAIM"
-	Consolidate   Command = "CONSOLIDATE"
+	// EscrowCreate and Consolidate are the CSP maintenance commands, for a
+	// batch that creates an HTLC escrow and one that merges the wallet's own
+	// coins. A signer handles them like a payment batch, with the same
+	// anchor-in, anchor-out, nonce OP_RETURN shape and BIP-143 sighash; the
+	// contract dispatches each under its own command.
+	EscrowCreate Command = "ESCROW_CREATE"
+	Consolidate  Command = "CONSOLIDATE"
 
 	Prove Command = "PROVE"
 )
@@ -108,9 +106,8 @@ var validSystemPairs = map[Type]map[Command]bool{
 		Reissue: true,
 		// CSP maintenance commands. IsValid rejects a pair missing from this
 		// map, and an instruction with such a pair is not routed.
-		EscrowCreate:  true,
-		EscrowReclaim: true,
-		Consolidate:   true,
+		EscrowCreate: true,
+		Consolidate:  true,
 	},
 	FDC2: {
 		Prove: true,

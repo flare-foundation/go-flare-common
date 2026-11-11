@@ -12,15 +12,14 @@ import (
 
 // OpCommandOf returns the command under which the channel dispatches an attempt of an instruction
 // (CspSettlement.opCommandOf). A payment is op.Pay at attempt 0 and op.Reissue at later attempts,
-// whatever nullified is. Any other nullified instruction, and every consolidation, is
-// op.Consolidate; an escrow create is op.EscrowCreate and an escrow reclaim op.EscrowReclaim, at
-// every attempt.
+// whatever nullified is. A nullified escrow create, and every consolidation, is op.Consolidate; an
+// escrow create is op.EscrowCreate at every attempt.
 //
 // nullified is the instruction record's flag as the channel reads it at dispatch. It returns an
-// error for a kind above KindEscrowReclaim.
+// error for a kind above KindEscrowCreate.
 func OpCommandOf(kind uint8, nullified bool, attempt uint32) (op.Command, error) {
 	switch {
-	case kind > KindEscrowReclaim:
+	case kind > KindEscrowCreate:
 		return "", fmt.Errorf("instruction kind %d is not one the channel defines", kind)
 	case kind == KindPayment && attempt == 0:
 		return op.Pay, nil
@@ -28,10 +27,8 @@ func OpCommandOf(kind uint8, nullified bool, attempt uint32) (op.Command, error)
 		return op.Reissue, nil
 	case nullified || kind == KindConsolidation:
 		return op.Consolidate, nil
-	case kind == KindEscrowCreate:
-		return op.EscrowCreate, nil
 	default:
-		return op.EscrowReclaim, nil
+		return op.EscrowCreate, nil
 	}
 }
 

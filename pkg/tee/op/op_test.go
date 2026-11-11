@@ -97,7 +97,7 @@ func TestValidPair(t *testing.T) {
 // TestCommands checks that Commands lists exactly the commands IsValid accepts for a system type,
 // in sorted order, and nothing for a type that is not a system type.
 func TestCommands(t *testing.T) {
-	require.Equal(t, []Command{Consolidate, EscrowCreate, EscrowReclaim, Pay, Reissue}, Commands(BTC))
+	require.Equal(t, []Command{Consolidate, EscrowCreate, Pay, Reissue}, Commands(BTC))
 	require.Equal(t, []Command{Pay, Reissue}, Commands(XRP))
 	for typ := range validSystemPairs {
 		cmds := Commands(typ)

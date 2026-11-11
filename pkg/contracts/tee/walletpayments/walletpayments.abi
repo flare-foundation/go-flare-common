@@ -86,31 +86,6 @@
   },
   {
     "inputs": [],
-    "name": "BtcEscrowAlreadyReclaimed",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "BtcEscrowNeverCreated",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "BtcEscrowNotExpired",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "BtcEscrowNotFound",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "BtcEscrowNotSettled",
-    "type": "error"
-  },
-  {
-    "inputs": [],
     "name": "CannotNullifyConsolidation",
     "type": "error"
   },
@@ -132,6 +107,11 @@
   {
     "inputs": [],
     "name": "CspAccountNotRegistered",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "CustodianInstructionNotRepeated",
     "type": "error"
   },
   {
@@ -523,6 +503,11 @@
   {
     "inputs": [],
     "name": "PaymentRangeInvalid",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "PaymentToOwnAccount",
     "type": "error"
   },
   {
@@ -1213,11 +1198,6 @@
             "internalType": "uint16",
             "name": "feeRateMaxBIPS",
             "type": "uint16"
-          },
-          {
-            "internalType": "uint32",
-            "name": "escrowReclaimMarginSeconds",
-            "type": "uint32"
           }
         ],
         "indexed": false,
@@ -1252,12 +1232,6 @@
       },
       {
         "indexed": false,
-        "internalType": "enum ICspInstructions.InstructionKind",
-        "name": "kind",
-        "type": "uint8"
-      },
-      {
-        "indexed": false,
         "internalType": "bytes32",
         "name": "preimageHash",
         "type": "bytes32"
@@ -1276,37 +1250,6 @@
       }
     ],
     "name": "BtcEscrowEmitted",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": true,
-        "internalType": "bytes32",
-        "name": "walletId",
-        "type": "bytes32"
-      },
-      {
-        "indexed": true,
-        "internalType": "bytes32",
-        "name": "accountHash",
-        "type": "bytes32"
-      },
-      {
-        "indexed": true,
-        "internalType": "uint64",
-        "name": "sequencePosition",
-        "type": "uint64"
-      },
-      {
-        "indexed": false,
-        "internalType": "uint64",
-        "name": "createSequencePosition",
-        "type": "uint64"
-      }
-    ],
-    "name": "BtcEscrowReclaimEmitted",
     "type": "event"
   },
   {
@@ -1375,7 +1318,7 @@
       {
         "indexed": false,
         "internalType": "uint64",
-        "name": "paymentId",
+        "name": "id",
         "type": "uint64"
       },
       {
@@ -3206,17 +3149,22 @@
         "internalType": "uint256",
         "name": "_maxFee",
         "type": "uint256"
+      },
+      {
+        "internalType": "address",
+        "name": "_claimBackAddress",
+        "type": "address"
       }
     ],
     "name": "consolidate",
     "outputs": [
       {
         "internalType": "uint64",
-        "name": "_sequencePosition",
+        "name": "_operationId",
         "type": "uint64"
       }
     ],
-    "stateMutability": "nonpayable",
+    "stateMutability": "payable",
     "type": "function"
   },
   {
@@ -4579,98 +4527,11 @@
             "internalType": "uint16",
             "name": "feeRateMaxBIPS",
             "type": "uint16"
-          },
-          {
-            "internalType": "uint32",
-            "name": "escrowReclaimMarginSeconds",
-            "type": "uint32"
           }
         ],
         "internalType": "struct IBtcParams.BtcConsensusParams",
         "name": "_params",
         "type": "tuple"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "sourceId",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "string",
-            "name": "accountAddress",
-            "type": "string"
-          }
-        ],
-        "internalType": "struct WalletAccount",
-        "name": "_account",
-        "type": "tuple"
-      },
-      {
-        "internalType": "uint64",
-        "name": "_reclaimSequencePosition",
-        "type": "uint64"
-      }
-    ],
-    "name": "getBtcEscrowCreate",
-    "outputs": [
-      {
-        "internalType": "bool",
-        "name": "_found",
-        "type": "bool"
-      },
-      {
-        "internalType": "uint64",
-        "name": "_createSequencePosition",
-        "type": "uint64"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "sourceId",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "string",
-            "name": "accountAddress",
-            "type": "string"
-          }
-        ],
-        "internalType": "struct WalletAccount",
-        "name": "_account",
-        "type": "tuple"
-      },
-      {
-        "internalType": "uint64",
-        "name": "_createSequencePosition",
-        "type": "uint64"
-      }
-    ],
-    "name": "getBtcEscrowReclaim",
-    "outputs": [
-      {
-        "internalType": "bool",
-        "name": "_reclaimed",
-        "type": "bool"
-      },
-      {
-        "internalType": "uint64",
-        "name": "_reclaimSequencePosition",
-        "type": "uint64"
       }
     ],
     "stateMutability": "view",
@@ -5039,11 +4900,6 @@
             "internalType": "uint16",
             "name": "feeRateMaxBIPS",
             "type": "uint16"
-          },
-          {
-            "internalType": "uint32",
-            "name": "escrowReclaimMarginSeconds",
-            "type": "uint32"
           }
         ],
         "internalType": "struct IBtcParams.BtcConsensusParams",
@@ -5983,6 +5839,47 @@
         "internalType": "uint64[]",
         "name": "_nullifiedPaymentIds",
         "type": "uint64[]"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      },
+      {
+        "internalType": "uint64",
+        "name": "_operationId",
+        "type": "uint64"
+      },
+      {
+        "internalType": "bool",
+        "name": "_nullify",
+        "type": "bool"
+      }
+    ],
+    "name": "getOperationFee",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "_fee",
+        "type": "uint256"
       }
     ],
     "stateMutability": "view",
@@ -6987,52 +6884,6 @@
       {
         "components": [
           {
-            "internalType": "bytes32",
-            "name": "sourceId",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "string",
-            "name": "accountAddress",
-            "type": "string"
-          }
-        ],
-        "internalType": "struct WalletAccount",
-        "name": "_account",
-        "type": "tuple"
-      },
-      {
-        "internalType": "uint64",
-        "name": "_createOperationId",
-        "type": "uint64"
-      },
-      {
-        "internalType": "enum EmissionMode",
-        "name": "_mode",
-        "type": "uint8"
-      },
-      {
-        "internalType": "uint256",
-        "name": "_maxFee",
-        "type": "uint256"
-      }
-    ],
-    "name": "reclaimEscrow",
-    "outputs": [
-      {
-        "internalType": "uint64",
-        "name": "_operationId",
-        "type": "uint64"
-      }
-    ],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "components": [
-          {
             "components": [
               {
                 "internalType": "bytes",
@@ -7854,11 +7705,6 @@
             "internalType": "uint16",
             "name": "feeRateMaxBIPS",
             "type": "uint16"
-          },
-          {
-            "internalType": "uint32",
-            "name": "escrowReclaimMarginSeconds",
-            "type": "uint32"
           }
         ],
         "internalType": "struct IBtcParams.BtcConsensusParams",

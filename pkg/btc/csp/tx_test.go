@@ -134,7 +134,6 @@ func TestPaymentGroupsSetsAsideANonPaymentsOwnOutputs(t *testing.T) {
 	}{
 		{"a consolidation", csp.KindConsolidation, prefixed(change), 0},
 		{"an escrow create", csp.KindEscrowCreate, prefixed(escrowOut, change), 0},
-		{"an escrow reclaim", csp.KindEscrowReclaim, prefixed(change), 0},
 		{"a consolidation carrying a void", csp.KindConsolidation, prefixed(void, change), 1},
 		{"the anchor grammar alone", csp.KindConsolidation, prefixed(), 0},
 	}

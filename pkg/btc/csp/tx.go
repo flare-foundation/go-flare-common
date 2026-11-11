@@ -75,7 +75,7 @@ func (e Envelope) InputSum() uint64 {
 //
 // For a payment, the outputs after the batch prefix are its groups, then change. For every other
 // kind, the outputs between the prefix and the first OP_RETURN are the instruction's own (a
-// consolidation's or reclaim's change, an escrow create's escrow) and are skipped before parsing.
+// consolidation's change, an escrow create's escrow) and are skipped before parsing.
 // It returns an error if the transaction does not parse or does not follow the batch layout.
 func (e Envelope) PaymentGroups() (uint32, error) {
 	tx, err := e.Tx()

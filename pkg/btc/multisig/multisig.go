@@ -82,7 +82,7 @@ func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, error) {
 			short := fmt.Errorf("%w: input %d has %d, needs %d", ErrNotEnoughSignatures, i, len(bySlot), k)
 			return nil, errors.Join(append([]error{short}, refused...)...)
 		}
-		tx.TxIn[i].Witness = stack(bySlot, k, ins[i].WitnessScript, in.IsEscrow)
+		tx.TxIn[i].Witness = stack(bySlot, k, ins[i].WitnessScript, in.EscrowCreatePosition != 0)
 	}
 	return tx, nil
 }

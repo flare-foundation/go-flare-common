@@ -39,10 +39,10 @@ func TestInstructionIDGoldenVectors(t *testing.T) {
 		{csp.KindConsolidation, false, 2, op.Consolidate, "0x850652c885c08dca3781b2cc651009b84787c2c6d6f286aeb3e5be2052ebfeb1"},
 		{csp.KindConsolidation, false, 0, op.Consolidate, "0x735ce70d8840322cf4c9f955e5600275c817cc0d1a91566f6b6c15607fbb9580"},
 		{csp.KindEscrowCreate, false, 0, op.EscrowCreate, "0xb5e8abc60ed13909033bc36719c7e63791d59e3cac8681b10532f6d70371a51f"},
-		{csp.KindEscrowReclaim, false, 1, op.EscrowReclaim, "0x7b9af2284aafb8b1b566c7780a6ddaf1aea64cde08ab6e06c0923b4f700ae301"},
-		// A nullified operation keeps its kind and is dispatched as op.Consolidate.
+		{csp.KindEscrowCreate, false, 1, op.EscrowCreate, "0x31c7c998f53648febc4a6e88e1996b9c2bb0eeb68605a3f3b47bab06aa6a78d5"},
+		// A nullified escrow create keeps its kind and is dispatched as op.Consolidate.
 		{csp.KindEscrowCreate, true, 2, op.Consolidate, "0x850652c885c08dca3781b2cc651009b84787c2c6d6f286aeb3e5be2052ebfeb1"},
-		{csp.KindEscrowReclaim, true, 0, op.Consolidate, "0x735ce70d8840322cf4c9f955e5600275c817cc0d1a91566f6b6c15607fbb9580"},
+		{csp.KindEscrowCreate, true, 0, op.Consolidate, "0x735ce70d8840322cf4c9f955e5600275c817cc0d1a91566f6b6c15607fbb9580"},
 		// A payment ignores the nullified flag.
 		{csp.KindPayment, true, 0, op.Pay, "0xbf6c9af57ae9f84c7b860ff54710cb5100d8a0de7dd75ca0e7d28f18a12252c9"},
 	} {
@@ -52,6 +52,6 @@ func TestInstructionIDGoldenVectors(t *testing.T) {
 		got := csp.InstructionID(opType, cmd.Hash(), source, "bcrt1qexampleaccount", 7, uint64(c.attempt))
 		assert.Equal(t, common.HexToHash(c.want), got, "kind %d nullified %v attempt %d", c.kind, c.nullified, c.attempt)
 	}
-	_, err := csp.OpCommandOf(csp.KindEscrowReclaim+1, false, 0)
+	_, err := csp.OpCommandOf(csp.KindEscrowCreate+1, false, 0)
 	assert.Error(t, err)
 }

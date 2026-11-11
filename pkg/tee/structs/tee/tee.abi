@@ -277,9 +277,9 @@
                 "type": "uint32"
               },
               {
-                "internalType": "bool",
-                "name": "isEscrow",
-                "type": "bool"
+                "internalType": "uint64",
+                "name": "escrowCreatePosition",
+                "type": "uint64"
               }
             ],
             "internalType": "struct TeeStructs.BtcInput[]",
@@ -314,6 +314,28 @@
             "type": "tuple"
           },
           {
+            "components": [
+              {
+                "internalType": "bytes32",
+                "name": "preimageHash",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "bytes",
+                "name": "counterpartyPubKey",
+                "type": "bytes"
+              },
+              {
+                "internalType": "uint64",
+                "name": "expiresAt",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct TeeStructs.BtcEscrow[]",
+            "name": "spentEscrows",
+            "type": "tuple[]"
+          },
+          {
             "internalType": "bytes[]",
             "name": "publicKeys",
             "type": "bytes[]"
@@ -322,11 +344,6 @@
             "internalType": "uint64",
             "name": "threshold",
             "type": "uint64"
-          },
-          {
-            "internalType": "address",
-            "name": "walletRegistry",
-            "type": "address"
           },
           {
             "internalType": "bytes32",
@@ -404,9 +421,9 @@
             "type": "uint32"
           },
           {
-            "internalType": "bool",
-            "name": "isEscrow",
-            "type": "bool"
+            "internalType": "uint64",
+            "name": "escrowCreatePosition",
+            "type": "uint64"
           }
         ],
         "internalType": "struct TeeStructs.BtcInput",

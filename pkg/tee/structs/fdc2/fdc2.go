@@ -68,8 +68,8 @@ const (
 	// requests can name it directly.
 	BtcWalletAddress AttestationType = "BtcWalletAddress"
 	// WalletOperationStatus proves the outcome of one operation of a wallet
-	// account (a consolidation, an escrow create or an escrow reclaim on
-	// Bitcoin, an escrow on XRPL), named by its operation id: the sequence
+	// account (a consolidation or an escrow create on Bitcoin, an escrow on
+	// XRPL), named by its operation id: the sequence
 	// position on a Bitcoin CSP account, the payment id on XRPL. The response
 	// reports the operation's kind, escrowed asset and amount, whether it was
 	// nullified, its transaction and exact fee, and, for an escrow create given
@@ -89,7 +89,6 @@ const (
 const (
 	OperationKindConsolidation uint8 = 0
 	OperationKindEscrowCreate  uint8 = 1
-	OperationKindEscrowReclaim uint8 = 2
 )
 
 // IWalletOperationStatus.OperationResolution values, the Resolution of a WalletOperationStatus
@@ -101,7 +100,7 @@ const (
 	// path, XRPL's EscrowFinish.
 	ResolutionEscrowRescued uint8 = 1
 	// ResolutionEscrowReclaimed is an escrow that went back to the wallet after expiry: Bitcoin's
-	// timeout path, XRPL's EscrowCancel.
+	// timeout path, taken by a later instruction of the account, or XRPL's EscrowCancel.
 	ResolutionEscrowReclaimed uint8 = 2
 )
 

@@ -214,12 +214,12 @@ func TestCheckParentsRefusesAnEnvelopeTheParentsContradict(t *testing.T) {
 // the same output read as a plain input at the timeout coordinates is refused.
 func TestParentsOfAnEscrowInput(t *testing.T) {
 	e := sample()
-	e.InstructionKind = csp.KindEscrowReclaim
-	e.Escrow = escrowTerms()
+	terms := escrowTerms()
 	// The script is built from the counterparty key, so it must be a curve point: G.
-	e.Escrow.CounterpartyPubKey = common.FromHex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+	terms.CounterpartyPubKey = common.FromHex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+	e.SpentEscrows = []escrow.Terms{terms}
 	e.Inputs[1] = csp.Input{Txid: [32]byte{0x22}, Vout: 0, ValueSat: 70_000,
-		Chain: uint8(escrow.TimeoutChain), Index: escrow.TimeoutIndex, IsEscrow: true}
+		Chain: uint8(escrow.TimeoutChain), Index: escrow.TimeoutIndex, EscrowCreatePosition: 3}
 	pk := pkScripts(t, e)
 	anchor := parentTx(0xd4, wire.NewTxOut(int64(e.Inputs[0].ValueSat), pk[0]))
 	create := parentTx(0xe5, wire.NewTxOut(int64(e.Inputs[1].ValueSat), pk[1]))
@@ -234,8 +234,8 @@ func TestParentsOfAnEscrowInput(t *testing.T) {
 	assert.Equal(t, pk[1], prev[1].PkScript)
 
 	// The same output as a plain input at the timeout coordinates.
-	e.Inputs[1].IsEscrow = false
-	e.Escrow = escrow.Terms{}
+	e.Inputs[1].EscrowCreatePosition = 0
+	e.SpentEscrows = nil
 	_, err = e.CheckParents(bundle)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not the script")
