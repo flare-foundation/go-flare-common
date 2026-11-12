@@ -9,8 +9,9 @@
 // serialization of each wallet-level key at m/87'/coin' (account.SerializedXpubLen), and they are
 // compared byte for byte; the Base58Check text form (account.SerializedXpubToText) is not part of
 // any encoding. The coin type is read from the keys (Envelope.CoinType). Transaction ids and block
-// hashes, Input.Txid included, are in internal byte order. An envelope contains no Bitcoin address:
-// recipients are scriptPubKeys inside RawUnsignedTx, and the account is named by AccountHash.
+// hashes are in internal byte order. An envelope contains no Bitcoin address: recipients are
+// scriptPubKeys inside RawUnsignedTx. The account and the instruction come from the
+// CspProposalCheck request and the chain, the proposer from the package's signature.
 package csp
 
 import (
@@ -28,11 +29,12 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/abicoder"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
+	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/tee"
 )
 
-// The kinds of a CSP instruction, numbered as the contract's ICspInstructions.InstructionKind. An
-// envelope's InstructionKind is one of them.
+// The kinds of a CSP instruction, numbered as the contract's ICspInstructions.InstructionKind.
+// OpCommandOf maps a kind to the command its attempts are dispatched under.
 const (
 	KindPayment uint8 = iota
 	KindConsolidation
@@ -43,10 +45,9 @@ const (
 // malformed envelope.
 const MaxInputs = 1024
 
-// Input is TeeStructs.BtcInput, as generated: an envelope's record of one transaction input.
+// Input is TeeStructs.BtcInput, as generated: an envelope's record of one transaction input. The
+// i-th Input describes the transaction's i-th input, whose outpoint RawUnsignedTx names.
 //
-//   - Txid and Vout are the spent outpoint. Txid is in internal byte order, as in the raw
-//     transaction, not the reversed display form.
 //   - ValueSat is the spent output's value in satoshi. BIP-143 signs the spent value, so ValueSat
 //     must equal the prevout's value.
 //   - Chain and Index are the derivation coordinates of the keys that sign the input. Chain is 0 for
@@ -58,26 +59,29 @@ const MaxInputs = 1024
 //     an escrow input they must be (escrow.TimeoutChain, escrow.TimeoutIndex).
 type Input = tee.TeeStructsBtcInput
 
-// FeeReference is IBtcParams.BtcFeeReference, as generated: the block a proposal's fee is judged
-// against, by BlockHash and Height, and that block's reference rate RateSatPerKvB. BlockHash is in
+// BlockReference is IBtcParams.BtcBlockReference, as generated: the block a proposal's fee and
+// timelocks are judged against, by BlockHash and Height, that block's median time past
+// MedianTimePast (BIP-113, UNIX seconds) and its reference rate RateSatPerKvB. BlockHash is in
 // internal byte order, not the reversed display form.
-type FeeReference = tee.IBtcParamsBtcFeeReference
+type BlockReference = tee.IBtcParamsBtcBlockReference
 
 // Envelope is the CSP proposal of a Bitcoin transaction: TeeStructs.BtcEnvelope, as generated from
 // the struct ABI. Its encoding is abi.encode of the struct in the struct's field order, which
 // TestEnvelopeLayout checks word by word.
 //
-//   - InstructionKind is the kind of the instruction the proposal fills, one of KindPayment,
-//     KindConsolidation and KindEscrowCreate.
-//   - FeeReference names the fee reference block, the newest block of the window the reference rate
-//     is computed over, by BlockHash and Height. RateSatPerKvB is that block's reference rate R in
-//     sat/kvB, as the proposer computed it (package feeref).
+//   - AccountIndex is the account's derivation index under the wallet's keys.
+//   - EligibleGeneration is the eligibility generation of the instruction attempt the proposal
+//     fills. A generation names one attempt of the account and never repeats.
+//   - PaymentCount is the number of payment groups the transaction carries (PaymentGroups).
+//   - BlockReference names the reference block by BlockHash and Height, with its MedianTimePast and
+//     reference rate R in sat/kvB as the proposer computed them (package feeref).
 //   - RawUnsignedTx is the transaction's non-witness serialization, which is also its txid preimage.
-//     Every transaction an envelope describes is SegWit.
+//     Every transaction an envelope describes is SegWit. Its input 0 spends the anchor of the lane
+//     the proposal consumes and its output [2] carries the lane's nonce (Commitment).
 //   - Inputs describe the transaction's inputs, in the transaction's order.
-//   - Escrow holds the terms of the escrow a KindEscrowCreate transaction pays into, and is zero
-//     (escrow.IsZero) for every other kind. Whether the terms fit the instruction kind is left to the
-//     verifier.
+//   - Escrow holds the terms of the escrow an escrow create's transaction pays into, and is zero
+//     (escrow.IsZero) for every other kind and for a nullified escrow create. Whether the terms fit
+//     the instruction kind is left to the verifier.
 //   - SpentEscrows holds the terms of each escrow the transaction spends: the j-th entry belongs to
 //     the j-th input with a non-zero EscrowCreatePosition. Signers build an escrow input's witness
 //     script from its entry and PublicKeys (escrow.Script).
@@ -85,8 +89,6 @@ type FeeReference = tee.IBtcParamsBtcFeeReference
 //     BIP-32 serialization), in registry order. The order does not affect any script, since BIP-67
 //     sorts the leaf keys, but it is part of the encoding. The keys also name the coin (CoinType).
 //   - Threshold is k in the k-of-n.
-//   - AccountHash is keccak256(abi.encode(sourceId, accountAddress)) (AccountHashOf), the key the
-//     contract stores the account under and the topic of its events.
 type Envelope tee.TeeStructsBtcEnvelope
 
 // envelopeArgument is the generated BtcEnvelope's ABI type.
@@ -105,31 +107,19 @@ func abiType(t string) abi.Type {
 	return typ
 }
 
-// Validate returns an error if the envelope is structurally unusable: a zero sequence position, an
-// unknown instruction kind, an empty transaction, a missing fee reference, no inputs or more than
-// MaxInputs, a transaction that does not parse, does not spend exactly Inputs in order or spends
-// an outpoint twice, input values totalling more than the coin supply, invalid input coordinates,
-// an escrow input at input 0 or spending a create another input spends, SpentEscrows not matching
-// the escrow inputs, escrow terms without a 33-byte counterparty key, an invalid signer set, or a
-// zero AccountHash. Encode calls it.
+// Validate returns an error if the envelope is structurally unusable: an empty transaction, a
+// missing block reference, no inputs or more than MaxInputs, a transaction that does not parse,
+// does not spend as many inputs as Inputs describes or spends an outpoint twice, an input 0 that
+// is not an anchor, a transaction without the nonce output, input values totalling
+// more than the coin supply, invalid input coordinates, an escrow input at input 0 or spending a
+// create another input spends, SpentEscrows not matching the escrow inputs, escrow terms without a
+// 33-byte counterparty key, or an invalid signer set. Encode calls it.
 func (e Envelope) Validate() error {
-	if e.SequencePosition == 0 {
-		return errors.New("sequence position 0 names no instruction; positions start at 1")
-	}
-	if e.InstructionKind > KindEscrowCreate {
-		return fmt.Errorf("instruction kind %d is not one of the contract's InstructionKind", e.InstructionKind)
-	}
 	if len(e.RawUnsignedTx) == 0 {
 		return errors.New("rawUnsignedTx is empty")
 	}
-	if e.FeeReference.BlockHash == ([32]byte{}) {
-		return errors.New("envelope names no fee reference block")
-	}
-	if e.FeeReference.Height == 0 {
-		return errors.New("fee reference height 0 is the genesis block, which no fee reference names")
-	}
-	if e.FeeReference.RateSatPerKvB == 0 {
-		return errors.New("fee reference rate is 0; the reference rate is at least the governed floor")
+	if err := checkBlockReference(e.BlockReference); err != nil {
+		return err
 	}
 	if len(e.Inputs) == 0 {
 		return errors.New("envelope has no inputs")
@@ -137,7 +127,6 @@ func (e Envelope) Validate() error {
 	if len(e.Inputs) > MaxInputs {
 		return fmt.Errorf("%d inputs exceeds the %d cap", len(e.Inputs), MaxInputs)
 	}
-	// The transaction must parse and spend exactly the described inputs, in order.
 	tx, err := e.Tx()
 	if err != nil {
 		return err
@@ -145,14 +134,14 @@ func (e Envelope) Validate() error {
 	if len(tx.TxIn) != len(e.Inputs) {
 		return fmt.Errorf("transaction spends %d inputs but the envelope describes %d", len(tx.TxIn), len(e.Inputs))
 	}
+	if _, err := e.Commitment(); err != nil {
+		return err
+	}
 	spentCreates := make(map[uint64]bool)
 	var inputTotal uint64
 	spent := make(map[wire.OutPoint]bool, len(tx.TxIn))
 	for i, in := range e.Inputs {
 		op := tx.TxIn[i].PreviousOutPoint
-		if [32]byte(op.Hash) != in.Txid || op.Index != in.Vout {
-			return fmt.Errorf("input %d: the transaction spends %s, the envelope describes %x:%d", i, op, in.Txid, in.Vout)
-		}
 		if spent[op] {
 			return fmt.Errorf("input %d spends %s, which an earlier input already spends", i, op)
 		}
@@ -194,11 +183,20 @@ func (e Envelope) Validate() error {
 			return fmt.Errorf("spent escrow %d: %w", j, err)
 		}
 	}
-	if err := e.validateSigners(); err != nil {
-		return err
-	}
-	if e.AccountHash == ([32]byte{}) {
-		return errors.New("envelope names no account hash")
+	return e.validateSigners()
+}
+
+// checkBlockReference returns an error if any field of r is zero.
+func checkBlockReference(r BlockReference) error {
+	switch {
+	case r.BlockHash == ([32]byte{}):
+		return errors.New("envelope names no reference block")
+	case r.Height == 0:
+		return errors.New("reference height 0 is the genesis block, which no block reference names")
+	case r.MedianTimePast == 0:
+		return errors.New("reference block's median time past is 0")
+	case r.RateSatPerKvB == 0:
+		return errors.New("reference rate is 0; the reference rate is at least the governed floor")
 	}
 	return nil
 }
@@ -213,7 +211,7 @@ func checkCounterpartyKey(t escrow.Terms) error {
 }
 
 // AccountHashOf returns the contract's account key for (sourceID, accountAddress),
-// keccak256(abi.encode(sourceId, accountAddress)): the value an envelope's AccountHash carries.
+// keccak256(abi.encode(sourceId, accountAddress)): the value an instruction's AccountHash carries.
 func AccountHashOf(sourceID [32]byte, accountAddress string) common.Hash {
 	packed, err := accountKeyArgs.Pack(sourceID, accountAddress)
 	if err != nil {
@@ -221,6 +219,43 @@ func AccountHashOf(sourceID [32]byte, accountAddress string) common.Hash {
 		panic("packing account key: " + err.Error())
 	}
 	return crypto.Keccak256Hash(packed)
+}
+
+// NamesAccount reports whether the envelope's keys, threshold and account index derive the account
+// accountHash names under sourceID: whether the account's address, its anchor at external index 0,
+// encoded for any network of the keys' coin, hashes to accountHash with sourceID (AccountHashOf).
+// It returns an error if the keys or the account index do not derive an address.
+func (e Envelope) NamesAccount(sourceID, accountHash [32]byte) (bool, error) {
+	coin, err := e.CoinType()
+	if err != nil {
+		return false, err
+	}
+	params, err := account.KeyParamsForCoinType(coin)
+	if err != nil {
+		return false, err
+	}
+	accountXpubs, err := account.DeriveAccountXpubs(e.PublicKeys, e.AccountIndex, params)
+	if err != nil {
+		return false, fmt.Errorf("deriving account xpubs: %w", err)
+	}
+	script, _, err := account.DeriveScript(accountXpubs, int(e.Threshold), account.External, 0, params)
+	if err != nil {
+		return false, fmt.Errorf("deriving the account address: %w", err)
+	}
+	nets, err := account.NetworksForCoinType(coin)
+	if err != nil {
+		return false, err
+	}
+	for _, net := range nets {
+		a, err := utils.P2WSHAddress(script, net)
+		if err != nil {
+			return false, fmt.Errorf("encoding the account address: %w", err)
+		}
+		if AccountHashOf(sourceID, a.EncodeAddress()) == accountHash {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Encode validates the envelope and returns its canonical encoding, abi.encode(BtcEnvelope).
@@ -256,14 +291,17 @@ func (e Envelope) Package(signature []byte) ([]byte, error) {
 	return pack(encoded, signature)
 }
 
-// Signer recovers the address that signed Hash(chainID) with signature and returns an error unless
-// it is ProposerAddress.
+// Signer recovers the address that signed Hash(chainID) with signature: the proposal's proposer.
 func (e Envelope) Signer(signature []byte, chainID uint64) (common.Address, error) {
 	h, err := e.Hash(chainID)
 	if err != nil {
 		return common.Address{}, err
 	}
-	return signedBy(h, signature, e.ProposerAddress)
+	signer, err := signatureSigner(h[:], signature)
+	if err != nil {
+		return common.Address{}, fmt.Errorf("recovering the proposer signature: %w", err)
+	}
+	return signer, nil
 }
 
 // Decode parses an envelope from its ABI encoding. Only the canonical encoding is accepted: the

@@ -50,9 +50,9 @@ func TestInputScriptsOfEscrowInputs(t *testing.T) {
 	}
 	e.SpentEscrows = terms
 	e.Inputs[1].Chain, e.Inputs[1].Index, e.Inputs[1].EscrowCreatePosition = uint8(escrow.TimeoutChain), escrow.TimeoutIndex, 3
-	e.Inputs = append(e.Inputs, csp.Input{Txid: [32]byte{0x33}, Vout: 2, ValueSat: 2_000,
+	e.Inputs = append(e.Inputs, csp.Input{ValueSat: 2_000,
 		Chain: uint8(escrow.TimeoutChain), Index: escrow.TimeoutIndex, EscrowCreatePosition: 4})
-	e.RawUnsignedTx = unsignedTx(e.Inputs)
+	e.RawUnsignedTx = unsignedTx(len(e.Inputs))
 	require.NoError(t, e.Validate())
 	params, err := e.KeyParams()
 	require.NoError(t, err)

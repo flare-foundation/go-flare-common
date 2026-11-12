@@ -729,36 +729,41 @@
                 "internalType": "bytes32",
                 "name": "blockHash",
                 "type": "bytes32"
-              },
-              {
-                "internalType": "uint32",
-                "name": "height",
-                "type": "uint32"
               }
             ],
-            "internalType": "struct IBtcFeeReference.RequestBody",
+            "internalType": "struct IBtcBlockReference.RequestBody",
             "name": "requestBody",
             "type": "tuple"
           },
           {
             "components": [
               {
+                "internalType": "uint32",
+                "name": "height",
+                "type": "uint32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "medianTimePast",
+                "type": "uint64"
+              },
+              {
                 "internalType": "uint64",
                 "name": "rateSatPerKvB",
                 "type": "uint64"
               }
             ],
-            "internalType": "struct IBtcFeeReference.ResponseBody",
+            "internalType": "struct IBtcBlockReference.ResponseBody",
             "name": "responseBody",
             "type": "tuple"
           }
         ],
-        "internalType": "struct IBtcFeeReference.Proof",
+        "internalType": "struct IBtcBlockReference.Proof",
         "name": "",
         "type": "tuple"
       }
     ],
-    "name": "btcFeeReferenceProofStruct",
+    "name": "btcBlockReferenceProofStruct",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -771,19 +776,14 @@
             "internalType": "bytes32",
             "name": "blockHash",
             "type": "bytes32"
-          },
-          {
-            "internalType": "uint32",
-            "name": "height",
-            "type": "uint32"
           }
         ],
-        "internalType": "struct IBtcFeeReference.RequestBody",
+        "internalType": "struct IBtcBlockReference.RequestBody",
         "name": "",
         "type": "tuple"
       }
     ],
-    "name": "btcFeeReferenceRequestBodyStruct",
+    "name": "btcBlockReferenceRequestBodyStruct",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -793,17 +793,27 @@
       {
         "components": [
           {
+            "internalType": "uint32",
+            "name": "height",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "medianTimePast",
+            "type": "uint64"
+          },
+          {
             "internalType": "uint64",
             "name": "rateSatPerKvB",
             "type": "uint64"
           }
         ],
-        "internalType": "struct IBtcFeeReference.ResponseBody",
+        "internalType": "struct IBtcBlockReference.ResponseBody",
         "name": "",
         "type": "tuple"
       }
     ],
-    "name": "btcFeeReferenceResponseBodyStruct",
+    "name": "btcBlockReferenceResponseBodyStruct",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -1157,9 +1167,9 @@
                 "type": "address"
               },
               {
-                "internalType": "uint96",
+                "internalType": "uint256",
                 "name": "score",
-                "type": "uint96"
+                "type": "uint256"
               },
               {
                 "internalType": "uint32",
@@ -1170,6 +1180,16 @@
                 "internalType": "bytes32",
                 "name": "chainCommitmentHash",
                 "type": "bytes32"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "envelopeHash",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "requestBlockNumber",
+                "type": "uint64"
               }
             ],
             "internalType": "struct ICspProposalCheck.ResponseBody",
@@ -1237,9 +1257,9 @@
             "type": "address"
           },
           {
-            "internalType": "uint96",
+            "internalType": "uint256",
             "name": "score",
-            "type": "uint96"
+            "type": "uint256"
           },
           {
             "internalType": "uint32",
@@ -1250,6 +1270,16 @@
             "internalType": "bytes32",
             "name": "chainCommitmentHash",
             "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "envelopeHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "requestBlockNumber",
+            "type": "uint64"
           }
         ],
         "internalType": "struct ICspProposalCheck.ResponseBody",

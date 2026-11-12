@@ -34,6 +34,41 @@
       {
         "components": [
           {
+            "internalType": "bytes32",
+            "name": "blockHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "height",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "medianTimePast",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "rateSatPerKvB",
+            "type": "uint64"
+          }
+        ],
+        "internalType": "struct IBtcParams.BtcBlockReference",
+        "name": "",
+        "type": "tuple"
+      }
+    ],
+    "name": "btcBlockReferenceStruct",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
             "internalType": "uint32",
             "name": "confirmedAttempt",
             "type": "uint32"
@@ -85,36 +120,6 @@
       }
     ],
     "name": "btcEscrowTermsStruct",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "blockHash",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "uint32",
-            "name": "height",
-            "type": "uint32"
-          },
-          {
-            "internalType": "uint64",
-            "name": "rateSatPerKvB",
-            "type": "uint64"
-          }
-        ],
-        "internalType": "struct IBtcParams.BtcFeeReference",
-        "name": "",
-        "type": "tuple"
-      }
-    ],
-    "name": "btcFeeReferenceStruct",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"

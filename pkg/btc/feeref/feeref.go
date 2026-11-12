@@ -1,5 +1,5 @@
 // Package feeref computes the fee reference rate R of a CSP proposal over the window of Bitcoin
-// blocks ending at its fee reference block, and the acceptable fee-rate range and score fee term
+// blocks ending at its reference block, and the acceptable fee-rate range and score fee term
 // derived from R. LoadWindow and LoadReference read the window from a bitcoind client.
 //
 // R is the lower median of the window's per-block vsize-weighted median rates (BlockMedian),

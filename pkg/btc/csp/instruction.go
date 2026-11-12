@@ -16,8 +16,8 @@ import (
 // Instruction is the CspInstructionMessage that CSP settlement dispatches through the
 // FlareTeeManager diamond when a leader settles, carried in the TEE instruction's OriginalMessage.
 // Its fields are the contract's, as generated from the struct ABI. PackageHash is the keccak256 of
-// the winning proposal package, which is stored in the DAL (BindPackage). ChainCommitmentHash
-// commits to the proposal's chain-specific facts, which a signer reads from the envelope.
+// the winning proposal package, which is stored in the DAL (BindPackage), and Proposer its signer.
+// ChainCommitmentHash commits to the proposal's chain-specific facts (Envelope.ChainCommitmentHash).
 // TeeIdKeyIdPairs says which machine holds which of the wallet's keys (KeysFor).
 type Instruction walletpayments.ICspSettlementCspInstructionMessage
 
@@ -66,15 +66,25 @@ func SplitPackage(raw []byte) (Envelope, []byte, error) {
 	return env, raw[len(raw)-ProposerSigLen:], nil
 }
 
+// EnvelopeHash returns the attested envelopeHash of a proposal package: the keccak256 of the
+// package without its trailing ProposerSigLen-byte signature, for an envelope and a
+// confirmed-attempt proposal alike. One proposal under two signatures has one envelope hash. It
+// returns ErrUnsignedPackage if the length is not a whole number of 32-byte words plus
+// ProposerSigLen, and does not decode the package.
+func EnvelopeHash(raw []byte) (common.Hash, error) {
+	if len(raw) < ProposerSigLen || (len(raw)-ProposerSigLen)%32 != 0 {
+		return common.Hash{}, ErrUnsignedPackage
+	}
+	return crypto.Keccak256Hash(raw[:len(raw)-ProposerSigLen]), nil
+}
+
 // BindPackage checks that proposal package bytes fetched from the DAL are the ones the instruction
-// decided on, and returns the envelope. The keccak256 of raw, signature included, must equal
-// PackageHash; the package must split into a canonical envelope signed by its ProposerAddress over
-// Hash(chainID); the envelope's wallet id, account index, sequence position, attempt, source id
-// and account hash, and its ChainCommitmentHash, must equal the instruction's.
+// decided on, and returns the envelope: raw must hash to PackageHash, its signature over
+// Hash(chainID) must recover to Proposer, and the envelope's AccountIndex and ChainCommitmentHash
+// must equal the instruction's.
 //
-// BindPackage does not check that AccountHash is the hash of the address PublicKeys derive at
-// AccountIndex. A caller that needs that computes it with AccountHashOf, which requires the
-// network's address encoding.
+// It does not check that the address PublicKeys derive at AccountIndex hashes to AccountHash;
+// AccountHashOf computes that given the network's address encoding.
 func (i Instruction) BindPackage(raw []byte, chainID uint64) (Envelope, error) {
 	if h := crypto.Keccak256Hash(raw); h != common.Hash(i.PackageHash) {
 		return Envelope{}, fmt.Errorf("package hash %s does not match the finalized package hash %s",
@@ -84,34 +94,26 @@ func (i Instruction) BindPackage(raw []byte, chainID uint64) (Envelope, error) {
 	if err != nil {
 		return Envelope{}, fmt.Errorf("decoding the proposal package: %w", err)
 	}
-	if err := i.bindIdentity(e, sig, chainID); err != nil {
+	// A matching package hash implies the rest agree; checking them reports a mismatch by name.
+	signer, err := e.Signer(sig, chainID)
+	if err != nil {
 		return Envelope{}, err
 	}
-	if h := e.ChainCommitmentHash(); h != common.Hash(i.ChainCommitmentHash) {
+	if signer != i.Proposer {
+		return Envelope{}, fmt.Errorf("package signed by %s, but the instruction's proposer is %s", signer, i.Proposer)
+	}
+	if e.AccountIndex != i.AccountIndex {
+		return Envelope{}, fmt.Errorf("envelope names account index %d, the instruction %d", e.AccountIndex, i.AccountIndex)
+	}
+	h, err := e.ChainCommitmentHash()
+	if err != nil {
+		return Envelope{}, err
+	}
+	if h != common.Hash(i.ChainCommitmentHash) {
 		return Envelope{}, fmt.Errorf("the envelope's chain commitment hash %s does not match the instruction's %s",
 			h, common.Hash(i.ChainCommitmentHash))
 	}
 	return e, nil
-}
-
-// bindIdentity checks that sig is the envelope's proposer signature and that the envelope names the
-// instruction's wallet, account, sequence position, attempt and source.
-func (i Instruction) bindIdentity(e Envelope, sig []byte, chainID uint64) error {
-	if _, err := e.Signer(sig, chainID); err != nil {
-		return err
-	}
-	// A matching package hash implies these agree; checking them reports a mismatch by name.
-	if e.WalletId != i.WalletId || e.AccountIndex != i.AccountIndex ||
-		e.SequencePosition != i.SequencePosition || e.Attempt != i.Attempt {
-		return errors.New("envelope identity does not match the instruction")
-	}
-	if e.SourceId != i.SourceId {
-		return errors.New("envelope names a different source than the instruction")
-	}
-	if e.AccountHash != i.AccountHash {
-		return errors.New("envelope names a different account than the instruction")
-	}
-	return nil
 }
 
 // KeysFor returns the key ids the machine teeID holds for the wallet, in TeeIdKeyIdPairs order. It

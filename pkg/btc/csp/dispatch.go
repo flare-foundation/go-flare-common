@@ -32,6 +32,32 @@ func OpCommandOf(kind uint8, nullified bool, attempt uint32) (op.Command, error)
 	}
 }
 
+// SignedKindOf returns the kind of transaction signed under a command for an attempt, the inverse
+// of OpCommandOf: a payment under op.Pay at attempt 0 and op.Reissue at later attempts, an escrow
+// create under op.EscrowCreate, and a consolidation under op.Consolidate, which is also how a
+// nullified escrow create is signed. It returns an error for op.Pay or op.Reissue at the other
+// attempts and for any other command.
+func SignedKindOf(command op.Command, attempt uint32) (uint8, error) {
+	switch command {
+	case op.Pay, op.Reissue:
+		want := op.Reissue
+		if attempt == 0 {
+			want = op.Pay
+		}
+		if command != want {
+			return 0, fmt.Errorf("%s does not dispatch attempt %d of a payment, which is dispatched under %s",
+				command, attempt, want)
+		}
+		return KindPayment, nil
+	case op.EscrowCreate:
+		return KindEscrowCreate, nil
+	case op.Consolidate:
+		return KindConsolidation, nil
+	default:
+		return 0, fmt.Errorf("%s is not a command a CSP proposal is signed under", command)
+	}
+}
+
 // instructionIDArgs is InstructionId.compute's preimage: (opType, opCommand,
 // sourceId, accountAddress, id, attempt).
 var instructionIDArgs = abi.Arguments{

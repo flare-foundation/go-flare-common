@@ -81,6 +81,16 @@
   },
   {
     "inputs": [],
+    "name": "BlockReferenceMismatch",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "BlockReferenceStale",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "BtcConsensusParamsNotSet",
     "type": "error"
   },
@@ -116,6 +126,11 @@
   },
   {
     "inputs": [],
+    "name": "DispatchParamsMismatch",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "DuplicateAnchor",
     "type": "error"
   },
@@ -142,16 +157,6 @@
   {
     "inputs": [],
     "name": "Fdc2ProofPolicyNotSet",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "FeeReferenceMismatch",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "FeeReferenceStale",
     "type": "error"
   },
   {
@@ -523,6 +528,11 @@
   {
     "inputs": [],
     "name": "ReissueDeclarationMismatch",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "ScoreTooLarge",
     "type": "error"
   },
   {
@@ -1115,6 +1125,53 @@
       {
         "components": [
           {
+            "internalType": "bytes32",
+            "name": "blockHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "height",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "medianTimePast",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "rateSatPerKvB",
+            "type": "uint64"
+          }
+        ],
+        "indexed": false,
+        "internalType": "struct IBtcParams.BtcBlockReference",
+        "name": "blockReference",
+        "type": "tuple"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "attestedAt",
+        "type": "uint64"
+      }
+    ],
+    "name": "BtcBlockReferenceRecorded",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "sourceId",
+        "type": "bytes32"
+      },
+      {
+        "components": [
+          {
             "internalType": "uint8",
             "name": "ruleVersion",
             "type": "uint8"
@@ -1171,7 +1228,7 @@
           },
           {
             "internalType": "uint16",
-            "name": "feeReferenceMaxAgeBlocks",
+            "name": "blockReferenceMaxAgeBlocks",
             "type": "uint16"
           },
           {
@@ -1250,48 +1307,6 @@
       }
     ],
     "name": "BtcEscrowEmitted",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": true,
-        "internalType": "bytes32",
-        "name": "sourceId",
-        "type": "bytes32"
-      },
-      {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "blockHash",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "uint32",
-            "name": "height",
-            "type": "uint32"
-          },
-          {
-            "internalType": "uint64",
-            "name": "rateSatPerKvB",
-            "type": "uint64"
-          }
-        ],
-        "indexed": false,
-        "internalType": "struct IBtcParams.BtcFeeReference",
-        "name": "feeReference",
-        "type": "tuple"
-      },
-      {
-        "indexed": false,
-        "internalType": "uint64",
-        "name": "attestedAt",
-        "type": "uint64"
-      }
-    ],
-    "name": "BtcFeeReferenceRecorded",
     "type": "event"
   },
   {
@@ -1822,6 +1837,37 @@
       {
         "indexed": true,
         "internalType": "uint64",
+        "name": "paymentId",
+        "type": "uint64"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "reissueNumber",
+        "type": "uint64"
+      }
+    ],
+    "name": "NativeNonceSigningRequested",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "walletId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "accountHash",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint64",
         "name": "sequencePosition",
         "type": "uint64"
       }
@@ -2112,15 +2158,27 @@
       },
       {
         "indexed": false,
+        "internalType": "bytes32",
+        "name": "envelopeHash",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
         "internalType": "address",
         "name": "proposer",
         "type": "address"
       },
       {
         "indexed": false,
-        "internalType": "uint96",
+        "internalType": "uint256",
         "name": "score",
-        "type": "uint96"
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "requestBlockNumber",
+        "type": "uint64"
       }
     ],
     "name": "ProposalContended",
@@ -2161,15 +2219,27 @@
       },
       {
         "indexed": false,
+        "internalType": "bytes32",
+        "name": "envelopeHash",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
         "internalType": "address",
         "name": "proposer",
         "type": "address"
       },
       {
         "indexed": false,
-        "internalType": "uint96",
+        "internalType": "uint256",
         "name": "score",
-        "type": "uint96"
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "requestBlockNumber",
+        "type": "uint64"
       },
       {
         "indexed": false,
@@ -3558,9 +3628,9 @@
                 "type": "address"
               },
               {
-                "internalType": "uint96",
+                "internalType": "uint256",
                 "name": "score",
-                "type": "uint96"
+                "type": "uint256"
               },
               {
                 "internalType": "uint32",
@@ -3571,6 +3641,16 @@
                 "internalType": "bytes32",
                 "name": "chainCommitmentHash",
                 "type": "bytes32"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "envelopeHash",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "requestBlockNumber",
+                "type": "uint64"
               }
             ],
             "internalType": "struct ICspProposalCheck.ResponseBody",
@@ -3747,9 +3827,9 @@
                 "type": "address"
               },
               {
-                "internalType": "uint96",
+                "internalType": "uint256",
                 "name": "score",
-                "type": "uint96"
+                "type": "uint256"
               },
               {
                 "internalType": "uint32",
@@ -3760,6 +3840,16 @@
                 "internalType": "bytes32",
                 "name": "chainCommitmentHash",
                 "type": "bytes32"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "envelopeHash",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "requestBlockNumber",
+                "type": "uint64"
               }
             ],
             "internalType": "struct ICspProposalCheck.ResponseBody",
@@ -3817,12 +3907,17 @@
           },
           {
             "internalType": "uint64",
+            "name": "medianTimePast",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
             "name": "rateSatPerKvB",
             "type": "uint64"
           }
         ],
-        "internalType": "struct IBtcParams.BtcFeeReference",
-        "name": "_feeReference",
+        "internalType": "struct IBtcParams.BtcBlockReference",
+        "name": "_blockReference",
         "type": "tuple"
       }
     ],
@@ -4439,6 +4534,52 @@
         "type": "bytes32"
       }
     ],
+    "name": "getBtcBlockReference",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "blockHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "height",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "medianTimePast",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "rateSatPerKvB",
+            "type": "uint64"
+          }
+        ],
+        "internalType": "struct IBtcParams.BtcBlockReference",
+        "name": "_blockReference",
+        "type": "tuple"
+      },
+      {
+        "internalType": "uint64",
+        "name": "_attestedAt",
+        "type": "uint64"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "_sourceId",
+        "type": "bytes32"
+      }
+    ],
     "name": "getBtcConsensusParams",
     "outputs": [
       {
@@ -4500,7 +4641,7 @@
           },
           {
             "internalType": "uint16",
-            "name": "feeReferenceMaxAgeBlocks",
+            "name": "blockReferenceMaxAgeBlocks",
             "type": "uint16"
           },
           {
@@ -4598,47 +4739,6 @@
   {
     "inputs": [
       {
-        "internalType": "bytes32",
-        "name": "_sourceId",
-        "type": "bytes32"
-      }
-    ],
-    "name": "getBtcFeeReference",
-    "outputs": [
-      {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "blockHash",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "uint32",
-            "name": "height",
-            "type": "uint32"
-          },
-          {
-            "internalType": "uint64",
-            "name": "rateSatPerKvB",
-            "type": "uint64"
-          }
-        ],
-        "internalType": "struct IBtcParams.BtcFeeReference",
-        "name": "_feeReference",
-        "type": "tuple"
-      },
-      {
-        "internalType": "uint64",
-        "name": "_attestedAt",
-        "type": "uint64"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
         "components": [
           {
             "internalType": "bytes32",
@@ -4728,7 +4828,7 @@
           },
           {
             "internalType": "uint32",
-            "name": "feeReferenceHeight",
+            "name": "blockReferenceHeight",
             "type": "uint32"
           },
           {
@@ -4747,9 +4847,14 @@
             "type": "address"
           },
           {
-            "internalType": "uint96",
+            "internalType": "uint64",
+            "name": "requestBlockNumber",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint256",
             "name": "score",
-            "type": "uint96"
+            "type": "uint256"
           }
         ],
         "internalType": "struct ICspProposals.Leader",
@@ -4873,7 +4978,7 @@
           },
           {
             "internalType": "uint16",
-            "name": "feeReferenceMaxAgeBlocks",
+            "name": "blockReferenceMaxAgeBlocks",
             "type": "uint16"
           },
           {
@@ -5562,7 +5667,7 @@
           },
           {
             "internalType": "uint32",
-            "name": "feeReferenceHeight",
+            "name": "blockReferenceHeight",
             "type": "uint32"
           },
           {
@@ -5581,9 +5686,14 @@
             "type": "address"
           },
           {
-            "internalType": "uint96",
+            "internalType": "uint64",
+            "name": "requestBlockNumber",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint256",
             "name": "score",
-            "type": "uint96"
+            "type": "uint256"
           }
         ],
         "internalType": "struct ICspProposals.Leader",
@@ -6295,6 +6405,42 @@
       },
       {
         "internalType": "uint64",
+        "name": "_id",
+        "type": "uint64"
+      }
+    ],
+    "name": "getRequestSigningFee",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "_fee",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      },
+      {
+        "internalType": "uint64",
         "name": "_paymentId",
         "type": "uint64"
       }
@@ -6696,6 +6842,35 @@
         "internalType": "bytes32",
         "name": "_sourceId",
         "type": "bytes32"
+      },
+      {
+        "internalType": "string",
+        "name": "_address",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "_otherAddress",
+        "type": "string"
+      }
+    ],
+    "name": "isSameAddress",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "_same",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "_sourceId",
+        "type": "bytes32"
       }
     ],
     "name": "isSourceEnabled",
@@ -6987,36 +7162,41 @@
                 "internalType": "bytes32",
                 "name": "blockHash",
                 "type": "bytes32"
-              },
-              {
-                "internalType": "uint32",
-                "name": "height",
-                "type": "uint32"
               }
             ],
-            "internalType": "struct IBtcFeeReference.RequestBody",
+            "internalType": "struct IBtcBlockReference.RequestBody",
             "name": "requestBody",
             "type": "tuple"
           },
           {
             "components": [
               {
+                "internalType": "uint32",
+                "name": "height",
+                "type": "uint32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "medianTimePast",
+                "type": "uint64"
+              },
+              {
                 "internalType": "uint64",
                 "name": "rateSatPerKvB",
                 "type": "uint64"
               }
             ],
-            "internalType": "struct IBtcFeeReference.ResponseBody",
+            "internalType": "struct IBtcBlockReference.ResponseBody",
             "name": "responseBody",
             "type": "tuple"
           }
         ],
-        "internalType": "struct IBtcFeeReference.Proof",
+        "internalType": "struct IBtcBlockReference.Proof",
         "name": "_proof",
         "type": "tuple"
       }
     ],
-    "name": "recordBtcFeeReference",
+    "name": "recordBtcBlockReference",
     "outputs": [
       {
         "internalType": "bool",
@@ -7451,6 +7631,78 @@
       },
       {
         "internalType": "uint64",
+        "name": "_paymentId",
+        "type": "uint64"
+      },
+      {
+        "components": [
+          {
+            "internalType": "string",
+            "name": "recipientAddress",
+            "type": "string"
+          },
+          {
+            "internalType": "bytes",
+            "name": "tokenId",
+            "type": "bytes"
+          },
+          {
+            "internalType": "uint256",
+            "name": "amount",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "maxFee",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "paymentReference",
+            "type": "bytes32"
+          }
+        ],
+        "internalType": "struct PaymentInstruction",
+        "name": "_paymentInstruction",
+        "type": "tuple"
+      },
+      {
+        "internalType": "uint256",
+        "name": "_maxFee",
+        "type": "uint256"
+      },
+      {
+        "internalType": "bytes",
+        "name": "_feeSchedule",
+        "type": "bytes"
+      }
+    ],
+    "name": "requestNativeNonceSigning",
+    "outputs": [],
+    "stateMutability": "payable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      },
+      {
+        "internalType": "uint64",
         "name": "_sequencePosition",
         "type": "uint64"
       }
@@ -7678,7 +7930,7 @@
           },
           {
             "internalType": "uint16",
-            "name": "feeReferenceMaxAgeBlocks",
+            "name": "blockReferenceMaxAgeBlocks",
             "type": "uint16"
           },
           {

@@ -37,13 +37,24 @@ type PrevOut struct {
 	PkScript []byte
 }
 
-// ParentTxids returns the distinct txids of the transactions the envelope's inputs spend, in the
-// order of their first spend. This is the order of a parent bundle.
-func (e Envelope) ParentTxids() []chainhash.Hash {
-	seen := make(map[chainhash.Hash]bool, len(e.Inputs))
-	out := make([]chainhash.Hash, 0, len(e.Inputs))
-	for _, in := range e.Inputs {
-		h := chainhash.Hash(in.Txid)
+// ParentTxids returns the distinct txids of the transactions the envelope's transaction spends, in
+// the order of their first spend. This is the order of a parent bundle. It returns an error if the
+// transaction does not parse.
+func (e Envelope) ParentTxids() ([]chainhash.Hash, error) {
+	tx, err := e.Tx()
+	if err != nil {
+		return nil, err
+	}
+	return parentTxids(tx), nil
+}
+
+// parentTxids returns the distinct txids of the transactions tx spends, in the order of their
+// first spend.
+func parentTxids(tx *wire.MsgTx) []chainhash.Hash {
+	seen := make(map[chainhash.Hash]bool, len(tx.TxIn))
+	out := make([]chainhash.Hash, 0, len(tx.TxIn))
+	for _, in := range tx.TxIn {
+		h := in.PreviousOutPoint.Hash
 		if !seen[h] {
 			seen[h] = true
 			out = append(out, h)
@@ -61,7 +72,10 @@ func (e Envelope) ParentTxids() []chainhash.Hash {
 // transaction does not decode, has trailing bytes or has another txid. The bundle is checked with
 // CheckParents before it is returned, and CheckParents' error is returned unwrapped.
 func (e Envelope) EncodeParents(fetch func(txid chainhash.Hash) ([]byte, error)) ([]byte, error) {
-	txids := e.ParentTxids()
+	txids, err := e.ParentTxids()
+	if err != nil {
+		return nil, err
+	}
 	parents := make([][]byte, len(txids))
 	for i, txid := range txids {
 		raw, err := fetch(txid)
@@ -114,7 +128,12 @@ func (e Envelope) CheckParents(bundle []byte) ([]PrevOut, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: decoding: %v", ErrParentBundle, err)
 	}
-	txids := e.ParentTxids()
+	// Validate parsed the transaction.
+	tx, err := e.Tx()
+	if err != nil {
+		return nil, err
+	}
+	txids := parentTxids(tx)
 	if len(parents) != len(txids) {
 		return nil, fmt.Errorf("%w: %d transactions for %d parents", ErrParentBundle, len(parents), len(txids))
 	}
@@ -133,23 +152,23 @@ func (e Envelope) CheckParents(bundle []byte) ([]PrevOut, error) {
 	}
 	out := make([]PrevOut, len(e.Inputs))
 	for i, in := range e.Inputs {
-		parent := byTxid[chainhash.Hash(in.Txid)]
-		if int64(in.Vout) >= int64(len(parent.TxOut)) {
+		op := tx.TxIn[i].PreviousOutPoint
+		parent := byTxid[op.Hash]
+		if int64(op.Index) >= int64(len(parent.TxOut)) {
 			return nil, fmt.Errorf("input %d spends output %d of %s, which has %d outputs",
-				i, in.Vout, chainhash.Hash(in.Txid), len(parent.TxOut))
+				i, op.Index, op.Hash, len(parent.TxOut))
 		}
-		o := parent.TxOut[in.Vout]
+		o := parent.TxOut[op.Index]
 		if o.Value < 0 || uint64(o.Value) != in.ValueSat {
-			return nil, fmt.Errorf("input %d declares %d sat, but %s:%d holds %d",
-				i, in.ValueSat, chainhash.Hash(in.Txid), in.Vout, o.Value)
+			return nil, fmt.Errorf("input %d declares %d sat, but %s holds %d", i, in.ValueSat, op, o.Value)
 		}
 		want, err := utils.P2WSHScript(scripts[i].WitnessScript)
 		if err != nil {
 			return nil, fmt.Errorf("input %d: building its P2WSH script: %w", i, err)
 		}
 		if !bytes.Equal(o.PkScript, want) {
-			return nil, fmt.Errorf("input %d: %s:%d pays %x, not the script at the input's coordinates %x",
-				i, chainhash.Hash(in.Txid), in.Vout, o.PkScript, want)
+			return nil, fmt.Errorf("input %d: %s pays %x, not the script at the input's coordinates %x",
+				i, op, o.PkScript, want)
 		}
 		out[i] = PrevOut{ValueSat: in.ValueSat, PkScript: o.PkScript}
 	}

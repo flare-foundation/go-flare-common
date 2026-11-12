@@ -55,3 +55,32 @@ func TestInstructionIDGoldenVectors(t *testing.T) {
 	_, err := csp.OpCommandOf(csp.KindEscrowCreate+1, false, 0)
 	assert.Error(t, err)
 }
+
+// TestSignedKindOfInvertsOpCommandOf checks that SignedKindOf returns, for the command OpCommandOf
+// dispatches each kind's attempt under, the kind signed: the kind itself, except a nullified escrow
+// create, which is signed as a consolidation. It refuses Pay and Reissue at the other attempts and
+// a command no proposal is signed under.
+func TestSignedKindOfInvertsOpCommandOf(t *testing.T) {
+	for _, kind := range []uint8{csp.KindPayment, csp.KindConsolidation, csp.KindEscrowCreate} {
+		for _, nullified := range []bool{false, true} {
+			for _, attempt := range []uint32{0, 1, 2} {
+				cmd, err := csp.OpCommandOf(kind, nullified, attempt)
+				require.NoError(t, err)
+				want := kind
+				if nullified && kind == csp.KindEscrowCreate {
+					want = csp.KindConsolidation
+				}
+				got, err := csp.SignedKindOf(cmd, attempt)
+				require.NoError(t, err)
+				assert.Equal(t, want, got, "kind %d nullified %v attempt %d", kind, nullified, attempt)
+			}
+		}
+	}
+
+	_, err := csp.SignedKindOf(op.Pay, 1)
+	assert.ErrorContains(t, err, "does not dispatch attempt 1")
+	_, err = csp.SignedKindOf(op.Reissue, 0)
+	assert.ErrorContains(t, err, "does not dispatch attempt 0")
+	_, err = csp.SignedKindOf(op.Prove, 0)
+	assert.ErrorContains(t, err, "not a command a CSP proposal is signed under")
+}

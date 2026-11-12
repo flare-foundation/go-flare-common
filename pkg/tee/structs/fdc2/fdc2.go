@@ -76,12 +76,13 @@ const (
 	// the transaction that spent the escrow, how the escrow ended (rescued by
 	// the counterparty or reclaimed by the wallet).
 	WalletOperationStatus AttestationType = "WalletOperationStatus"
-	// BtcFeeReference proves the reference fee rate R, in sat/kvB, of a Bitcoin
-	// source over the window of blocks ending at a named block. It is the R a
-	// CSP proposal's fee is judged and scored against (pkg/btc/feeref). Anyone
-	// may request it to refresh the source's fee reference on the
-	// WalletPayments diamond (recordBtcFeeReference).
-	BtcFeeReference AttestationType = "BtcFeeReference"
+	// BtcBlockReference proves what a Bitcoin block named by its hash
+	// determines: its height, its median time past (BIP-113) and the reference
+	// fee rate R, in sat/kvB, over the window of blocks ending at it. They are
+	// the values a CSP proposal's fee and timelocks are judged against
+	// (pkg/btc/feeref). Anyone may request it to refresh the source's block
+	// reference on the WalletPayments diamond (recordBtcBlockReference).
+	BtcBlockReference AttestationType = "BtcBlockReference"
 )
 
 // IWalletOperationStatus.OperationKind values, the Kind of a WalletOperationStatus response: the
@@ -114,7 +115,7 @@ var attestationTypes = []AttestationType{
 	WalletDeposit,
 	BtcWalletAddress,
 	WalletOperationStatus,
-	BtcFeeReference,
+	BtcBlockReference,
 }
 
 // i-th method correspond to a method in TeeDataConnectorStruct interface whose
@@ -129,7 +130,7 @@ var attestationTypeMethods = []string{
 	"walletDeposit",
 	"btcWalletAddress",
 	"walletOperationStatus",
-	"btcFeeReference",
+	"btcBlockReference",
 }
 
 type AttestationArguments struct {

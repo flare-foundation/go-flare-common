@@ -17,9 +17,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// proposerKey is the key the tests sign packages with. BindPackage requires the envelope to name
-// its address.
-var proposerKey, _ = crypto.HexToECDSA("4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318")
+// proposerKey is the key the tests sign packages with, and proposer its address.
+var (
+	proposerKey, _ = crypto.HexToECDSA("4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318")
+	proposer       = crypto.PubkeyToAddress(proposerKey.PublicKey)
+)
 
 // packageOf returns e's package: its encoding followed by proposerKey's signature over
 // e.Hash(chainID).
@@ -35,11 +37,10 @@ func packageOf(t *testing.T, e csp.Envelope, chainID uint64) []byte {
 }
 
 // TestEnvelopePackageAndSigner checks that Package appends the signature to the encoding and that
-// Signer returns the proposer only for the chain signed for and the proposer the envelope names.
-// A short signature, a V of 27 or 28 and the high-S form of a valid signature are refused.
+// Signer recovers the proposer only on the chain signed for. A short signature, a V of 27 or 28 and
+// the high-S form of a valid signature are refused.
 func TestEnvelopePackageAndSigner(t *testing.T) {
 	e := sample()
-	e.ProposerAddress = crypto.PubkeyToAddress(proposerKey.PublicKey)
 	h, err := e.Hash(testChainID)
 	require.NoError(t, err)
 	sig, err := crypto.Sign(accounts.TextHash(h[:]), proposerKey)
@@ -53,14 +54,11 @@ func TestEnvelopePackageAndSigner(t *testing.T) {
 
 	signer, err := e.Signer(sig, testChainID)
 	require.NoError(t, err)
-	assert.Equal(t, e.ProposerAddress, signer)
+	assert.Equal(t, proposer, signer)
 
-	_, err = e.Signer(sig, testChainID+1)
-	assert.ErrorContains(t, err, "as its proposer", "a signature for another chain")
-	other := e
-	other.ProposerAddress = common.HexToAddress("0xB0B")
-	_, err = other.Signer(sig, testChainID)
-	assert.ErrorContains(t, err, "as its proposer", "an envelope naming another proposer")
+	signer, err = e.Signer(sig, testChainID+1)
+	require.NoError(t, err)
+	assert.NotEqual(t, proposer, signer, "a signature for another chain")
 	_, err = e.Package(sig[:csp.ProposerSigLen-1])
 	assert.ErrorContains(t, err, "signature must be 65 bytes")
 
@@ -77,7 +75,7 @@ func TestEnvelopePackageAndSigner(t *testing.T) {
 	highS[64] ^= 1
 	pub, err := crypto.SigToPub(accounts.TextHash(h[:]), highS)
 	require.NoError(t, err)
-	require.Equal(t, e.ProposerAddress, crypto.PubkeyToAddress(*pub), "the high-S form recovers the proposer")
+	require.Equal(t, proposer, crypto.PubkeyToAddress(*pub), "the high-S form recovers the proposer")
 	_, err = e.Signer(highS, testChainID)
 	assert.ErrorContains(t, err, "not canonical")
 }
@@ -86,23 +84,25 @@ func TestEnvelopePackageAndSigner(t *testing.T) {
 func boundPair(t *testing.T) ([]byte, csp.Instruction) {
 	t.Helper()
 	e := sample()
-	e.ProposerAddress = crypto.PubkeyToAddress(proposerKey.PublicKey)
 	raw := packageOf(t, e, testChainID)
-	h := crypto.Keccak256Hash(raw)
+	commitment, err := e.ChainCommitmentHash()
+	require.NoError(t, err)
+	var source [32]byte
+	copy(source[:], "BTC")
 	return raw, csp.Instruction{
 		TeeIdKeyIdPairs: []walletpayments.TeeIdKeyIdPair{
 			{TeeId: common.HexToAddress("0xA11CE"), KeyId: 1},
 			{TeeId: common.HexToAddress("0xB0B"), KeyId: 2},
 		},
-		WalletId:            e.WalletId,
-		SourceId:            e.SourceId,
+		WalletId:            [32]byte{0x01},
+		SourceId:            source,
 		AccountIndex:        e.AccountIndex,
-		AccountHash:         e.AccountHash,
-		SequencePosition:    e.SequencePosition,
-		Attempt:             e.Attempt,
-		PackageHash:         h,
-		ChainCommitmentHash: e.ChainCommitmentHash(),
-		Proposer:            e.ProposerAddress,
+		AccountHash:         csp.AccountHashOf(source, "bcrt1qanchor"),
+		SequencePosition:    7,
+		Attempt:             0,
+		PackageHash:         crypto.Keccak256Hash(raw),
+		ChainCommitmentHash: commitment,
+		Proposer:            proposer,
 	}
 }
 
@@ -128,25 +128,19 @@ func TestBindPackageAcceptsTheDecidedPackage(t *testing.T) {
 // signature with ErrUnsignedPackage.
 func TestBindPackageRejectsAnUnsignedProposal(t *testing.T) {
 	e := sample()
-	e.ProposerAddress = crypto.PubkeyToAddress(proposerKey.PublicKey)
 	encoded, err := e.Encode()
 	require.NoError(t, err)
-	in := csp.Instruction{
-		WalletId: e.WalletId, SourceId: e.SourceId, AccountIndex: e.AccountIndex,
-		SequencePosition: e.SequencePosition, Attempt: e.Attempt,
-		PackageHash: crypto.Keccak256Hash(encoded),
-	}
+	in := csp.Instruction{AccountIndex: e.AccountIndex, PackageHash: crypto.Keccak256Hash(encoded), Proposer: proposer}
 	_, err = in.BindPackage(encoded, testChainID)
 	assert.ErrorIs(t, err, csp.ErrUnsignedPackage, "an unsigned proposal was accepted for signing")
 }
 
 // TestBindPackageRejectsAnotherPartysSignature checks that BindPackage refuses a package whose
-// signature is not by the proposer its envelope names, even when the package hash matches.
+// signature is not by the instruction's proposer, even when the package hash matches.
 func TestBindPackageRejectsAnotherPartysSignature(t *testing.T) {
 	other, err := crypto.HexToECDSA("1111111111111111111111111111111111111111111111111111111111111111")
 	require.NoError(t, err)
 	e := sample()
-	e.ProposerAddress = crypto.PubkeyToAddress(proposerKey.PublicKey)
 	encoded, err := e.Encode()
 	require.NoError(t, err)
 	h, err := e.Hash(testChainID)
@@ -155,13 +149,9 @@ func TestBindPackageRejectsAnotherPartysSignature(t *testing.T) {
 	require.NoError(t, err)
 	raw := append(append([]byte{}, encoded...), sig...)
 
-	in := csp.Instruction{
-		WalletId: e.WalletId, SourceId: e.SourceId, AccountIndex: e.AccountIndex,
-		SequencePosition: e.SequencePosition, Attempt: e.Attempt,
-		PackageHash: crypto.Keccak256Hash(raw),
-	}
+	in := csp.Instruction{AccountIndex: e.AccountIndex, PackageHash: crypto.Keccak256Hash(raw), Proposer: proposer}
 	_, err = in.BindPackage(raw, testChainID)
-	assert.Error(t, err)
+	assert.ErrorContains(t, err, "package signed by")
 }
 
 // TestBindPackageRejectsASubstitutedProposal checks that BindPackage refuses a validly signed
@@ -170,13 +160,11 @@ func TestBindPackageRejectsASubstitutedProposal(t *testing.T) {
 	_, in := boundPair(t)
 
 	tampered := sample()
-	tampered.ProposerAddress = crypto.PubkeyToAddress(proposerKey.PublicKey)
 	tampered.RawUnsignedTx[len(tampered.RawUnsignedTx)-1] ^= 0x01 // the locktime
 	_, err := in.BindPackage(packageOf(t, tampered, testChainID), testChainID)
 	assert.Error(t, err, "a proposal with different transaction bytes was accepted")
 
 	redirected := sample()
-	redirected.ProposerAddress = crypto.PubkeyToAddress(proposerKey.PublicKey)
 	redirected.Inputs[0].ValueSat++
 	_, err = in.BindPackage(packageOf(t, redirected, testChainID), testChainID)
 	assert.Error(t, err, "a proposal with a different input value was accepted")
@@ -189,31 +177,22 @@ func TestBindPackageIsChainBound(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// TestBindPackageRejectsIdentityMismatch checks that BindPackage refuses a package whose envelope's
-// attempt differs from the instruction's while the package hash matches.
-func TestBindPackageRejectsIdentityMismatch(t *testing.T) {
+// TestBindPackageRejectsAnotherProposer checks that BindPackage refuses an instruction naming
+// another proposer than the package's signer.
+func TestBindPackageRejectsAnotherProposer(t *testing.T) {
 	raw, in := boundPair(t)
-	in.Attempt++
+	in.Proposer = common.HexToAddress("0xB0B")
 	_, err := in.BindPackage(raw, testChainID)
-	assert.Error(t, err)
+	assert.ErrorContains(t, err, "package signed by")
 }
 
-// TestBindPackageRejectsSourceMismatch checks that BindPackage refuses an envelope for another
-// source when every other identity field agrees.
-func TestBindPackageRejectsSourceMismatch(t *testing.T) {
+// TestBindPackageRejectsAccountIndexMismatch checks that BindPackage refuses an envelope whose
+// account index differs from the instruction's.
+func TestBindPackageRejectsAccountIndexMismatch(t *testing.T) {
 	raw, in := boundPair(t)
-	in.SourceId[0] ^= 0xff
+	in.AccountIndex++
 	_, err := in.BindPackage(raw, testChainID)
-	assert.ErrorContains(t, err, "different source")
-}
-
-// TestBindPackageRejectsAccountMismatch checks that BindPackage refuses an envelope whose account
-// hash differs from the instruction's.
-func TestBindPackageRejectsAccountMismatch(t *testing.T) {
-	raw, in := boundPair(t)
-	in.AccountHash[0] ^= 0xff
-	_, err := in.BindPackage(raw, testChainID)
-	assert.ErrorContains(t, err, "different account")
+	assert.ErrorContains(t, err, "account index")
 }
 
 // TestBindPackageRejectsCommitmentMismatch checks that BindPackage refuses an instruction whose
@@ -227,10 +206,11 @@ func TestBindPackageRejectsCommitmentMismatch(t *testing.T) {
 	raw, in = boundPair(t)
 	e, err := csp.Decode(raw[:len(raw)-csp.ProposerSigLen])
 	require.NoError(t, err)
-	e.FeeReference.Height++
-	in.ChainCommitmentHash = e.ChainCommitmentHash()
+	e.BlockReference.Height++
+	in.ChainCommitmentHash, err = e.ChainCommitmentHash()
+	require.NoError(t, err)
 	_, err = in.BindPackage(raw, testChainID)
-	assert.ErrorContains(t, err, "chain commitment hash", "a commitment under another fee reference")
+	assert.ErrorContains(t, err, "chain commitment hash", "a commitment under another block reference")
 }
 
 // TestKeysForSelectsThisMachine checks that KeysFor returns only the given TEE's key IDs, and none
@@ -248,14 +228,14 @@ func TestKeysForSelectsThisMachine(t *testing.T) {
 }
 
 // TestSplitPackageReportsTheEnvelopesRefusal checks that SplitPackage reports the envelope's own
-// refusal for a signed package whose envelope has a zero fee reference.
+// refusal for a signed package whose envelope has a zero block reference.
 func TestSplitPackageReportsTheEnvelopesRefusal(t *testing.T) {
-	b, err := os.ReadFile("testdata/refusals/zero_fee_reference.hex")
+	b, err := os.ReadFile("testdata/refusals/zero_block_reference.hex")
 	require.NoError(t, err)
 	env, err := hex.DecodeString(strings.Join(strings.Fields(string(b)), ""))
 	require.NoError(t, err)
 	_, _, err = csp.SplitPackage(append(env, make([]byte, csp.ProposerSigLen)...))
-	require.ErrorContains(t, err, "fee reference")
+	require.ErrorContains(t, err, "reference block")
 }
 
 // TestSplitPackageRequiresTheSignature checks that SplitPackage splits an envelope's encoding
@@ -281,6 +261,37 @@ func TestSplitPackageRequiresTheSignature(t *testing.T) {
 		"shorter than the sig": sig[:10],
 	} {
 		_, _, err := csp.SplitPackage(raw)
+		assert.ErrorIs(t, err, csp.ErrUnsignedPackage, name)
+	}
+}
+
+// TestEnvelopeHashIgnoresTheSignature checks that EnvelopeHash is the keccak256 of the package
+// without its signature, for an envelope under two signatures and for a confirmed attempt, and that
+// it returns ErrUnsignedPackage for a package that carries no signature.
+func TestEnvelopeHashIgnoresTheSignature(t *testing.T) {
+	e := sample()
+	encoded, err := e.Encode()
+	require.NoError(t, err)
+	for _, sig := range [][]byte{bytes.Repeat([]byte{0x5a}, csp.ProposerSigLen), bytes.Repeat([]byte{0xa5}, csp.ProposerSigLen)} {
+		got, err := csp.EnvelopeHash(append(append([]byte{}, encoded...), sig...))
+		require.NoError(t, err)
+		assert.Equal(t, crypto.Keccak256Hash(encoded), got)
+	}
+
+	c := confirmedSample()
+	c.ProposerAddress = proposer
+	confirmed, err := c.Encode()
+	require.NoError(t, err)
+	got, err := csp.EnvelopeHash(signConfirmed(t, c))
+	require.NoError(t, err)
+	assert.Equal(t, crypto.Keccak256Hash(confirmed), got)
+
+	for name, raw := range map[string][]byte{
+		"bare envelope":  encoded,
+		"one byte short": encoded[:len(encoded)-1],
+		"empty":          nil,
+	} {
+		_, err := csp.EnvelopeHash(raw)
 		assert.ErrorIs(t, err, csp.ErrUnsignedPackage, name)
 	}
 }

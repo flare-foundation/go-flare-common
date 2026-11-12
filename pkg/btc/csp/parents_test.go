@@ -63,11 +63,14 @@ func withParents(t *testing.T) (csp.Envelope, []*wire.MsgTx) {
 	pk := pkScripts(t, e)
 	a := parentTx(0xa1, wire.NewTxOut(int64(e.Inputs[0].ValueSat), pk[0]))
 	b := parentTx(0xb2, wire.NewTxOut(5, []byte{txscript.OP_TRUE}), wire.NewTxOut(int64(e.Inputs[1].ValueSat), pk[1]))
-	e.Inputs[0].Txid = a.TxHash()
-	e.Inputs[1].Txid = b.TxHash()
-	e.RawUnsignedTx = unsignedTx(e.Inputs)
+	e.RawUnsignedTx = txSpending(testNonce, outpoint(a, 0), outpoint(b, 1))
 	require.NoError(t, e.Validate())
 	return e, []*wire.MsgTx{a, b}
+}
+
+// outpoint returns the outpoint of tx's output vout.
+func outpoint(tx *wire.MsgTx, vout uint32) wire.OutPoint {
+	return wire.OutPoint{Hash: tx.TxHash(), Index: vout}
 }
 
 // fetcher returns a lookup that serves txs by txid, witness included, as getrawtransaction does.
@@ -121,11 +124,11 @@ func TestParentsAreDistinctInFirstSpendOrder(t *testing.T) {
 	e := sample()
 	pk := pkScripts(t, e)
 	shared := parentTx(0xc3, wire.NewTxOut(int64(e.Inputs[0].ValueSat), pk[0]), wire.NewTxOut(int64(e.Inputs[1].ValueSat), pk[1]))
-	e.Inputs[0].Txid, e.Inputs[0].Vout = shared.TxHash(), 0
-	e.Inputs[1].Txid, e.Inputs[1].Vout = shared.TxHash(), 1
-	e.RawUnsignedTx = unsignedTx(e.Inputs)
+	e.RawUnsignedTx = txSpending(testNonce, outpoint(shared, 0), outpoint(shared, 1))
 
-	assert.Equal(t, []chainhash.Hash{shared.TxHash()}, e.ParentTxids())
+	txids, err := e.ParentTxids()
+	require.NoError(t, err)
+	assert.Equal(t, []chainhash.Hash{shared.TxHash()}, txids)
 	bundle, err := e.EncodeParents(fetcher(t, shared))
 	require.NoError(t, err)
 	_, err = e.CheckParents(bundle)
@@ -201,8 +204,7 @@ func TestCheckParentsRefusesAnEnvelopeTheParentsContradict(t *testing.T) {
 	})
 	t.Run("missing output", func(t *testing.T) {
 		e, parents := withParents(t)
-		e.Inputs[1].Vout = 9
-		e.RawUnsignedTx = unsignedTx(e.Inputs)
+		e.RawUnsignedTx = txSpending(testNonce, outpoint(parents[0], 0), outpoint(parents[1], 9))
 		_, err := e.CheckParents(bundleOf(t, serialize(t, parents[0], false), serialize(t, parents[1], false)))
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, csp.ErrParentBundle)
@@ -218,14 +220,12 @@ func TestParentsOfAnEscrowInput(t *testing.T) {
 	// The script is built from the counterparty key, so it must be a curve point: G.
 	terms.CounterpartyPubKey = common.FromHex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
 	e.SpentEscrows = []escrow.Terms{terms}
-	e.Inputs[1] = csp.Input{Txid: [32]byte{0x22}, Vout: 0, ValueSat: 70_000,
+	e.Inputs[1] = csp.Input{ValueSat: 70_000,
 		Chain: uint8(escrow.TimeoutChain), Index: escrow.TimeoutIndex, EscrowCreatePosition: 3}
 	pk := pkScripts(t, e)
 	anchor := parentTx(0xd4, wire.NewTxOut(int64(e.Inputs[0].ValueSat), pk[0]))
 	create := parentTx(0xe5, wire.NewTxOut(int64(e.Inputs[1].ValueSat), pk[1]))
-	e.Inputs[0].Txid = anchor.TxHash()
-	e.Inputs[1].Txid = create.TxHash()
-	e.RawUnsignedTx = unsignedTx(e.Inputs)
+	e.RawUnsignedTx = txSpending(testNonce, outpoint(anchor, 0), outpoint(create, 0))
 
 	bundle, err := e.EncodeParents(fetcher(t, anchor, create))
 	require.NoError(t, err)

@@ -60,9 +60,9 @@ func TestEveryRegisteredTypeEncodes(t *testing.T) {
 			IWalletOperationStatusRequestBody{},
 			IWalletOperationStatusResponseBody{Amount: big.NewInt(0), TransactionFee: big.NewInt(0)},
 		},
-		BtcFeeReference: {
-			IBtcFeeReferenceRequestBody{},
-			IBtcFeeReferenceResponseBody{},
+		BtcBlockReference: {
+			IBtcBlockReferenceRequestBody{},
+			IBtcBlockReferenceResponseBody{},
 		},
 	}
 
@@ -214,8 +214,9 @@ func TestBodiesMatchTheSolidityEncoding(t *testing.T) {
 			body: ICspProposalCheckResponseBody{
 				ProposerAddress: common.HexToAddress("0x00000000000000000000000000000000000A11CE"),
 				Score:           bitcoinScore(3, 2, 900_123, 10_000), PaymentCount: 3, ChainCommitmentHash: b(0x77),
+				EnvelopeHash: b(0x88), RequestBlockNumber: 4_242,
 			},
-			golden: "0x00000000000000000000000000000000000000000000000000000000000a11ce000000000000000000000000000000000000000000030101000dbc1bffffd8ef00000000000000000000000000000000000000000000000000000000000000037777777777777777777777777777777777777777777777777777777777777777",
+			golden: "0x00000000000000000000000000000000000000000000000000000000000a11ce000000000000000000000000000000000000000000030101000dbc1bffffd8ef0000000000000000000000000000000000000000000000000000000000000003777777777777777777777777777777777777777777777777777777777777777788888888888888888888888888888888888888888888888888888888888888880000000000000000000000000000000000000000000000000000000000001092",
 		},
 		{
 			name: "WalletDeposit response", typ: WalletDeposit, arg: response,
@@ -284,15 +285,15 @@ func bitcoinScore(payments, poolImprovement, height, feeTerm uint64) *big.Int {
 	return s.Or(s, new(big.Int).SetUint64(0xFFFFFFFF-feeTerm))
 }
 
-// TestBtcFeeReferenceBodiesRoundTrip checks that BtcFeeReference request and
+// TestBtcBlockReferenceBodiesRoundTrip checks that BtcBlockReference request and
 // response bodies pack and unpack unchanged.
-func TestBtcFeeReferenceBodiesRoundTrip(t *testing.T) {
-	args, ok := AttestationTypeArguments[BtcFeeReference]
-	require.True(t, ok, "BtcFeeReference is not registered")
+func TestBtcBlockReferenceBodiesRoundTrip(t *testing.T) {
+	args, ok := AttestationTypeArguments[BtcBlockReference]
+	require.True(t, ok, "BtcBlockReference is not registered")
 
-	req := IBtcFeeReferenceRequestBody{BlockHash: [32]byte{0xab, 0x01}, Height: 912345}
-	require.Equal(t, req, roundTrip[IBtcFeeReferenceRequestBody](t, args.Request, req))
+	req := IBtcBlockReferenceRequestBody{BlockHash: [32]byte{0xab, 0x01}}
+	require.Equal(t, req, roundTrip[IBtcBlockReferenceRequestBody](t, args.Request, req))
 
-	resp := IBtcFeeReferenceResponseBody{RateSatPerKvB: 12_345}
-	require.Equal(t, resp, roundTrip[IBtcFeeReferenceResponseBody](t, args.Response, resp))
+	resp := IBtcBlockReferenceResponseBody{Height: 912345, MedianTimePast: 1_750_000_000, RateSatPerKvB: 12_345}
+	require.Equal(t, resp, roundTrip[IBtcBlockReferenceResponseBody](t, args.Response, resp))
 }

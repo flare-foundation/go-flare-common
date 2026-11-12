@@ -69,11 +69,11 @@ func TestBtcConfirmedAttemptCommitmentArgument(t *testing.T) {
 	})
 }
 
-// TestBtcFeeReferenceArgument checks that a BtcFeeReference round-trips through
-// BtcFeeReferenceArgument.
-func TestBtcFeeReferenceArgument(t *testing.T) {
-	roundTrips(t, walletpayments.BtcFeeReferenceArgument, walletpayments.IBtcParamsBtcFeeReference{
-		BlockHash: [32]byte{1}, Height: 900_123, RateSatPerKvB: 3_456,
+// TestBtcBlockReferenceArgument checks that a BtcBlockReference round-trips through
+// BtcBlockReferenceArgument.
+func TestBtcBlockReferenceArgument(t *testing.T) {
+	roundTrips(t, walletpayments.BtcBlockReferenceArgument, walletpayments.IBtcParamsBtcBlockReference{
+		BlockHash: [32]byte{1}, Height: 900_123, MedianTimePast: 1_750_000_000, RateSatPerKvB: 3_456,
 	})
 }
 

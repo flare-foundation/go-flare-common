@@ -224,11 +224,13 @@ func TestScoreCarriesNoHeight(t *testing.T) {
 }
 
 // TestScoreOutscores checks Outscores against CspProposals._contest: on the leader's block the
-// whole score must be strictly higher, and against a stale leader only the bits above FeeScoreBits
-// count, with a tie going to the newer block.
+// whole score must be higher, or equal and requested in an earlier Flare block, and against a stale
+// leader only the bits above FeeScoreBits count, with a tie going to the newer block whatever the
+// request blocks.
 func TestScoreOutscores(t *testing.T) {
 	p := ScoreParams{FeeTargetBIPS: 10_000}
 	leader := rule1(t, p, 3, 4, 1, 10_000)
+	const leaderBlock = 10
 	nearer := rule1(t, p, 3, 4, 1, 10_000-1)
 	farther := rule1(t, p, 3, 4, 1, 40_000)
 	morePayments := rule1(t, p, 4, 4, 1, 1<<32-1)
@@ -237,20 +239,23 @@ func TestScoreOutscores(t *testing.T) {
 		name       string
 		s          Score
 		supersedes bool
+		block      uint64
 		want       bool
 	}{
-		{"a copy on the leader's block", leader, false, false},
-		{"a nearer fee on the leader's block", nearer, false, true},
-		{"a farther fee on the leader's block", farther, false, false},
-		{"more payments on the leader's block", morePayments, false, true},
-		{"a copy against a stale leader", leader, true, true},
-		{"a farther fee against a stale leader", farther, true, true},
-		{"fewer inputs against a stale leader", fewerInputs, true, false},
-		{"more payments against a stale leader", morePayments, true, true},
+		{"an equal score requested in the leader's block", leader, false, leaderBlock, false},
+		{"an equal score requested earlier", leader, false, leaderBlock - 1, true},
+		{"an equal score requested later", leader, false, leaderBlock + 1, false},
+		{"a nearer fee on the leader's block", nearer, false, leaderBlock + 1, true},
+		{"a farther fee requested earlier", farther, false, leaderBlock - 1, false},
+		{"more payments on the leader's block", morePayments, false, leaderBlock + 1, true},
+		{"a copy against a stale leader", leader, true, leaderBlock + 1, true},
+		{"a farther fee against a stale leader", farther, true, leaderBlock + 1, true},
+		{"fewer inputs against a stale leader", fewerInputs, true, leaderBlock - 1, false},
+		{"more payments against a stale leader", morePayments, true, leaderBlock + 1, true},
 	} {
-		assert.Equal(t, tc.want, tc.s.Outscores(leader, tc.supersedes), tc.name)
+		assert.Equal(t, tc.want, tc.s.Outscores(leader, tc.supersedes, tc.block, leaderBlock), tc.name)
 	}
-	assert.Equal(t, 64, FeeScoreBits, "BtcAccounts.FEE_SCORE_BITS")
+	assert.Equal(t, 64, FeeScoreBits, "the contest compares score >> 64 against a stale leader")
 }
 
 // TestScoreBigRoundTrip checks that ScoreFromBig inverts Big across the 96 bits and refuses nil and

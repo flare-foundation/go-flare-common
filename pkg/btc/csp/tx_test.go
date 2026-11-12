@@ -62,7 +62,7 @@ func paying(t *testing.T, values ...int64) csp.Envelope {
 // the number of value outputs in each.
 func TestPaymentGroupsCountsGroupsNotOutputs(t *testing.T) {
 	for _, perGroup := range []int{1, 3} {
-		got, err := batchEnvelope(t, 4, perGroup, true).PaymentGroups()
+		got, err := batchEnvelope(t, 4, perGroup, true).PaymentGroups(csp.KindPayment)
 		require.NoError(t, err)
 		assert.Equal(t, uint32(4), got, "%d outputs per group", perGroup)
 	}
@@ -70,9 +70,9 @@ func TestPaymentGroupsCountsGroupsNotOutputs(t *testing.T) {
 
 // TestPaymentGroupsIgnoresChange checks that a change output does not affect PaymentGroups.
 func TestPaymentGroupsIgnoresChange(t *testing.T) {
-	with, err := batchEnvelope(t, 2, 1, true).PaymentGroups()
+	with, err := batchEnvelope(t, 2, 1, true).PaymentGroups(csp.KindPayment)
 	require.NoError(t, err)
-	without, err := batchEnvelope(t, 2, 1, false).PaymentGroups()
+	without, err := batchEnvelope(t, 2, 1, false).PaymentGroups(csp.KindPayment)
 	require.NoError(t, err)
 	assert.Equal(t, uint32(2), with)
 	assert.Equal(t, with, without)
@@ -83,7 +83,7 @@ func TestPaymentGroupsIgnoresChange(t *testing.T) {
 func TestPaymentGroupsRejectsATruncatedBatch(t *testing.T) {
 	tx := wire.NewMsgTx(3)
 	tx.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20}))
-	_, err := envelopeOf(t, tx).PaymentGroups()
+	_, err := envelopeOf(t, tx).PaymentGroups(csp.KindPayment)
 	assert.ErrorIs(t, err, batch.ErrTooFewOutputs)
 }
 
@@ -95,7 +95,7 @@ func TestPaymentGroupsRefusesAMalformedBatch(t *testing.T) {
 	split.AddTxOut(wire.NewTxOut(batch.P2AValueSat, batch.P2AScript()))
 	split.AddTxOut(wire.NewTxOut(0, batch.NonceScript(42)))
 	split.AddTxOut(wire.NewTxOut(0, []byte{0x6a, 0x01, 0xaa, 0x01, 0xbb})) // two pushes
-	_, err := envelopeOf(t, split).PaymentGroups()
+	_, err := envelopeOf(t, split).PaymentGroups(csp.KindPayment)
 	assert.ErrorIs(t, err, batch.ErrOpReturnNotCanonical)
 
 	early := wire.NewMsgTx(3)
@@ -103,7 +103,7 @@ func TestPaymentGroupsRefusesAMalformedBatch(t *testing.T) {
 	early.AddTxOut(wire.NewTxOut(batch.P2AValueSat, batch.P2AScript()))
 	early.AddTxOut(wire.NewTxOut(0, batch.NonceScript(42)))
 	early.AddTxOut(wire.NewTxOut(1000, []byte{0x00, 0x14}))
-	_, err = envelopeOf(t, early).PaymentGroups()
+	_, err = envelopeOf(t, early).PaymentGroups(csp.KindPayment)
 	assert.ErrorIs(t, err, batch.ErrValueBeforeGroup)
 }
 
@@ -138,16 +138,12 @@ func TestPaymentGroupsSetsAsideANonPaymentsOwnOutputs(t *testing.T) {
 		{"the anchor grammar alone", csp.KindConsolidation, prefixed(), 0},
 	}
 	for _, c := range cases {
-		e := envelopeOf(t, c.tx)
-		e.InstructionKind = c.kind
-		got, err := e.PaymentGroups()
+		got, err := envelopeOf(t, c.tx).PaymentGroups(c.kind)
 		require.NoError(t, err, c.name)
 		assert.Equal(t, c.want, got, c.name)
 	}
 
-	payment := envelopeOf(t, prefixed(change))
-	payment.InstructionKind = csp.KindPayment
-	_, err := payment.PaymentGroups()
+	_, err := envelopeOf(t, prefixed(change)).PaymentGroups(csp.KindPayment)
 	assert.ErrorIs(t, err, batch.ErrValueBeforeGroup, "a payment's value before its first group")
 }
 
@@ -189,4 +185,17 @@ func TestOutputSumRefusesValuesOutsideTheSupply(t *testing.T) {
 func TestInputSum(t *testing.T) {
 	assert.Equal(t, uint64(3_500), csp.Envelope{Inputs: []csp.Input{{ValueSat: 1_000}, {ValueSat: 2_500}}}.InputSum())
 	assert.Zero(t, csp.Envelope{}.InputSum())
+}
+
+// TestOutpointsAreTheTransactions checks that Outpoints returns the transaction's outpoints in input
+// order, and Tx's error for a transaction that does not parse.
+func TestOutpointsAreTheTransactions(t *testing.T) {
+	e := sample()
+	got, err := e.Outpoints()
+	require.NoError(t, err)
+	assert.Equal(t, []wire.OutPoint{prevOut(0), prevOut(1)}, got)
+
+	e.RawUnsignedTx = []byte{0x03}
+	_, err = e.Outpoints()
+	assert.ErrorContains(t, err, "decoding unsigned transaction")
 }

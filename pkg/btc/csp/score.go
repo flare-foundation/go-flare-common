@@ -8,9 +8,10 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/feeref"
 )
 
-// Score is a proposal's rank as the channel compares it: the uint96 score of the attested
-// CspProposalCheck response (ICspProposals.Leader.score, ProposalLeading, ProposalContended). The
-// packing of terms into it is the rule the source's ruleVersion names; ScoreWith packs RuleVersion1.
+// Score is a proposal's rank as the channel compares it: the score of the attested CspProposalCheck
+// response (ICspProposals.Leader.score, ProposalLeading, ProposalContended). The ABI carries it as
+// a uint256 and the channel accepts it up to ICspProposals.MAX_PROPOSAL_SCORE, 96 bits. The packing
+// of terms into it is the rule the source's ruleVersion names; ScoreWith packs RuleVersion1.
 //
 // A Score is comparable and can key a map. Big and ScoreFromBig convert to and from the *big.Int a
 // binding carries.
@@ -19,7 +20,7 @@ type Score struct {
 	lo uint64
 }
 
-// scoreBits is the width of the channel's score.
+// scoreBits is the width of the scores the channel accepts (ICspProposals.MAX_PROPOSAL_SCORE).
 const scoreBits = 96
 
 // RuleVersion1 is the score ruleVersion this package implements; ScoreWith is its packing.
@@ -47,16 +48,17 @@ const (
 // (ConfirmedAttemptScore).
 var MaxScore = Score{hi: 0xFFFFFFFF, lo: ^uint64(0)}
 
-// FeeScoreBits is the number of low score bits that depend on the proposal's fee reference block:
-// the fee term (bits 0–31) and the zero bits 32–63 (BtcAccounts.FEE_SCORE_BITS). Outscores compares
-// a proposal that supersedes the leader's block with the leader only above these bits.
+// FeeScoreBits is the number of low score bits that depend on the proposal's reference block: the
+// fee term (bits 0–31) and the zero bits 32–63. Outscores compares a proposal that supersedes the
+// leader's block with the leader only above these bits.
 const FeeScoreBits = 64
 
-// ErrScoreRange is returned by ScoreFromBig for a value that is negative or does not fit a uint96.
-var ErrScoreRange = errors.New("score does not fit the channel's uint96")
+// ErrScoreRange is returned by ScoreFromBig for a value that is negative or above 96 bits, which
+// the channel refuses (ScoreTooLarge).
+var ErrScoreRange = errors.New("score does not fit the channel's 96 bits")
 
 // ScoreFromBig converts a score as a binding carries it. It returns an error for nil and
-// ErrScoreRange for a value that does not fit a uint96; it never truncates.
+// ErrScoreRange for a value that does not fit 96 bits; it never truncates.
 func ScoreFromBig(b *big.Int) (Score, error) {
 	if b == nil {
 		return Score{}, errors.New("no score")
@@ -98,18 +100,20 @@ func (s Score) Cmp(o Score) int {
 }
 
 // AboveFee returns the score's bits above FeeScoreBits: the payments and improvement terms, which do
-// not depend on the fee reference block.
+// not depend on the reference block.
 func (s Score) AboveFee() uint32 { return s.hi }
 
-// Outscores reports whether s takes the lead from leader as CspProposals._contest decides it. When
-// both name the same fee reference block (supersedes is false), s must be strictly higher, so an
-// equal score leaves the leader in place. When s's block supersedes the leader's stale block, s wins
-// if its AboveFee is not lower than the leader's.
-func (s Score) Outscores(leader Score, supersedes bool) bool {
+// Outscores reports whether s takes the lead from leader as CspProposals._contest decides it.
+// requestBlock and leaderRequestBlock are the Flare blocks of the two proposals' attestation
+// requests (the attested requestBlockNumber). When both name a reference block at the same height
+// (supersedes is false), s must be higher, or equal and requested in an earlier block. When s's
+// block supersedes the leader's stale block, s wins if its AboveFee is not lower than the leader's.
+func (s Score) Outscores(leader Score, supersedes bool, requestBlock, leaderRequestBlock uint64) bool {
 	if supersedes {
 		return s.AboveFee() >= leader.AboveFee()
 	}
-	return s.Cmp(leader) > 0
+	c := s.Cmp(leader)
+	return c > 0 || (c == 0 && requestBlock < leaderRequestBlock)
 }
 
 // String returns the score in decimal, as the chain's events print it.

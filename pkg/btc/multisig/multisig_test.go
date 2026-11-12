@@ -97,8 +97,7 @@ func spendable(t *testing.T, w wallet, valueSat int64) (csp.Envelope, []byte) {
 		Threshold: uint64(w.k), PublicKeys: w.parents,
 		AccountIndex: 0, RawUnsignedTx: buf,
 		Inputs: []csp.Input{{
-			Txid: [32]byte(prev), Vout: 0, ValueSat: uint64(valueSat),
-			Chain: uint8(account.External), Index: 0,
+			ValueSat: uint64(valueSat), Chain: uint8(account.External), Index: 0,
 		}},
 	}, script
 }
@@ -210,8 +209,7 @@ func TestEscrowInputSatisfiesTheScript(t *testing.T) {
 	env := csp.Envelope{
 		Threshold: uint64(w.k), PublicKeys: w.parents, RawUnsignedTx: raw,
 		Inputs: []csp.Input{{
-			Txid: [32]byte(prev), ValueSat: 100_000,
-			Chain: uint8(escrow.TimeoutChain), Index: escrow.TimeoutIndex, EscrowCreatePosition: 7,
+			ValueSat: 100_000, Chain: uint8(escrow.TimeoutChain), Index: escrow.TimeoutIndex, EscrowCreatePosition: 7,
 		}},
 		SpentEscrows: []escrow.Terms{terms},
 	}

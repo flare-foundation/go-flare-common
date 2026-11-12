@@ -34,14 +34,14 @@ var CspMessageArgument abi.Argument
 
 // BtcProposalCommitmentArgument is the ABI argument of the BtcProposalCommitment
 // a Bitcoin CSP proposal commits to. The proposal's chainCommitmentHash is
-// keccak256(abi.encode(commitment, feeReference)), with feeReference encoded as
-// BtcFeeReferenceArgument.
+// keccak256(abi.encode(commitment, blockReference)), with blockReference encoded
+// as BtcBlockReferenceArgument.
 var BtcProposalCommitmentArgument abi.Argument
 
-// BtcFeeReferenceArgument is the ABI argument of the BtcFeeReference a Bitcoin
-// CSP proposal names: the block its fee is judged against and that block's
-// reference rate.
-var BtcFeeReferenceArgument abi.Argument
+// BtcBlockReferenceArgument is the ABI argument of the BtcBlockReference a
+// Bitcoin CSP proposal names: the block its fee and timelocks are judged
+// against, that block's median time past and its reference fee rate.
+var BtcBlockReferenceArgument abi.Argument
 
 // BtcConfirmedAttemptCommitmentArgument is the ABI argument of the
 // BtcConfirmedAttemptCommitment a confirmed-attempt proposal commits to. The
@@ -65,7 +65,7 @@ func init() {
 
 	CspMessageArgument = structArgument(paymentsABI, "cspInstructionMessageStruct")
 	BtcProposalCommitmentArgument = structArgument(paymentsABI, "btcProposalCommitmentStruct")
-	BtcFeeReferenceArgument = structArgument(paymentsABI, "btcFeeReferenceStruct")
+	BtcBlockReferenceArgument = structArgument(paymentsABI, "btcBlockReferenceStruct")
 	BtcConfirmedAttemptCommitmentArgument = structArgument(paymentsABI, "btcConfirmedAttemptCommitmentStruct")
 }
 

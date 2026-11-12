@@ -173,24 +173,9 @@
       {
         "components": [
           {
-            "internalType": "bytes32",
-            "name": "walletId",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "bytes32",
-            "name": "sourceId",
-            "type": "bytes32"
-          },
-          {
             "internalType": "uint32",
             "name": "accountIndex",
             "type": "uint32"
-          },
-          {
-            "internalType": "uint64",
-            "name": "sequencePosition",
-            "type": "uint64"
           },
           {
             "internalType": "uint64",
@@ -198,28 +183,8 @@
             "type": "uint64"
           },
           {
-            "internalType": "enum ICspInstructions.InstructionKind",
-            "name": "instructionKind",
-            "type": "uint8"
-          },
-          {
             "internalType": "uint32",
             "name": "paymentCount",
-            "type": "uint32"
-          },
-          {
-            "internalType": "uint32",
-            "name": "anchorIndex",
-            "type": "uint32"
-          },
-          {
-            "internalType": "uint64",
-            "name": "nonce",
-            "type": "uint64"
-          },
-          {
-            "internalType": "uint32",
-            "name": "attempt",
             "type": "uint32"
           },
           {
@@ -236,12 +201,17 @@
               },
               {
                 "internalType": "uint64",
+                "name": "medianTimePast",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
                 "name": "rateSatPerKvB",
                 "type": "uint64"
               }
             ],
-            "internalType": "struct IBtcParams.BtcFeeReference",
-            "name": "feeReference",
+            "internalType": "struct IBtcParams.BtcBlockReference",
+            "name": "blockReference",
             "type": "tuple"
           },
           {
@@ -251,16 +221,6 @@
           },
           {
             "components": [
-              {
-                "internalType": "bytes32",
-                "name": "txid",
-                "type": "bytes32"
-              },
-              {
-                "internalType": "uint32",
-                "name": "vout",
-                "type": "uint32"
-              },
               {
                 "internalType": "uint64",
                 "name": "valueSat",
@@ -285,11 +245,6 @@
             "internalType": "struct TeeStructs.BtcInput[]",
             "name": "inputs",
             "type": "tuple[]"
-          },
-          {
-            "internalType": "address",
-            "name": "proposerAddress",
-            "type": "address"
           },
           {
             "components": [
@@ -344,11 +299,6 @@
             "internalType": "uint64",
             "name": "threshold",
             "type": "uint64"
-          },
-          {
-            "internalType": "bytes32",
-            "name": "accountHash",
-            "type": "bytes32"
           }
         ],
         "internalType": "struct TeeStructs.BtcEnvelope",
@@ -395,16 +345,6 @@
     "inputs": [
       {
         "components": [
-          {
-            "internalType": "bytes32",
-            "name": "txid",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "uint32",
-            "name": "vout",
-            "type": "uint32"
-          },
           {
             "internalType": "uint64",
             "name": "valueSat",
