@@ -113,34 +113,9 @@
             "type": "bytes32"
           },
           {
-            "internalType": "bytes32",
-            "name": "walletId",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "bytes32",
-            "name": "sourceId",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "uint32",
-            "name": "accountIndex",
-            "type": "uint32"
-          },
-          {
-            "internalType": "uint64",
-            "name": "sequencePosition",
-            "type": "uint64"
-          },
-          {
             "internalType": "uint64",
             "name": "eligibleGeneration",
             "type": "uint64"
-          },
-          {
-            "internalType": "uint32",
-            "name": "attempt",
-            "type": "uint32"
           },
           {
             "internalType": "uint32",
@@ -151,11 +126,6 @@
             "internalType": "bytes32",
             "name": "txid",
             "type": "bytes32"
-          },
-          {
-            "internalType": "address",
-            "name": "proposerAddress",
-            "type": "address"
           }
         ],
         "internalType": "struct TeeStructs.BtcConfirmedAttempt",

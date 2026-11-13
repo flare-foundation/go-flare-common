@@ -18,15 +18,14 @@ import (
 var ConfirmedAttemptTag = crypto.Keccak256Hash([]byte("BtcConfirmedAttempt"))
 
 // ConfirmedAttemptScore returns the score a confirmed-attempt proposal is attested with, 2^96 - 1,
-// the largest value a score holds. The channel ranks a confirmed-attempt proposal above every
-// ordinary proposal regardless of score, and the maximum agrees with that ranking. Each call returns
-// a new value.
+// the largest score the channel accepts (ICspProposals.MAX_PROPOSAL_SCORE). A confirmed-attempt
+// proposal enters no contest, and the maximum agrees with that. Each call returns a new value.
 func ConfirmedAttemptScore() *big.Int {
 	return new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 96), big.NewInt(1))
 }
 
-// confirmedAttemptWords is the encoding's length in words: ten static fields.
-const confirmedAttemptWords = 10
+// confirmedAttemptWords is the encoding's length in words: four static fields.
+const confirmedAttemptWords = 4
 
 // ConfirmedAttemptLen is the byte length of an encoded ConfirmedAttempt.
 const ConfirmedAttemptLen = confirmedAttemptWords * 32
@@ -36,13 +35,15 @@ const ConfirmedAttemptLen = confirmedAttemptWords * 32
 var ErrConfirmedAttempt = errors.New("the package is a confirmed-attempt proposal, not a transaction envelope")
 
 // ConfirmedAttempt is the confirmed-attempt proposal, TeeStructs.BtcConfirmedAttempt as generated
-// from the struct ABI. It proposes no transaction: it states that attempt ConfirmedAttempt of the
-// instruction at SequencePosition, settled before a reissue opened Attempt, is on Bitcoin as Txid.
-// Its encoding is ten static words opening with ConfirmedAttemptTag, so Decode refuses it and
-// SplitPackage reports ErrConfirmedAttempt for its package.
+// from the struct ABI. It proposes no transaction: it states that an earlier, settled attempt of the
+// instruction the CspProposalCheck request names is on Bitcoin. The account, the instruction and its
+// open attempt are the request's, and the proposer is the package's signer. Its encoding is four
+// static words opening with ConfirmedAttemptTag, so Decode refuses it and SplitPackage reports
+// ErrConfirmedAttempt for its package.
 //
 //   - Tag is always ConfirmedAttemptTag.
-//   - Attempt is the open attempt the eligibility pointer names, the one the reissue opened.
+//   - EligibleGeneration is the eligibility generation of the open attempt. A generation names one
+//     attempt of the account and never repeats, so it ties the package to the request.
 //   - ConfirmedAttempt is the earlier, settled attempt whose transaction is on Bitcoin.
 //   - Txid is that attempt's transaction id as the channel recorded it at the attempt's settlement,
 //     in internal byte order.
@@ -51,32 +52,20 @@ type ConfirmedAttempt tee.TeeStructsBtcConfirmedAttempt
 // confirmedAttemptArgument is the generated BtcConfirmedAttempt's ABI type.
 var confirmedAttemptArgument = tee.StructArg[tee.BtcConfirmedAttempt]
 
-// Validate returns an error unless Tag is ConfirmedAttemptTag, SequencePosition is nonzero,
-// ConfirmedAttempt is less than Attempt, and Txid and ProposerAddress are nonzero. Encode calls it.
+// Validate returns an error unless Tag is ConfirmedAttemptTag and Txid is nonzero. Whether
+// ConfirmedAttempt precedes the open attempt is checked against the request. Encode calls it.
 func (c ConfirmedAttempt) Validate() error {
 	if c.Tag != ConfirmedAttemptTag {
 		return errors.New(`tag is not keccak256("BtcConfirmedAttempt")`)
 	}
-	if c.SequencePosition == 0 {
-		return errors.New("sequence position 0 names no instruction; positions start at 1")
-	}
-	if c.Attempt == 0 {
-		return errors.New("attempt 0 is never open behind a reissue")
-	}
-	if c.ConfirmedAttempt >= c.Attempt {
-		return fmt.Errorf("confirmed attempt %d does not precede the open attempt %d", c.ConfirmedAttempt, c.Attempt)
-	}
 	if c.Txid == ([32]byte{}) {
 		return errors.New("txid is zero")
-	}
-	if c.ProposerAddress == (common.Address{}) {
-		return errors.New("proposer address is zero")
 	}
 	return nil
 }
 
 // Encode validates the proposal and returns its canonical encoding, abi.encode(BtcConfirmedAttempt):
-// ten static words, ConfirmedAttemptTag first.
+// four static words, ConfirmedAttemptTag first.
 func (c ConfirmedAttempt) Encode() ([]byte, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
@@ -168,14 +157,13 @@ func SplitConfirmedAttemptPackage(raw []byte) (ConfirmedAttempt, []byte, error) 
 	return c, raw[ConfirmedAttemptLen:], nil
 }
 
-// Signer recovers the address that signed Hash(chainID) with signature and returns an error unless
-// it is ProposerAddress.
+// Signer recovers the address that signed Hash(chainID) with signature: the proposal's proposer.
 func (c ConfirmedAttempt) Signer(signature []byte, chainID uint64) (common.Address, error) {
 	h, err := c.Hash(chainID)
 	if err != nil {
 		return common.Address{}, err
 	}
-	return signedBy(h, signature, c.ProposerAddress)
+	return recoverProposer(h, signature)
 }
 
 // BtcConfirmedAttemptCommitment is what a confirmed-attempt proposal commits to on the channel, the

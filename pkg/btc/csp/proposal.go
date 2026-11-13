@@ -29,14 +29,11 @@ func pack(encoded, signature []byte) ([]byte, error) {
 	return append(encoded, signature...), nil
 }
 
-// signedBy recovers the signer of a proposal hash and returns an error unless it is proposer.
-func signedBy(hash common.Hash, signature []byte, proposer common.Address) (common.Address, error) {
+// recoverProposer recovers the address that signed a proposal hash.
+func recoverProposer(hash common.Hash, signature []byte) (common.Address, error) {
 	signer, err := signatureSigner(hash[:], signature)
 	if err != nil {
 		return common.Address{}, fmt.Errorf("recovering the proposer signature: %w", err)
-	}
-	if signer != proposer {
-		return common.Address{}, fmt.Errorf("proposal signed by %s but names %s as its proposer", signer, proposer)
 	}
 	return signer, nil
 }

@@ -279,7 +279,6 @@ func TestEnvelopeHashIgnoresTheSignature(t *testing.T) {
 	}
 
 	c := confirmedSample()
-	c.ProposerAddress = proposer
 	confirmed, err := c.Encode()
 	require.NoError(t, err)
 	got, err := csp.EnvelopeHash(signConfirmed(t, c))

@@ -297,11 +297,7 @@ func (e Envelope) Signer(signature []byte, chainID uint64) (common.Address, erro
 	if err != nil {
 		return common.Address{}, err
 	}
-	signer, err := signatureSigner(h[:], signature)
-	if err != nil {
-		return common.Address{}, fmt.Errorf("recovering the proposer signature: %w", err)
-	}
-	return signer, nil
+	return recoverProposer(h, signature)
 }
 
 // Decode parses an envelope from its ABI encoding. Only the canonical encoding is accepted: the
