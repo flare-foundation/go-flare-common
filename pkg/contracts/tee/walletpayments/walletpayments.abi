@@ -61,6 +61,11 @@
   },
   {
     "inputs": [],
+    "name": "AttemptAlreadyConfirmed",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "AttemptCountMismatch",
     "type": "error"
   },
@@ -946,6 +951,49 @@
       }
     ],
     "name": "AccountProposersSet",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "walletId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "accountHash",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint64",
+        "name": "sequencePosition",
+        "type": "uint64"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint32",
+        "name": "attempt",
+        "type": "uint32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64[]",
+        "name": "nullifiedPaymentIds",
+        "type": "uint64[]"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint128",
+        "name": "maxFee",
+        "type": "uint128"
+      }
+    ],
+    "name": "AttemptReplaced",
     "type": "event"
   },
   {
@@ -4696,6 +4744,160 @@
         "internalType": "struct WalletAccount",
         "name": "_account",
         "type": "tuple"
+      }
+    ],
+    "name": "getBtcEligibleState",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint64",
+            "name": "sequencePosition",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint32",
+            "name": "attempt",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "generation",
+            "type": "uint64"
+          }
+        ],
+        "internalType": "struct ICspInstructions.Eligible",
+        "name": "_eligible",
+        "type": "tuple"
+      },
+      {
+        "components": [
+          {
+            "internalType": "enum ICspInstructions.InstructionKind",
+            "name": "kind",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint32",
+            "name": "lane",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "emittedAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "fromPaymentId",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "toPaymentId",
+            "type": "uint64"
+          },
+          {
+            "internalType": "bool",
+            "name": "settled",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "nullified",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "nullifiedBeforeSettlement",
+            "type": "bool"
+          }
+        ],
+        "internalType": "struct ICspInstructions.InstructionRecord",
+        "name": "_instruction",
+        "type": "tuple"
+      },
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "packageHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "chainCommitmentHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "address",
+            "name": "proposer",
+            "type": "address"
+          },
+          {
+            "internalType": "uint64",
+            "name": "settledAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint256",
+            "name": "maxFee",
+            "type": "uint256"
+          }
+        ],
+        "internalType": "struct ICspInstructions.Attempt[]",
+        "name": "_attempts",
+        "type": "tuple[]"
+      },
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "txid",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "nextAnchorTxid",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint32",
+            "name": "nextAnchorVout",
+            "type": "uint32"
+          }
+        ],
+        "internalType": "struct IBtcAccounts.BtcAttemptCommitment[]",
+        "name": "_commitments",
+        "type": "tuple[]"
+      },
+      {
+        "internalType": "uint64",
+        "name": "_nonce",
+        "type": "uint64"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
       },
       {
         "internalType": "uint64",
@@ -4766,6 +4968,199 @@
       {
         "internalType": "uint64",
         "name": "_nonce",
+        "type": "uint64"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      }
+    ],
+    "name": "getBtcLaneStates",
+    "outputs": [
+      {
+        "components": [
+          {
+            "components": [
+              {
+                "internalType": "bytes32",
+                "name": "genesisTxid",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint32",
+                "name": "genesisVout",
+                "type": "uint32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "nextNonce",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct IBtcAccounts.BtcAnchor",
+            "name": "anchor",
+            "type": "tuple"
+          },
+          {
+            "components": [
+              {
+                "internalType": "bool",
+                "name": "used",
+                "type": "bool"
+              },
+              {
+                "internalType": "uint64",
+                "name": "sequencePosition",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct ICspInstructions.LaneUse",
+            "name": "lastSettled",
+            "type": "tuple"
+          },
+          {
+            "internalType": "uint64",
+            "name": "unconfirmed",
+            "type": "uint64"
+          },
+          {
+            "components": [
+              {
+                "internalType": "enum ICspInstructions.InstructionKind",
+                "name": "kind",
+                "type": "uint8"
+              },
+              {
+                "internalType": "uint32",
+                "name": "lane",
+                "type": "uint32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "emittedAt",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "fromPaymentId",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "toPaymentId",
+                "type": "uint64"
+              },
+              {
+                "internalType": "bool",
+                "name": "settled",
+                "type": "bool"
+              },
+              {
+                "internalType": "bool",
+                "name": "nullified",
+                "type": "bool"
+              },
+              {
+                "internalType": "bool",
+                "name": "nullifiedBeforeSettlement",
+                "type": "bool"
+              }
+            ],
+            "internalType": "struct ICspInstructions.InstructionRecord",
+            "name": "instruction",
+            "type": "tuple"
+          },
+          {
+            "internalType": "uint64",
+            "name": "nonce",
+            "type": "uint64"
+          },
+          {
+            "components": [
+              {
+                "internalType": "bytes32",
+                "name": "packageHash",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "chainCommitmentHash",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "address",
+                "name": "proposer",
+                "type": "address"
+              },
+              {
+                "internalType": "uint64",
+                "name": "settledAt",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint256",
+                "name": "maxFee",
+                "type": "uint256"
+              }
+            ],
+            "internalType": "struct ICspInstructions.Attempt[]",
+            "name": "attempts",
+            "type": "tuple[]"
+          },
+          {
+            "components": [
+              {
+                "internalType": "bytes32",
+                "name": "txid",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "nextAnchorTxid",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint32",
+                "name": "nextAnchorVout",
+                "type": "uint32"
+              }
+            ],
+            "internalType": "struct IBtcAccounts.BtcAttemptCommitment[]",
+            "name": "commitments",
+            "type": "tuple[]"
+          }
+        ],
+        "internalType": "struct IBtcAccountStates.BtcLaneState[]",
+        "name": "_lanes",
+        "type": "tuple[]"
+      },
+      {
+        "internalType": "uint64",
+        "name": "_nextUnconfirmedPosition",
+        "type": "uint64"
+      },
+      {
+        "internalType": "uint64",
+        "name": "_nextSequencePosition",
         "type": "uint64"
       }
     ],
@@ -6062,6 +6457,84 @@
         "internalType": "bytes32",
         "name": "_paymentHash",
         "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      },
+      {
+        "internalType": "uint32",
+        "name": "_maxCount",
+        "type": "uint32"
+      }
+    ],
+    "name": "getPendingPayments",
+    "outputs": [
+      {
+        "internalType": "uint64",
+        "name": "_nextUnconsumedPaymentId",
+        "type": "uint64"
+      },
+      {
+        "internalType": "uint64",
+        "name": "_nextPaymentId",
+        "type": "uint64"
+      },
+      {
+        "components": [
+          {
+            "internalType": "string",
+            "name": "recipientAddress",
+            "type": "string"
+          },
+          {
+            "internalType": "bytes",
+            "name": "tokenId",
+            "type": "bytes"
+          },
+          {
+            "internalType": "uint128",
+            "name": "amount",
+            "type": "uint128"
+          },
+          {
+            "internalType": "uint128",
+            "name": "maxFee",
+            "type": "uint128"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "paymentReference",
+            "type": "bytes32"
+          }
+        ],
+        "internalType": "struct ICspQueue.QueuedPayment[]",
+        "name": "_payments",
+        "type": "tuple[]"
+      },
+      {
+        "internalType": "uint64[]",
+        "name": "_nullifiedPaymentIds",
+        "type": "uint64[]"
       }
     ],
     "stateMutability": "view",
