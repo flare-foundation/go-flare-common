@@ -1270,14 +1270,14 @@
             "type": "uint8"
           },
           {
-            "internalType": "uint16",
+            "internalType": "uint8",
             "name": "feeReferenceWindowBlocks",
-            "type": "uint16"
+            "type": "uint8"
           },
           {
-            "internalType": "uint16",
+            "internalType": "uint8",
             "name": "blockReferenceMaxAgeBlocks",
-            "type": "uint16"
+            "type": "uint8"
           },
           {
             "internalType": "uint32",
@@ -4210,6 +4210,37 @@
     "type": "function"
   },
   {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      }
+    ],
+    "name": "getAccountRegistrationBlock",
+    "outputs": [
+      {
+        "internalType": "uint64",
+        "name": "_registrationBlock",
+        "type": "uint64"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [],
     "name": "getAddressUpdater",
     "outputs": [
@@ -4392,9 +4423,9 @@
             "type": "uint64"
           },
           {
-            "internalType": "uint256",
+            "internalType": "uint128",
             "name": "maxFee",
-            "type": "uint256"
+            "type": "uint128"
           }
         ],
         "internalType": "struct ICspInstructions.Attempt[]",
@@ -4539,9 +4570,9 @@
             "type": "uint64"
           },
           {
-            "internalType": "uint256",
+            "internalType": "uint128",
             "name": "maxFee",
-            "type": "uint256"
+            "type": "uint128"
           }
         ],
         "internalType": "struct ICspInstructions.Attempt[]",
@@ -4683,14 +4714,14 @@
             "type": "uint8"
           },
           {
-            "internalType": "uint16",
+            "internalType": "uint8",
             "name": "feeReferenceWindowBlocks",
-            "type": "uint16"
+            "type": "uint8"
           },
           {
-            "internalType": "uint16",
+            "internalType": "uint8",
             "name": "blockReferenceMaxAgeBlocks",
-            "type": "uint16"
+            "type": "uint8"
           },
           {
             "internalType": "uint32",
@@ -4840,9 +4871,9 @@
             "type": "uint64"
           },
           {
-            "internalType": "uint256",
+            "internalType": "uint128",
             "name": "maxFee",
-            "type": "uint256"
+            "type": "uint128"
           }
         ],
         "internalType": "struct ICspInstructions.Attempt[]",
@@ -5117,9 +5148,9 @@
                 "type": "uint64"
               },
               {
-                "internalType": "uint256",
+                "internalType": "uint128",
                 "name": "maxFee",
-                "type": "uint256"
+                "type": "uint128"
               }
             ],
             "internalType": "struct ICspInstructions.Attempt[]",
@@ -5367,14 +5398,14 @@
             "type": "uint8"
           },
           {
-            "internalType": "uint16",
+            "internalType": "uint8",
             "name": "feeReferenceWindowBlocks",
-            "type": "uint16"
+            "type": "uint8"
           },
           {
-            "internalType": "uint16",
+            "internalType": "uint8",
             "name": "blockReferenceMaxAgeBlocks",
-            "type": "uint16"
+            "type": "uint8"
           },
           {
             "internalType": "uint32",
@@ -8397,14 +8428,14 @@
             "type": "uint8"
           },
           {
-            "internalType": "uint16",
+            "internalType": "uint8",
             "name": "feeReferenceWindowBlocks",
-            "type": "uint16"
+            "type": "uint8"
           },
           {
-            "internalType": "uint16",
+            "internalType": "uint8",
             "name": "blockReferenceMaxAgeBlocks",
-            "type": "uint16"
+            "type": "uint8"
           },
           {
             "internalType": "uint32",

@@ -52,10 +52,6 @@ func TestEveryRegisteredTypeEncodes(t *testing.T) {
 			IWalletDepositRequestBody{},
 			IWalletDepositResponseBody{Amount: big.NewInt(0)},
 		},
-		BtcWalletAddress: {
-			IBtcWalletAddressRequestBody{},
-			IBtcWalletAddressResponseBody{},
-		},
 		WalletOperationStatus: {
 			IWalletOperationStatusRequestBody{},
 			IWalletOperationStatusResponseBody{Amount: big.NewInt(0), TransactionFee: big.NewInt(0)},

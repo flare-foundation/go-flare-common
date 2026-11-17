@@ -35,7 +35,6 @@ const (
 	BtcAccountConfigured         AttestationType = "BtcAccountConfigured"
 	CspProposalCheck             AttestationType = "CspProposalCheck"
 	WalletDeposit                AttestationType = "WalletDeposit"
-	BtcWalletAddress             AttestationType = "BtcWalletAddress"
 	WalletOperationStatus        AttestationType = "WalletOperationStatus"
 	BtcBlockReference            AttestationType = "BtcBlockReference"
 )
@@ -68,7 +67,6 @@ var attestationTypes = []AttestationType{
 	BtcAccountConfigured,
 	CspProposalCheck,
 	WalletDeposit,
-	BtcWalletAddress,
 	WalletOperationStatus,
 	BtcBlockReference,
 }
@@ -83,7 +81,6 @@ var attestationTypeMethods = []string{
 	"btcAccountConfigured",
 	"cspProposalCheck",
 	"walletDeposit",
-	"btcWalletAddress",
 	"walletOperationStatus",
 	"btcBlockReference",
 }
