@@ -23,29 +23,11 @@ var methods = []string{
 	"xrpEscrowCreateMessageStruct",
 }
 
-// MessageArguments maps each command of the account-based payment model to the
-// ABI argument of the message emitted with it.
 var MessageArguments map[op.Command]abi.Argument
 
-// CspMessageArgument is the ABI argument of the CspInstructionMessage that CSP
-// settlement emits with every command it dispatches. It is not in
-// MessageArguments, where the same commands map to account-based messages.
 var CspMessageArgument abi.Argument
-
-// BtcProposalCommitmentArgument is the ABI argument of the BtcProposalCommitment
-// a Bitcoin CSP proposal commits to. The proposal's chainCommitmentHash is
-// keccak256(abi.encode(commitment, blockReference)), with blockReference encoded
-// as BtcBlockReferenceArgument.
 var BtcProposalCommitmentArgument abi.Argument
-
-// BtcBlockReferenceArgument is the ABI argument of the BtcBlockReference a
-// Bitcoin CSP proposal names: the block its fee and timelocks are judged
-// against, that block's median time past and its reference fee rate.
 var BtcBlockReferenceArgument abi.Argument
-
-// BtcConfirmedAttemptCommitmentArgument is the ABI argument of the
-// BtcConfirmedAttemptCommitment a confirmed-attempt proposal commits to. The
-// proposal's chainCommitmentHash is keccak256(abi.encode(commitment)).
 var BtcConfirmedAttemptCommitmentArgument abi.Argument
 
 func init() {

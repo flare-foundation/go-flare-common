@@ -9,16 +9,12 @@ import (
 type Struct string
 
 const (
-	Instruction      Struct = "instruction"
-	Attestation      Struct = "attestation"
-	VoteSequenceInit Struct = "voteSequenceInit"
-	VoteSequenceNext Struct = "voteSequenceNext"
-	VoteReceipt      Struct = "voteReceipt"
-	// BtcEnvelope is the Bitcoin CSP proposal envelope, which a signer
-	// receives in Instruction.additionalFixedMessage.
-	BtcEnvelope Struct = "btcEnvelope"
-	// BtcConfirmedAttempt is the Bitcoin confirmed-attempt proposal, a
-	// proposal that releases a reset whose original attempt is on Bitcoin.
+	Instruction         Struct = "instruction"
+	Attestation         Struct = "attestation"
+	VoteSequenceInit    Struct = "voteSequenceInit"
+	VoteSequenceNext    Struct = "voteSequenceNext"
+	VoteReceipt         Struct = "voteReceipt"
+	BtcEnvelope         Struct = "btcEnvelope"
 	BtcConfirmedAttempt Struct = "btcConfirmedAttempt"
 )
 
