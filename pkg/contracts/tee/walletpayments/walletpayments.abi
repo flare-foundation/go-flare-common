@@ -527,6 +527,33 @@
   },
   {
     "inputs": [],
+    "name": "ProposerAddressZero",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "proposer",
+        "type": "address"
+      }
+    ],
+    "name": "ProposerAlreadyListed",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "proposer",
+        "type": "address"
+      }
+    ],
+    "name": "ProposerNotListed",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "ProposerNotWhitelisted",
     "type": "error"
   },
@@ -1489,6 +1516,44 @@
       }
     ],
     "name": "CustodianInstructionIssued",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "sourceId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "address[]",
+        "name": "proposers",
+        "type": "address[]"
+      }
+    ],
+    "name": "DefaultProposersAdded",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "sourceId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "address[]",
+        "name": "proposers",
+        "type": "address[]"
+      }
+    ],
+    "name": "DefaultProposersRemoved",
     "type": "event"
   },
   {
@@ -2999,6 +3064,24 @@
       }
     ],
     "name": "addBtcAccount",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "_sourceId",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "address[]",
+        "name": "_proposers",
+        "type": "address[]"
+      }
+    ],
+    "name": "addDefaultProposers",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -5626,6 +5709,25 @@
     "inputs": [
       {
         "internalType": "bytes32",
+        "name": "_sourceId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "getDefaultProposers",
+    "outputs": [
+      {
+        "internalType": "address[]",
+        "name": "_proposers",
+        "type": "address[]"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
         "name": "_projectId",
         "type": "bytes32"
       },
@@ -5646,6 +5748,37 @@
         "internalType": "bytes",
         "name": "_feeSchedule",
         "type": "bytes"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      }
+    ],
+    "name": "getEffectiveProposers",
+    "outputs": [
+      {
+        "internalType": "address[]",
+        "name": "_proposers",
+        "type": "address[]"
       }
     ],
     "stateMutability": "view",
@@ -7981,6 +8114,24 @@
       }
     ],
     "name": "removeAccountProposers",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "_sourceId",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "address[]",
+        "name": "_proposers",
+        "type": "address[]"
+      }
+    ],
+    "name": "removeDefaultProposers",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
