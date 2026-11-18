@@ -20,19 +20,19 @@ var (
 func withPrefix(nonce uint64, more ...batch.Output) []batch.Output {
 	return append([]batch.Output{
 		{PkScript: testAnchorScript, Value: account.MinAnchorValueSat},
-		{PkScript: batch.P2AScript(), Value: batch.P2AValueSat},
+		{PkScript: batch.P2AScript(), Value: batch.P2AValue(batch.MinDustRelayFeeSatPerKvB)},
 		{PkScript: batch.NonceScript(nonce), Value: 0},
 	}, more...)
 }
 
 // TestCheckPrefix checks that CheckPrefix accepts the batch prefix, a fee-bump output below
-// P2AValueSat included, and refuses each way of breaking it with ErrPrefix and, where the batch
+// P2AValue(rate) included, and refuses each way of breaking it with ErrPrefix and, where the batch
 // package refused the outputs, its error.
 func TestCheckPrefix(t *testing.T) {
-	require.NoError(t, csp.CheckPrefix(withPrefix(7), testAnchorScript, 7))
+	require.NoError(t, csp.CheckPrefix(withPrefix(7), testAnchorScript, 7, batch.MinDustRelayFeeSatPerKvB))
 	lowFeeBump := withPrefix(7)
 	lowFeeBump[1].Value = 0
-	require.NoError(t, csp.CheckPrefix(lowFeeBump, testAnchorScript, 7))
+	require.NoError(t, csp.CheckPrefix(lowFeeBump, testAnchorScript, 7, batch.MinDustRelayFeeSatPerKvB))
 
 	for name, c := range map[string]struct {
 		edit   func([]batch.Output) []batch.Output
@@ -58,7 +58,7 @@ func TestCheckPrefix(t *testing.T) {
 		if c.anchor != nil {
 			anchor = c.anchor
 		}
-		err := csp.CheckPrefix(c.edit(withPrefix(7)), anchor, 7)
+		err := csp.CheckPrefix(c.edit(withPrefix(7)), anchor, 7, batch.MinDustRelayFeeSatPerKvB)
 		require.ErrorIs(t, err, csp.ErrPrefix, name)
 		if c.want != nil {
 			require.ErrorIs(t, err, c.want, name)

@@ -28,9 +28,10 @@ const (
 	// PrefixOutputs is the number of outputs before the payment groups: [0] the next anchor,
 	// [1] the P2A fee-bump output and [2] the nonce OP_RETURN.
 	PrefixOutputs = 3
-	// P2AValueSat is the most the P2A fee-bump output may hold, in satoshis, and the value a batch
-	// gives it. The output is keyless, so anyone may take what it holds.
-	P2AValueSat = 330
+	// P2AMarginSat is the safety margin, in satoshis, P2AValue keeps above the P2A dust threshold,
+	// so output[1] stays relayable on a relay node whose own dustrelayfee is a little above the
+	// on-chain dustRelayFeeSatPerKvB. At the default rate P2AValue is 330 (240 dust + 90).
+	P2AMarginSat = 90
 	// feeBumpOutputIndex is the index of the P2A fee-bump output.
 	feeBumpOutputIndex = 1
 	// nonceOutputIndex is the index of the nonce OP_RETURN.
@@ -47,6 +48,15 @@ var flrPrefix = []byte{0x46, 0x4C, 0x52, 0x00}
 // keyless output anyone can spend to fee-bump the batch.
 func P2AScript() []byte {
 	return []byte{txscript.OP_1, txscript.OP_DATA_2, 0x4e, 0x73}
+}
+
+// P2AValue returns the value, in satoshis, output[1] holds: the P2A dust threshold at the live dust
+// relay fee plus P2AMarginSat. The proposer builds output[1] with it, CheckFeeBump caps output[1] at
+// it, and the fee accounting counts it, so the value tracks the on-chain
+// BtcConsensusParams.dustRelayFeeSatPerKvB rather than a hardcoded constant. At the default
+// (minimum) rate it is 330 (240 dust + 90 margin).
+func P2AValue(dustRelayFeeSatPerKvB uint16) int64 {
+	return DustThreshold(P2AScript(), dustRelayFeeSatPerKvB) + P2AMarginSat
 }
 
 // NonceScript returns the nonce OP_RETURN of output [2]: OP_RETURN <FLR\0 ‖ nonce>, with the
@@ -66,8 +76,8 @@ func ReferenceScript(reference [32]byte) []byte {
 var (
 	// ErrTooFewOutputs is returned when there are fewer than PrefixOutputs outputs.
 	ErrTooFewOutputs = errors.New("transaction has fewer than the 3 prefix outputs")
-	// ErrFeeBumpOutput is returned when output [1] does not pay P2AScript or holds a value
-	// outside [0, P2AValueSat].
+	// ErrFeeBumpOutput is returned when output [1] does not pay P2AScript or holds a value outside
+	// [0, P2AValue(dustRelayFeeSatPerKvB)].
 	ErrFeeBumpOutput = errors.New("output[1] is not the P2A fee-bump output")
 	// ErrNonceOpReturn is returned when output [2] is not a canonical
 	// OP_RETURN <FLR\0><uint64 nonce>.
@@ -113,9 +123,10 @@ func FromMsgTx(tx *wire.MsgTx) []Output {
 }
 
 // CheckFeeBump checks output [1], the fee-bump output: it must pay P2AScript and hold at most
-// P2AValueSat satoshis. It returns ErrTooFewOutputs for fewer than PrefixOutputs outputs and
-// ErrFeeBumpOutput, wrapped with the reason, when output [1] is not the fee-bump output.
-func CheckFeeBump(outputs []Output) error {
+// P2AValue(dustRelayFeeSatPerKvB) satoshis. It returns ErrTooFewOutputs for fewer than
+// PrefixOutputs outputs and ErrFeeBumpOutput, wrapped with the reason, when output [1] is not the
+// fee-bump output.
+func CheckFeeBump(outputs []Output, dustRelayFeeSatPerKvB uint16) error {
 	if len(outputs) < PrefixOutputs {
 		return ErrTooFewOutputs
 	}
@@ -123,8 +134,8 @@ func CheckFeeBump(outputs []Output) error {
 	if !bytes.Equal(out.PkScript, P2AScript()) {
 		return fmt.Errorf("%w: it does not pay the P2A script", ErrFeeBumpOutput)
 	}
-	if out.Value < 0 || out.Value > P2AValueSat {
-		return fmt.Errorf("%w: it holds %d sat, outside [0, %d]", ErrFeeBumpOutput, out.Value, P2AValueSat)
+	if maxValue := P2AValue(dustRelayFeeSatPerKvB); out.Value < 0 || out.Value > maxValue {
+		return fmt.Errorf("%w: it holds %d sat, outside [0, %d]", ErrFeeBumpOutput, out.Value, maxValue)
 	}
 	return nil
 }

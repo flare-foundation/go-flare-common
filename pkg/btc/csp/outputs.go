@@ -20,9 +20,10 @@ var (
 
 // CheckPrefix checks the three outputs every batch opens with: output [0] re-creates the anchor,
 // paying anchorScript exactly account.MinAnchorValueSat; output [1] is the fee-bump output
-// (batch.CheckFeeBump); and output [2] is the nonce OP_RETURN carrying nonce. It returns ErrPrefix,
-// wrapped with the reason and, when the batch package refused the outputs, with its error too.
-func CheckPrefix(outputs []batch.Output, anchorScript []byte, nonce uint64) error {
+// (batch.CheckFeeBump), capped at batch.P2AValue(dustRelayFeeSatPerKvB); and output [2] is the nonce
+// OP_RETURN carrying nonce. It returns ErrPrefix, wrapped with the reason and, when the batch package
+// refused the outputs, with its error too.
+func CheckPrefix(outputs []batch.Output, anchorScript []byte, nonce uint64, dustRelayFeeSatPerKvB uint16) error {
 	if len(anchorScript) == 0 {
 		return fmt.Errorf("%w: no anchor script to check output[0] against", ErrPrefix)
 	}
@@ -35,7 +36,7 @@ func CheckPrefix(outputs []batch.Output, anchorScript []byte, nonce uint64) erro
 	if outputs[0].Value != account.MinAnchorValueSat {
 		return fmt.Errorf("%w: output[0] holds %d sat; the anchor value is %d", ErrPrefix, outputs[0].Value, account.MinAnchorValueSat)
 	}
-	if err := batch.CheckFeeBump(outputs); err != nil {
+	if err := batch.CheckFeeBump(outputs, dustRelayFeeSatPerKvB); err != nil {
 		return fmt.Errorf("%w: %w", ErrPrefix, err)
 	}
 	got, err := batch.ParseNonce(outputs)
