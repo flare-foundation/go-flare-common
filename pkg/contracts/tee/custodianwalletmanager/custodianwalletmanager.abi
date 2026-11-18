@@ -910,57 +910,6 @@
         "type": "bytes32"
       }
     ],
-    "name": "getWallet",
-    "outputs": [
-      {
-        "components": [
-          {
-            "internalType": "address",
-            "name": "owner",
-            "type": "address"
-          },
-          {
-            "internalType": "bytes32",
-            "name": "keyType",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "bytes32",
-            "name": "signingAlgo",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "enum IWalletManager.WalletStatus",
-            "name": "status",
-            "type": "uint8"
-          },
-          {
-            "internalType": "uint64",
-            "name": "multisigThreshold",
-            "type": "uint64"
-          },
-          {
-            "internalType": "uint64",
-            "name": "keyCount",
-            "type": "uint64"
-          }
-        ],
-        "internalType": "struct ICustodianWallets.Wallet",
-        "name": "_wallet",
-        "type": "tuple"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "bytes32",
-        "name": "_walletId",
-        "type": "bytes32"
-      }
-    ],
     "name": "getWalletKeyType",
     "outputs": [
       {
