@@ -10,11 +10,21 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/tee/verify"
 )
 
-// TestRequestJSON checks the request's field names.
+// TestRequestJSON checks the request's field names. InstructionID, BlockNumber and Timestamp are
+// not omitted when zero, so a request always carries them.
 func TestRequestJSON(t *testing.T) {
-	b, err := json.Marshal(verify.Request{AttestationType: common.Hash{1}, SourceID: common.Hash{2}, RequestBody: []byte{3}})
+	b, err := json.Marshal(verify.Request{
+		AttestationType: common.Hash{1}, SourceID: common.Hash{2}, RequestBody: []byte{3},
+		InstructionID: common.Hash{4}, BlockNumber: 5, Timestamp: 6,
+	})
 	require.NoError(t, err)
-	require.JSONEq(t, `{"attestationType":"`+common.Hash{1}.Hex()+`","sourceId":"`+common.Hash{2}.Hex()+`","requestBody":"0x03"}`, string(b))
+	require.JSONEq(t, `{"attestationType":"`+common.Hash{1}.Hex()+`","sourceId":"`+common.Hash{2}.Hex()+`","requestBody":"0x03",
+		"instructionId":"`+common.Hash{4}.Hex()+`","blockNumber":5,"timestamp":6}`, string(b))
+
+	b, err = json.Marshal(verify.Request{AttestationType: common.Hash{1}, SourceID: common.Hash{2}, RequestBody: []byte{3}})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"attestationType":"`+common.Hash{1}.Hex()+`","sourceId":"`+common.Hash{2}.Hex()+`","requestBody":"0x03",
+		"instructionId":"`+common.Hash{}.Hex()+`","blockNumber":0,"timestamp":0}`, string(b))
 }
 
 // TestResponseJSON checks that a response round-trips, that an empty body and message are
