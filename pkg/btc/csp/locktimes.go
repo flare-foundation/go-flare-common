@@ -6,23 +6,16 @@ import (
 	"github.com/btcsuite/btcd/wire"
 )
 
-// lockTimeThreshold is the BIP-65 boundary (btcd's txscript.LockTimeThreshold): an nLockTime below
-// it is a block height, at or above it a UNIX time. Every escrow's ExpiresAt is a UNIX time, so the
-// transaction that spends it through the timeout path carries a UNIX-time nLockTime too.
+// lockTimeThreshold is the BIP-65 boundary: an nLockTime below it is a block height, at or above
+// it a UNIX time, as every escrow's ExpiresAt is.
 const lockTimeThreshold = 500_000_000
 
-// CheckEscrowLockTimes enforces the time-lock rule on every input that spends an expired escrow
-// through its timeout path (ER-171). For each such input the transaction's nLockTime must be at or
-// after that escrow's ExpiresAt — so its CHECKLOCKTIMEVERIFY is satisfied — and the input's sequence
-// must be non-final, so the lock time is enforced at all. Across the transaction the nLockTime must
-// be a UNIX time, not a block height, and strictly before the reference block's median time past
-// (BIP-113), so the spend is already final at the block the proposal is judged against: a lock time
-// at or after that median time past would let a rival name an earlier block on which the escrow has
-// not yet expired.
-//
-// An envelope with no escrow input passes unchanged. The check assumes Validate's structural
-// guarantees — that the escrow inputs and SpentEscrows agree in number and order — and reads the
-// nLockTime and per-input sequences from RawUnsignedTx.
+// CheckEscrowLockTimes checks the transaction's time locks against the spent escrows: the
+// nLockTime reaches every SpentEscrows entry's ExpiresAt and no escrow input's sequence is final,
+// so each timeout path's CHECKLOCKTIMEVERIFY binds. With any escrow input the nLockTime must also
+// be a UNIX time strictly before the reference block's median time past (BIP-113) — at or after
+// it, a rival could name an earlier block on which an escrow has not yet expired. An envelope
+// spending no escrow passes.
 func (e Envelope) CheckEscrowLockTimes() error {
 	tx, err := e.Tx()
 	if err != nil {
