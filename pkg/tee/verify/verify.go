@@ -23,11 +23,15 @@ const (
 	Rejected Status = "REJECTED"
 )
 
-// Request is the attestation request a relay sends to a verifier.
+// Request is the attestation request a relay sends to a verifier. The last three fields carry where
+// the request was made — the TeeInstructionsSent log the relay handled.
 type Request struct {
-	AttestationType common.Hash   `json:"attestationType"`
-	SourceID        common.Hash   `json:"sourceId"`
-	RequestBody     hexutil.Bytes `json:"requestBody"`
+	AttestationType common.Hash   `json:"attestationType"` // bytes32 type name, selects the verifier
+	SourceID        common.Hash   `json:"sourceId"`        // chain the request is about (BTC, testBTC)
+	RequestBody     hexutil.Bytes `json:"requestBody"`     // ABI-encoded body of AttestationType
+	InstructionID   common.Hash   `json:"instructionId"`   // TeeInstructionsSent instruction (indexed: lets a verifier confirm the two below)
+	BlockNumber     uint64        `json:"blockNumber"`     // Flare block of the request; attested as requestBlockNumber
+	Timestamp       uint64        `json:"timestamp"`       // that block's timestamp, as in the TEE-signed instruction data
 }
 
 // Response is a verifier's answer to a Request. ResponseBody is nonempty exactly when Status is
