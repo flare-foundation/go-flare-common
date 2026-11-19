@@ -800,6 +800,11 @@
   },
   {
     "inputs": [],
+    "name": "WalletNotFound",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "WalletNotInProduction",
     "type": "error"
   },
@@ -881,20 +886,8 @@
       {
         "indexed": true,
         "internalType": "bytes32",
-        "name": "projectId",
+        "name": "walletId",
         "type": "bytes32"
-      },
-      {
-        "indexed": true,
-        "internalType": "bytes32",
-        "name": "sourceId",
-        "type": "bytes32"
-      },
-      {
-        "indexed": false,
-        "internalType": "string",
-        "name": "accountAddress",
-        "type": "string"
       },
       {
         "indexed": true,
@@ -912,20 +905,8 @@
       {
         "indexed": true,
         "internalType": "bytes32",
-        "name": "projectId",
+        "name": "walletId",
         "type": "bytes32"
-      },
-      {
-        "indexed": true,
-        "internalType": "bytes32",
-        "name": "sourceId",
-        "type": "bytes32"
-      },
-      {
-        "indexed": false,
-        "internalType": "string",
-        "name": "accountAddress",
-        "type": "string"
       },
       {
         "indexed": true,
@@ -5727,19 +5708,21 @@
   {
     "inputs": [
       {
-        "internalType": "bytes32",
-        "name": "_projectId",
-        "type": "bytes32"
-      },
-      {
-        "internalType": "bytes32",
-        "name": "_sourceId",
-        "type": "bytes32"
-      },
-      {
-        "internalType": "bytes32",
-        "name": "_accountHash",
-        "type": "bytes32"
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
       }
     ],
     "name": "getEffectiveFeeSchedule",
