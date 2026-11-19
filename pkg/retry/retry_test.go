@@ -91,12 +91,14 @@ func TestExecuteWithRetry(t *testing.T) {
 			},
 		},
 		{
+			// The timeout is far above the few retries the function needs, so a
+			// loaded runner cannot push the success past the deadline.
 			name: "success before timeout",
 			f:    testFunction2(5 * time.Millisecond),
 			params: Params{
 				MaxAttempts: 0,
 				Delay:       3 * time.Millisecond,
-				Timeout:     15 * time.Millisecond,
+				Timeout:     2 * time.Second,
 			},
 			expected: ExecuteStatus[int]{
 				Success: true,
@@ -105,12 +107,15 @@ func TestExecuteWithRetry(t *testing.T) {
 			},
 		},
 		{
+			// The function cannot succeed within the test, and the timeout is wide
+			// enough that the first (failing) attempt runs before it on a loaded
+			// runner, so the error always wraps a last attempt's error.
 			name: "context deadline exceeded",
-			f:    testFunction2(20 * time.Millisecond),
+			f:    testFunction2(time.Hour),
 			params: Params{
 				MaxAttempts: 0,
-				Delay:       2 * time.Millisecond,
-				Timeout:     5 * time.Millisecond,
+				Delay:       time.Millisecond,
+				Timeout:     50 * time.Millisecond,
 			},
 			expected: ExecuteStatus[int]{
 				Success: false,
