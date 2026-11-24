@@ -306,6 +306,28 @@ func TestBadSignatureDoesNotBlockAssembly(t *testing.T) {
 	requireSpends(t, tx, script, 100_000)
 }
 
+// TestOneKeyCountsOnce checks that a key's signature given twice counts once
+// toward k, and that a bad first signature by a key does not stop a later valid
+// one from filling its slot.
+func TestOneKeyCountsOnce(t *testing.T) {
+	w := newWallet(t, 3, 2, 0x00)
+	env, script := spendable(t, w, 100_000)
+
+	_, err := multisig.Assemble(env, []multisig.Answer{
+		signAll(t, w, env, script, 0),
+		signAll(t, w, env, script, 0),
+	})
+	require.ErrorIs(t, err, multisig.ErrNotEnoughSignatures)
+
+	tx, err := multisig.Assemble(env, []multisig.Answer{
+		corrupted(t, w, env, script, 0),
+		signAll(t, w, env, script, 0),
+		signAll(t, w, env, script, 1),
+	})
+	require.NoError(t, err)
+	requireSpends(t, tx, script, 100_000)
+}
+
 // TestHighSSignatureIsNormalised checks that a high-S signature is accepted and
 // placed in the witness in its low-S form, which standard relay requires.
 func TestHighSSignatureIsNormalised(t *testing.T) {

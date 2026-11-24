@@ -1,11 +1,6 @@
-// Package account provides the keys and scripts of a Bitcoin account of a Flare-managed wallet,
-// whose key tree is m/87'/coin'/account/chain/index: serialized-key handling, signer-set
-// validation, account-level and leaf derivation of the k-of-n P2WSH multisig, the checks of the
-// BtcAccountConfigured request and the anchor derivation-index layout.
-//
-// Every key the package takes or returns is the 78-byte BIP-32 serialization of an extended public
-// key (SerializedXpubLen). Account derivation is non-hardened, so the account-level keys follow
-// from the published wallet-level keys m/87'/coin' alone (DeriveAccountXpubs).
+// Package account derives the keys and k-of-n P2WSH scripts of a Bitcoin account,
+// m/87'/coin'/account/chain/index, and checks its signer set and anchors. Every key it takes or
+// returns is the 78-byte BIP-32 serialization of an extended public key.
 package account
 
 import (
@@ -20,8 +15,7 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
-// Chain selects the external (receive, 0) or internal (change, 1) chain below an account-level
-// key, as in BIP-44 and BIP-87.
+// Chain is the external (0) or internal (1) chain below an account-level key.
 type Chain uint32
 
 const (
@@ -29,23 +23,15 @@ const (
 	Internal Chain = 1
 )
 
-// ChangeChain and ChangeIndex are the derivation coordinates of an account's change address, the
-// P2WSH multisig at m/87'/coin'/account/1/0.
+// ChangeChain and ChangeIndex are the coordinates of an account's change address.
 const (
 	ChangeChain        = Internal
 	ChangeIndex uint32 = 0
 )
 
-// DeriveKeys derives the signers' public keys at the given chain and leaf index from the
-// account-level xpubs: one compressed key per signer, in BIP-67 order, which is the order a script
-// lists them and its signatures must follow.
-//
-// Each xpub must be an account-level key (DeriveAccountXpubs derives them from the published
-// wallet-level keys). The path above it is not checked, so a BIP-44 account-level key works too.
-// params supplies only the public version bytes the xpubs must carry, so key parameters
-// (csp.Envelope.KeyParams) suffice. DeriveKeys returns an error if chain is neither External nor
-// Internal, if there are more than 20 xpubs (the OP_CHECKMULTISIG limit), or if two signers derive
-// the same key.
+// DeriveKeys returns the signers' compressed public keys at the given chain and leaf index,
+// derived from account-level xpubs, in BIP-67 order. It returns an error for an unknown chain, more
+// than 20 xpubs, or two signers deriving the same key.
 func DeriveKeys(
 	xpubs [][]byte,
 	chain Chain,
@@ -96,12 +82,8 @@ func DeriveKeys(
 	return pubKeys, nil
 }
 
-// DeriveScript derives the account's k-of-n multisig at the given chain and leaf index from the
-// account-level xpubs: its witness script and the keys it lists (DeriveKeys), in the script's
-// order. threshold is k and must be in [1, len(xpubs)].
-//
-// No address is returned, since the test networks share version bytes but not the Bech32 prefix;
-// utils.P2WSHAddress encodes the script for a given network.
+// DeriveScript returns the k-of-n multisig witness script at the given chain and leaf index and
+// the keys it lists, in script order. threshold is k, in [1, len(xpubs)].
 func DeriveScript(
 	xpubs [][]byte,
 	threshold int,
@@ -125,14 +107,8 @@ func DeriveScript(
 	return witnessScript, pubKeys, nil
 }
 
-// DeriveAccountXpubs derives the account-level xpubs m/87'/coin'/accountIndex from the published
-// wallet-level xpubs by one non-hardened CKDpub step, as IBtcAccountConfigured defines the
-// account-level keys. The results are in input order and are what DeriveKeys and DeriveScript
-// take.
-//
-// Each input must be a wallet-level key (m/87'/coin', BIP-32 depth 2) with params' public version
-// bytes and params' coin type as its child number; a key at another depth or under another coin is
-// refused. accountIndex must be below 2^31, the BIP-32 non-hardened range.
+// DeriveAccountXpubs derives the account-level xpubs m/87'/coin'/accountIndex from wallet-level
+// xpubs m/87'/coin', in input order. accountIndex must be below 2^31.
 func DeriveAccountXpubs(
 	parentXpubs [][]byte,
 	accountIndex uint32,
@@ -165,10 +141,8 @@ func DeriveAccountXpubs(
 	return out, nil
 }
 
-// requireWalletLevel checks that key is at the wallet level m/87'/coin' (BIP-32 depth 2) with
-// child number coin'. The version bytes alone do not identify the network, since a mainnet key
-// re-serialized under tpub version bytes passes a test network's version check. The error is
-// phrased to follow a subject ("key 0 is …").
+// requireWalletLevel checks that key is the wallet-level key m/87'/coin'. Version bytes alone do not
+// identify the network.
 func requireWalletLevel(key *hdkeychain.ExtendedKey, coin uint32, params *chaincfg.Params) error {
 	if d := key.Depth(); d != WalletKeyDepth {
 		return fmt.Errorf("at BIP-32 depth %d, want the wallet level, depth %d (m/87'/coin')", d, WalletKeyDepth)
@@ -180,8 +154,7 @@ func requireWalletLevel(key *hdkeychain.ExtendedKey, coin uint32, params *chainc
 	return nil
 }
 
-// parseForNet parses a serialized extended public key (ParseSerializedXpub)
-// and requires params' public version bytes (HasPublicVersion).
+// parseForNet parses a serialized extended public key with params' public version bytes.
 func parseForNet(serialized []byte, params *chaincfg.Params) (*hdkeychain.ExtendedKey, error) {
 	key, err := ParseSerializedXpub(serialized)
 	if err != nil {

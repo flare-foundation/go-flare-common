@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/btcsuite/btcd/txscript"
+
 	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/batch"
 )
@@ -77,4 +79,39 @@ func CheckConsolidation(env Envelope, outputs []batch.Output, changeScript []byt
 		return fmt.Errorf("%w: %d inputs into %d outputs", ErrNotConsolidation, len(env.Inputs), change)
 	}
 	return nil
+}
+
+// PaymentGroups returns the number of payments the transaction makes as an instruction of the
+// given kind: the payment groups of its batch layout (batch.Parse), each opened by a reference
+// OP_RETURN. Change outputs are never counted. Callers check the envelope's declared PaymentCount
+// against it.
+//
+// For a payment, the outputs after the batch prefix are its groups, then change. For every other
+// kind, the outputs between the prefix and the first OP_RETURN are the instruction's own (a
+// consolidation's change, an escrow create's escrow) and are skipped before parsing.
+// It returns an error if the transaction does not parse or does not follow the batch layout.
+func (e Envelope) PaymentGroups(kind uint8) (uint32, error) {
+	tx, err := e.Tx()
+	if err != nil {
+		return 0, err
+	}
+	outputs := batch.FromMsgTx(tx)
+	if kind != KindPayment && len(outputs) > batch.PrefixOutputs {
+		first := batch.PrefixOutputs
+		for first < len(outputs) && !isOpReturn(outputs[first].PkScript) {
+			first++
+		}
+		outputs = append(outputs[:batch.PrefixOutputs:batch.PrefixOutputs], outputs[first:]...)
+	}
+	b, err := batch.Parse(outputs, nil)
+	if err != nil {
+		return 0, fmt.Errorf("parsing the batch layout: %w", err)
+	}
+	return uint32(len(b.Groups)), nil
+}
+
+// isOpReturn reports whether pkScript starts with OP_RETURN, whatever follows; batch.Parse checks
+// the push.
+func isOpReturn(pkScript []byte) bool {
+	return len(pkScript) > 0 && pkScript[0] == txscript.OP_RETURN
 }

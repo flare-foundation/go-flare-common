@@ -44,8 +44,8 @@ const (
 	improvementOffset = int64(255)
 )
 
-// MaxScore is the largest uint96 score, the one a confirmed-attempt proposal is attested with
-// (ConfirmedAttemptScore).
+// MaxScore is the largest score the channel accepts, 2^96 - 1 (ICspProposals.MAX_PROPOSAL_SCORE).
+// A confirmed-attempt proposal, which enters no contest, is attested with it.
 var MaxScore = Score{hi: 0xFFFFFFFF, lo: ^uint64(0)}
 
 // FeeScoreBits is the number of low score bits that depend on the proposal's reference block: the

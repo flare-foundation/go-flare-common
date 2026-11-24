@@ -259,14 +259,15 @@ func TestScoreOutscores(t *testing.T) {
 }
 
 // TestScoreBigRoundTrip checks that ScoreFromBig inverts Big across the 96 bits and refuses nil and
-// values no uint96 holds. It also checks Cmp across the two words, ScoreFromUint64 and MarshalText.
+// values no uint96 holds. It also checks MaxScore's value, Cmp across the two words, ScoreFromUint64
+// and MarshalText.
 func TestScoreBigRoundTrip(t *testing.T) {
 	for _, s := range []Score{{}, {hi: 1}, {lo: 1}, {hi: 0x0003_0105, lo: 0xFFFF_D8EF}, MaxScore} {
 		back, err := ScoreFromBig(s.Big())
 		require.NoError(t, err)
 		assert.Equal(t, s, back)
 	}
-	assert.Zero(t, MaxScore.Big().Cmp(ConfirmedAttemptScore()))
+	assert.Equal(t, "ffffffffffffffffffffffff", MaxScore.Big().Text(16), "MaxScore is 2^96 - 1")
 	for _, b := range []*big.Int{nil, big.NewInt(-1), new(big.Int).Lsh(big.NewInt(1), 96)} {
 		_, err := ScoreFromBig(b)
 		assert.Error(t, err, "%v", b)

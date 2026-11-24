@@ -1,7 +1,10 @@
 package csp
 
 import (
+	"errors"
 	"fmt"
+
+	"github.com/btcsuite/btcd/wire"
 
 	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
@@ -63,24 +66,21 @@ func (e Envelope) InputScripts() ([]InputScript, error) {
 	return out, nil
 }
 
-// SigHashes returns the BIP-143 SIGHASH_ALL digest of every input of the envelope's transaction,
-// over the input's witness script (InputScripts) and declared ValueSat. It returns an error if the
-// transaction's input count differs from the envelope's.
-func (e Envelope) SigHashes() ([][]byte, error) {
-	tx, err := e.Tx()
-	if err != nil {
-		return nil, err
+// SigHashes returns the BIP-143 SIGHASH_ALL digest of every input of tx, over its witness script
+// in ins and its value in inputs. It returns an error unless tx, ins and inputs have one entry per
+// input.
+func SigHashes(tx *wire.MsgTx, ins []InputScript, inputs []Input) ([][]byte, error) {
+	if tx == nil {
+		return nil, errors.New("no transaction")
 	}
-	if len(tx.TxIn) != len(e.Inputs) {
-		return nil, fmt.Errorf("transaction spends %d inputs but the envelope describes %d", len(tx.TxIn), len(e.Inputs))
-	}
-	ins, err := e.InputScripts()
-	if err != nil {
-		return nil, err
+	if len(tx.TxIn) != len(inputs) || len(ins) != len(inputs) {
+		return nil, fmt.Errorf("%d transaction inputs, %d input scripts and %d inputs",
+			len(tx.TxIn), len(ins), len(inputs))
 	}
 	h := utils.NewWitnessSigHasher(tx)
-	out := make([][]byte, len(e.Inputs))
-	for i, in := range e.Inputs {
+	out := make([][]byte, len(inputs))
+	for i, in := range inputs {
+		var err error
 		if out[i], err = h.SigHash(i, ins[i].WitnessScript, in.ValueSat); err != nil {
 			return nil, err
 		}

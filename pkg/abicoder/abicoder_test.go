@@ -470,3 +470,12 @@ func TestNewArgumentsDecoderRefusesArgs(t *testing.T) {
 		})
 	}
 }
+
+// TestMustNewType checks that MustNewType returns the named elementary type and panics on a name
+// that is not one.
+func TestMustNewType(t *testing.T) {
+	for _, name := range []string{"bytes32", "string", "uint64", "bytes[]"} {
+		require.Equal(t, name, MustNewType(name).String())
+	}
+	require.Panics(t, func() { MustNewType("notatype") })
+}

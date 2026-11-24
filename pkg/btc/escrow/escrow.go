@@ -1,13 +1,10 @@
-// Package escrow builds the Bitcoin HTLC that holds an escrow of a TEE wallet's
-// coin, and the witnesses that spend it.
+// Package escrow builds the Bitcoin HTLC that holds a wallet's escrowed coin,
+// and the witnesses that spend it.
 //
 // An escrow is a P2WSH output with two spend paths:
-//
 //   - the hash path, on which the counterparty takes the coin with the
-//     preimage of Terms.PreimageHash and a signature under
-//     Terms.CounterpartyPubKey;
-//   - the timeout path, on which the wallet's own k-of-n at (TimeoutChain,
-//     TimeoutIndex) reclaims the coin once Terms.ExpiresAt has passed.
+//     preimage and a signature;
+//   - the timeout path, on which the wallet's own k-of-n at reclaims the coin.
 package escrow
 
 import (
@@ -45,16 +42,10 @@ const (
 	TimeoutIndex uint32 = 0
 )
 
-// ForWallet builds the escrow's witness script from a wallet's published
-// parent xpubs (each in the 78-byte BIP-32 serialization), the account index
-// and the terms. The timeout path's keys are the account's k-of-n at
-// (TimeoutChain, TimeoutIndex).
-//
-// ForWallet derives the account's keys itself, so parentXpubs must be the
-// wallet-level keys, not the account's.
-//
-// params supplies only the keys' version bytes. The escrow's address for a
-// network is utils.P2WSHAddress of the script.
+// ForWallet builds the witness script of an escrow with terms t for the account at accountIndex.
+// parentXpubs are the wallet-level keys m/87'/coin', each the 78-byte BIP-32 serialization. The
+// timeout path is the account's threshold-of-n multisig at (TimeoutChain, TimeoutIndex). params
+// gives the version bytes and coin type the keys must carry.
 func ForWallet(
 	parentXpubs [][]byte,
 	accountIndex uint32,

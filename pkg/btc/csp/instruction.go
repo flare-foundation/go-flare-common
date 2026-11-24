@@ -1,24 +1,29 @@
 package csp
 
 import (
-	"errors"
 	"fmt"
-	"math/big"
 
-	"github.com/ethereum/go-ethereum/accounts"
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
 
 	"github.com/flare-foundation/go-flare-common/pkg/abicoder"
+	"github.com/flare-foundation/go-flare-common/pkg/tee/op"
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/walletpayments"
+)
+
+// The kinds of a CSP instruction, numbered as the contract's ICspInstructions.InstructionKind.
+// OpCommandOf maps a kind to the command its attempts are dispatched under.
+const (
+	KindPayment uint8 = iota
+	KindConsolidation
+	KindEscrowCreate
 )
 
 // Instruction is the CspInstructionMessage that CSP settlement dispatches through the
 // FlareTeeManager diamond when a leader settles, carried in the TEE instruction's OriginalMessage.
 // Its fields are the contract's, as generated from the struct ABI. PackageHash is the keccak256 of
-// the winning proposal package, which is stored in the DAL (BindPackage), and Proposer its signer.
-// ChainCommitmentHash commits to the proposal's chain-specific facts (Envelope.ChainCommitmentHash).
-// TeeIdKeyIdPairs says which machine holds which of the wallet's keys (KeysFor).
+// the winning proposal package, and Proposer its signer.
 type Instruction walletpayments.ICspSettlementCspInstructionMessage
 
 // Encode returns the instruction's ABI encoding as the contract dispatches it.
@@ -39,52 +44,11 @@ func DecodeInstruction(b []byte) (Instruction, error) {
 	return Instruction(m), nil
 }
 
-// ProposerSigLen is the length of a proposer's [R || S || V] signature, which ends a proposal
-// package. V is the recovery id as go-ethereum's crypto.Sign writes it, 0 or 1, not 27 or 28.
-const ProposerSigLen = 65
-
-// ErrUnsignedPackage is returned by SplitPackage when a package's length is not a whole number of
-// 32-byte words plus ProposerSigLen.
-var ErrUnsignedPackage = errors.New("the proposal package carries no proposer signature")
-
-// SplitPackage separates a proposal package into the envelope and the proposer's signature, which
-// follows the envelope's encoding. It returns ErrConfirmedAttempt for the package of a
-// confirmed-attempt proposal (see SplitConfirmedAttemptPackage), ErrUnsignedPackage if the length
-// is not a whole number of 32-byte words plus ProposerSigLen, and Decode's error if the envelope is
-// not canonical. It does not check the signature; Envelope.Signer does.
-func SplitPackage(raw []byte) (Envelope, []byte, error) {
-	if IsConfirmedAttemptPackage(raw) {
-		return Envelope{}, nil, ErrConfirmedAttempt
-	}
-	if len(raw) < ProposerSigLen || (len(raw)-ProposerSigLen)%32 != 0 {
-		return Envelope{}, nil, ErrUnsignedPackage
-	}
-	env, err := Decode(raw[:len(raw)-ProposerSigLen])
-	if err != nil {
-		return Envelope{}, nil, err
-	}
-	return env, raw[len(raw)-ProposerSigLen:], nil
-}
-
-// EnvelopeHash returns the attested envelopeHash of a proposal package: the keccak256 of the
-// package without its trailing ProposerSigLen-byte signature, for an envelope and a
-// confirmed-attempt proposal alike. One proposal under two signatures has one envelope hash. It
-// returns ErrUnsignedPackage if the length is not a whole number of 32-byte words plus
-// ProposerSigLen, and does not decode the package.
-func EnvelopeHash(raw []byte) (common.Hash, error) {
-	if len(raw) < ProposerSigLen || (len(raw)-ProposerSigLen)%32 != 0 {
-		return common.Hash{}, ErrUnsignedPackage
-	}
-	return crypto.Keccak256Hash(raw[:len(raw)-ProposerSigLen]), nil
-}
-
-// BindPackage checks that proposal package bytes fetched from the DAL are the ones the instruction
+// BindPackage checks that proposal package bytes are the ones the instruction
 // decided on, and returns the envelope: raw must hash to PackageHash, its signature over
-// Hash(chainID) must recover to Proposer, and the envelope's AccountIndex and ChainCommitmentHash
-// must equal the instruction's.
-//
-// It does not check that the address PublicKeys derive at AccountIndex hashes to AccountHash;
-// AccountHashOf computes that given the network's address encoding.
+// Hash(chainID) must recover to Proposer, the envelope's AccountIndex and ChainCommitmentHash
+// must equal the instruction's, and its keys must derive the account SourceId and AccountHash
+// name (NamesAccount).
 func (i Instruction) BindPackage(raw []byte, chainID uint64) (Envelope, error) {
 	if h := crypto.Keccak256Hash(raw); h != common.Hash(i.PackageHash) {
 		return Envelope{}, fmt.Errorf("package hash %s does not match the finalized package hash %s",
@@ -113,12 +77,20 @@ func (i Instruction) BindPackage(raw []byte, chainID uint64) (Envelope, error) {
 		return Envelope{}, fmt.Errorf("the envelope's chain commitment hash %s does not match the instruction's %s",
 			h, common.Hash(i.ChainCommitmentHash))
 	}
+	named, err := e.NamesAccount(i.SourceId, i.AccountHash)
+	if err != nil {
+		return Envelope{}, err
+	}
+	if !named {
+		return Envelope{}, fmt.Errorf("the envelope's keys do not derive the account %s the instruction names",
+			common.Hash(i.AccountHash))
+	}
 	return e, nil
 }
 
-// KeysFor returns the key ids the machine teeID holds for the wallet, in TeeIdKeyIdPairs order. It
-// returns an empty slice if teeID is not one of the wallet's signers.
-func (i Instruction) KeysFor(teeID common.Address) []uint64 {
+// KeyIDsFor returns the key IDs the machine teeID holds for the wallet, in TeeIdKeyIdPairs order.
+// It returns an empty slice if teeID is not one of the wallet's signers.
+func (i Instruction) KeyIDsFor(teeID common.Address) []uint64 {
 	out := make([]uint64, 0, 1)
 	for _, p := range i.TeeIdKeyIdPairs {
 		if p.TeeId == teeID {
@@ -128,20 +100,75 @@ func (i Instruction) KeysFor(teeID common.Address) []uint64 {
 	return out
 }
 
-// signatureSigner recovers the address whose ProposerSigLen-byte signature signs the EIP-191 text
-// hash of hash. It refuses a non-canonical signature (a zero scalar, a high S, or a V other than
-// 0 or 1), so each proposal has one valid signature per signer.
-func signatureSigner(hash, signature []byte) (common.Address, error) {
-	if len(signature) != ProposerSigLen {
-		return common.Address{}, fmt.Errorf("signature must be %d bytes, got %d", ProposerSigLen, len(signature))
+// OpCommandOf returns the command under which the channel dispatches an attempt of an instruction
+// (CspSettlement.opCommandOf). A payment is op.Pay at attempt 0 and op.Reissue at later attempts,
+// whatever nullified is. A nullified escrow create, and every consolidation, is op.Consolidate; an
+// escrow create is op.EscrowCreate at every attempt.
+//
+// nullified is the instruction record's flag as the channel reads it at dispatch. It returns an
+// error for a kind above KindEscrowCreate.
+func OpCommandOf(kind uint8, nullified bool, attempt uint32) (op.Command, error) {
+	switch {
+	case kind > KindEscrowCreate:
+		return "", fmt.Errorf("instruction kind %d is not one the channel defines", kind)
+	case kind == KindPayment && attempt == 0:
+		return op.Pay, nil
+	case kind == KindPayment:
+		return op.Reissue, nil
+	case nullified || kind == KindConsolidation:
+		return op.Consolidate, nil
+	default:
+		return op.EscrowCreate, nil
 	}
-	r, s := new(big.Int).SetBytes(signature[:32]), new(big.Int).SetBytes(signature[32:64])
-	if !crypto.ValidateSignatureValues(signature[64], r, s, true) {
-		return common.Address{}, errors.New("signature is not canonical")
+}
+
+// SignedKindOf returns the kind of transaction signed under a command for an attempt, the inverse
+// of OpCommandOf: a payment under op.Pay at attempt 0 and op.Reissue at later attempts, an escrow
+// create under op.EscrowCreate, and a consolidation under op.Consolidate, which is also how a
+// nullified escrow create is signed. It returns an error for op.Pay or op.Reissue at the other
+// attempts and for any other command.
+func SignedKindOf(command op.Command, attempt uint32) (uint8, error) {
+	switch command {
+	case op.Pay, op.Reissue:
+		want := op.Reissue
+		if attempt == 0 {
+			want = op.Pay
+		}
+		if command != want {
+			return 0, fmt.Errorf("%s does not dispatch attempt %d of a payment, which is dispatched under %s",
+				command, attempt, want)
+		}
+		return KindPayment, nil
+	case op.EscrowCreate:
+		return KindEscrowCreate, nil
+	case op.Consolidate:
+		return KindConsolidation, nil
+	default:
+		return 0, fmt.Errorf("%s is not a command a CSP proposal is signed under", command)
 	}
-	pub, err := crypto.SigToPub(accounts.TextHash(hash), signature)
+}
+
+// instructionIDArgs is InstructionId.compute's preimage: (opType, opCommand,
+// sourceId, accountAddress, id, attempt).
+var instructionIDArgs = abi.Arguments{
+	{Type: abicoder.MustNewType("bytes32")},
+	{Type: abicoder.MustNewType("bytes32")},
+	{Type: abicoder.MustNewType("bytes32")},
+	{Type: abicoder.MustNewType("string")},
+	{Type: abicoder.MustNewType("uint64")},
+	{Type: abicoder.MustNewType("uint64")},
+}
+
+// InstructionID returns the id under which the channel dispatches an instruction attempt:
+// keccak256(abi.encode(opType, opCommand, sourceId, accountAddress, id, attempt)). On a CSP
+// account id is the instruction's sequence position for every kind; opType is the source's
+// (getSourceConfig) and opCommand is OpCommandOf's result, both as bytes32.
+func InstructionID(
+	opType, opCommand common.Hash, sourceID [32]byte, accountAddress string, id, attempt uint64,
+) (common.Hash, error) {
+	packed, err := instructionIDArgs.Pack(opType, opCommand, sourceID, accountAddress, id, attempt)
 	if err != nil {
-		return common.Address{}, err
+		return common.Hash{}, fmt.Errorf("encoding the instruction id: %w", err)
 	}
-	return crypto.PubkeyToAddress(*pub), nil
+	return crypto.Keccak256Hash(packed), nil
 }

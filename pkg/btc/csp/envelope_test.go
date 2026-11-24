@@ -17,16 +17,19 @@ import (
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
+	"github.com/ethereum/go-ethereum/accounts"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/batch"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
+	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/walletpayments"
 )
 
 // testChainID is the chain ID tests hash and sign for; the layout vector's proposal hash uses it.
@@ -392,70 +395,6 @@ func TestEscrowInputsAtTheTimeoutCoordinates(t *testing.T) {
 	e.RawUnsignedTx = unsignedTx(len(e.Inputs))
 	require.NoError(t, e.Validate())
 }
-
-// TestAccountHashOf checks AccountHashOf, keccak256(abi.encode(bytes32, string)) as the diamond's
-// toAccountHash computes it, against accountHashVector.
-func TestAccountHashOf(t *testing.T) {
-	var source [32]byte
-	copy(source[:], "BTC")
-	got := csp.AccountHashOf(source, "bcrt1qanchor")
-	assert.Equal(t, accountHashVector, got.Hex())
-}
-
-// accountAddress returns the address of e's account, its anchor at external index 0, for net.
-func accountAddress(t *testing.T, e csp.Envelope, net *chaincfg.Params) string {
-	t.Helper()
-	params, err := e.KeyParams()
-	require.NoError(t, err)
-	xpubs, err := account.DeriveAccountXpubs(e.PublicKeys, e.AccountIndex, params)
-	require.NoError(t, err)
-	script, _, err := account.DeriveScript(xpubs, int(e.Threshold), account.External, 0, params)
-	require.NoError(t, err)
-	a, err := utils.P2WSHAddress(script, net)
-	require.NoError(t, err)
-	return a.EncodeAddress()
-}
-
-// TestNamesAccount checks that NamesAccount accepts the hash of the account's address under the
-// source for every network of the keys' coin, and refuses another source, another account index
-// and a network of another coin.
-func TestNamesAccount(t *testing.T) {
-	e := sample()
-	var source [32]byte
-	copy(source[:], "testBTC")
-	for _, net := range []*chaincfg.Params{&chaincfg.RegressionNetParams, &chaincfg.TestNet3Params, &chaincfg.SigNetParams} {
-		ok, err := e.NamesAccount(source, csp.AccountHashOf(source, accountAddress(t, e, net)))
-		require.NoError(t, err)
-		assert.True(t, ok, net.Name)
-	}
-
-	hash := csp.AccountHashOf(source, accountAddress(t, e, &chaincfg.RegressionNetParams))
-	var other [32]byte
-	copy(other[:], "BTC")
-	ok, err := e.NamesAccount(other, hash)
-	require.NoError(t, err)
-	assert.False(t, ok, "another source")
-
-	second := e
-	second.AccountIndex = 1
-	ok, err = second.NamesAccount(source, hash)
-	require.NoError(t, err)
-	assert.False(t, ok, "another account index")
-
-	ok, err = e.NamesAccount(source, csp.AccountHashOf(source, accountAddress(t, e, &chaincfg.MainNetParams)))
-	require.NoError(t, err)
-	assert.False(t, ok, "a mainnet address")
-
-	e.PublicKeys = nil
-	_, err = e.NamesAccount(source, hash)
-	assert.Error(t, err, "no keys")
-}
-
-// accountHashVector is the account hash of source "BTC" and account bcrt1qanchor, computed with
-//
-//	cast keccak $(cast abi-encode "f(bytes32,string)" \
-//	  0x4254430000000000000000000000000000000000000000000000000000000000 bcrt1qanchor)
-const accountHashVector = "0x310e3b504099b279d5502b9e89f0691ed9a56286e3e799185ca5d9a5c4b76524"
 
 // TestSignerIsThePublicKey checks that two keys with the same X coordinate are refused as one
 // signer, whatever their chain code, parent fingerprint or parity, and that keys differing only in
@@ -828,12 +767,6 @@ func TestDecodeRefusesSharedVectors(t *testing.T) {
 	require.Equal(t, 7, n, "the refusal vectors in %s", refusalVectorDir)
 }
 
-// TestInstructionKinds checks that the kind constants are the values of the contract's
-// ICspInstructions.InstructionKind: PAYMENT, CONSOLIDATION, ESCROW_CREATE.
-func TestInstructionKinds(t *testing.T) {
-	assert.Equal(t, []uint8{0, 1, 2}, []uint8{csp.KindPayment, csp.KindConsolidation, csp.KindEscrowCreate})
-}
-
 // TestValidateRefusesAKeyOffTheCurve checks that Validate refuses a signer key whose X coordinate
 // is not on the curve.
 func TestValidateRefusesAKeyOffTheCurve(t *testing.T) {
@@ -947,7 +880,7 @@ func TestEncodesTheContractsEnvelopeVector(t *testing.T) {
 	require.Equal(t, int64(3), v.Version.Int64(), "the vector is version 3")
 	assert.Equal(t, uint64(1), v.SequencePosition)
 	assert.Equal(t, csp.KindPayment, v.InstructionKind)
-	assert.Equal(t, common.Hash(v.AccountHash), csp.AccountHashOf(v.SourceId, contractsAccountAddress))
+	assert.Equal(t, common.Hash(v.AccountHash), accountHash(t, v.SourceId, contractsAccountAddress))
 
 	e := csp.Envelope{
 		AccountIndex:       v.AccountIndex,
@@ -994,4 +927,162 @@ func TestEncodesTheContractsEnvelopeVector(t *testing.T) {
 	ct, err := got.CoinType()
 	require.NoError(t, err)
 	assert.Equal(t, account.CoinTypeTestnet, ct)
+}
+
+// proposerKey is the key the tests sign packages with, and proposer its address.
+var (
+	proposerKey, _ = crypto.HexToECDSA("4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318")
+	proposer       = crypto.PubkeyToAddress(proposerKey.PublicKey)
+)
+
+// packageOf returns e's package: its encoding followed by proposerKey's signature over
+// e.Hash(chainID).
+func packageOf(t *testing.T, e csp.Envelope, chainID uint64) []byte {
+	t.Helper()
+	h, err := e.Hash(chainID)
+	require.NoError(t, err)
+	sig, err := crypto.Sign(accounts.TextHash(h[:]), proposerKey)
+	require.NoError(t, err)
+	raw, err := e.Package(sig)
+	require.NoError(t, err)
+	return raw
+}
+
+// TestEnvelopePackageAndSigner checks that Package appends the signature to the encoding and that
+// Signer recovers the proposer only on the chain signed for. A short signature, a V of 27 or 28 and
+// the high-S form of a valid signature are refused.
+func TestEnvelopePackageAndSigner(t *testing.T) {
+	e := sample()
+	h, err := e.Hash(testChainID)
+	require.NoError(t, err)
+	sig, err := crypto.Sign(accounts.TextHash(h[:]), proposerKey)
+	require.NoError(t, err)
+
+	raw, err := e.Package(sig)
+	require.NoError(t, err)
+	encoded, err := e.Encode()
+	require.NoError(t, err)
+	assert.Equal(t, append(encoded, sig...), raw)
+
+	signer, err := e.Signer(sig, testChainID)
+	require.NoError(t, err)
+	assert.Equal(t, proposer, signer)
+
+	signer, err = e.Signer(sig, testChainID+1)
+	require.NoError(t, err)
+	assert.NotEqual(t, proposer, signer, "a signature for another chain")
+	_, err = e.Package(sig[:csp.ProposerSigLen-1])
+	assert.ErrorContains(t, err, "signature must be 65 bytes")
+
+	// V is crypto.Sign's 0 or 1; the Ethereum form 27 or 28 recovers no one.
+	eth := append([]byte{}, sig...)
+	eth[csp.ProposerSigLen-1] += 27
+	_, err = e.Signer(eth, testChainID)
+	assert.Error(t, err, "a signature with V in Ethereum's form")
+
+	// (r, N-s, V^1) recovers the same key but is not canonical.
+	highS := append([]byte{}, sig...)
+	s := new(big.Int).SetBytes(sig[32:64])
+	new(big.Int).Sub(crypto.S256().Params().N, s).FillBytes(highS[32:64])
+	highS[64] ^= 1
+	pub, err := crypto.SigToPub(accounts.TextHash(h[:]), highS)
+	require.NoError(t, err)
+	require.Equal(t, proposer, crypto.PubkeyToAddress(*pub), "the high-S form recovers the proposer")
+	_, err = e.Signer(highS, testChainID)
+	assert.ErrorContains(t, err, "not canonical")
+}
+
+// TestSplitPackageReportsTheEnvelopesRefusal checks that SplitPackage reports the envelope's own
+// refusal for a signed package whose envelope has a zero block reference.
+func TestSplitPackageReportsTheEnvelopesRefusal(t *testing.T) {
+	b, err := os.ReadFile("testdata/refusals/zero_block_reference.hex")
+	require.NoError(t, err)
+	env, err := hex.DecodeString(strings.Join(strings.Fields(string(b)), ""))
+	require.NoError(t, err)
+	_, _, err = csp.SplitPackage(append(env, make([]byte, csp.ProposerSigLen)...))
+	require.ErrorContains(t, err, "reference block")
+}
+
+// TestSplitPackageRequiresTheSignature checks that SplitPackage splits an envelope's encoding
+// followed by a ProposerSigLen-byte signature, and returns ErrUnsignedPackage for a bare envelope
+// or a signature of the wrong length.
+func TestSplitPackageRequiresTheSignature(t *testing.T) {
+	e := sample()
+	encoded, err := e.Encode()
+	require.NoError(t, err)
+	sig := bytes.Repeat([]byte{0x5a}, csp.ProposerSigLen)
+
+	got, gotSig, err := csp.SplitPackage(append(append([]byte{}, encoded...), sig...))
+	require.NoError(t, err)
+	reencoded, err := got.Encode()
+	require.NoError(t, err)
+	assert.Equal(t, encoded, reencoded)
+	assert.Equal(t, sig, gotSig)
+
+	for name, raw := range map[string][]byte{
+		"bare envelope":        encoded,
+		"one byte short":       append(append([]byte{}, encoded...), sig[1:]...),
+		"one byte over":        append(append(append([]byte{}, encoded...), sig...), 0x00),
+		"shorter than the sig": sig[:10],
+	} {
+		_, _, err := csp.SplitPackage(raw)
+		assert.ErrorIs(t, err, csp.ErrUnsignedPackage, name)
+	}
+}
+
+// accountHash returns the account hash of accountAddress under sourceID.
+func accountHash(t *testing.T, sourceID [32]byte, accountAddress string) common.Hash {
+	t.Helper()
+	h, err := walletpayments.AccountHash(sourceID, accountAddress)
+	require.NoError(t, err)
+	return h
+}
+
+// accountAddress returns the address of e's account, its anchor at external index 0, for net.
+func accountAddress(t *testing.T, e csp.Envelope, net *chaincfg.Params) string {
+	t.Helper()
+	params, err := e.KeyParams()
+	require.NoError(t, err)
+	xpubs, err := account.DeriveAccountXpubs(e.PublicKeys, e.AccountIndex, params)
+	require.NoError(t, err)
+	script, _, err := account.DeriveScript(xpubs, int(e.Threshold), account.External, 0, params)
+	require.NoError(t, err)
+	a, err := utils.P2WSHAddress(script, net)
+	require.NoError(t, err)
+	return a.EncodeAddress()
+}
+
+// TestNamesAccount checks that NamesAccount accepts the hash of the account's address under the
+// source for every network of the keys' coin, and refuses another source, another account index
+// and a network of another coin.
+func TestNamesAccount(t *testing.T) {
+	e := sample()
+	var source [32]byte
+	copy(source[:], "testBTC")
+	for _, net := range []*chaincfg.Params{&chaincfg.RegressionNetParams, &chaincfg.TestNet3Params, &chaincfg.SigNetParams} {
+		ok, err := e.NamesAccount(source, accountHash(t, source, accountAddress(t, e, net)))
+		require.NoError(t, err)
+		assert.True(t, ok, net.Name)
+	}
+
+	hash := accountHash(t, source, accountAddress(t, e, &chaincfg.RegressionNetParams))
+	var other [32]byte
+	copy(other[:], "BTC")
+	ok, err := e.NamesAccount(other, hash)
+	require.NoError(t, err)
+	assert.False(t, ok, "another source")
+
+	second := e
+	second.AccountIndex = 1
+	ok, err = second.NamesAccount(source, hash)
+	require.NoError(t, err)
+	assert.False(t, ok, "another account index")
+
+	ok, err = e.NamesAccount(source, accountHash(t, source, accountAddress(t, e, &chaincfg.MainNetParams)))
+	require.NoError(t, err)
+	assert.False(t, ok, "a mainnet address")
+
+	e.PublicKeys = nil
+	_, err = e.NamesAccount(source, hash)
+	assert.Error(t, err, "no keys")
 }

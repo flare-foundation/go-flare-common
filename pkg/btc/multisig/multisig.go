@@ -21,31 +21,20 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
 )
 
-// ErrNotEnoughSignatures is returned by Assemble when an input has fewer than k
-// verified signatures. Assemble joins it with the reasons any signatures for
-// that input were left out.
 var ErrNotEnoughSignatures = errors.New("not enough verified signatures")
 
 // InputSignature is one signer's signature over one input.
-//
-// Its JSON form is the per-input part of a TEE machine's response for a
-// Bitcoin batch, so renaming, retagging or adding a field changes that wire
-// format.
 type InputSignature struct {
 	// Index is the input's position in the transaction.
 	Index int `json:"index"`
-	// Signature is DER without the trailing sighash-type byte, which Assemble
-	// appends.
+	// Signature is DER
 	Signature hexutil.Bytes `json:"signature"`
-	// PubKey is the compressed key that produced the signature. Assemble uses
-	// it to place the signature in the script's key order.
+	// PubKey is the compressed key that produced the signature.
 	PubKey hexutil.Bytes `json:"pubKey"`
 }
 
 // Answer is one signer's signatures for a whole batch.
 type Answer struct {
-	// Signer identifies the signer in error messages only. Assemble does not
-	// otherwise use it: a signature counts only if it verifies.
 	Signer     int
 	Signatures []InputSignature
 }
@@ -64,15 +53,15 @@ func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decoding the proposal's transaction: %w", err)
 	}
-	// SigHashes fails unless the transaction has one input per envelope input,
-	// so every index below names the same input in both.
-	sigHashes, err := env.SigHashes()
-	if err != nil {
-		return nil, fmt.Errorf("computing the input sighashes: %w", err)
-	}
 	ins, err := env.InputScripts()
 	if err != nil {
 		return nil, fmt.Errorf("deriving the input scripts: %w", err)
+	}
+	// SigHashes fails unless the transaction has one input per envelope input,
+	// so every index below names the same input in both.
+	sigHashes, err := csp.SigHashes(tx, ins, env.Inputs)
+	if err != nil {
+		return nil, fmt.Errorf("computing the input sighashes: %w", err)
 	}
 
 	k := int(env.Threshold)
@@ -87,10 +76,11 @@ func Assemble(env csp.Envelope, answers []Answer) (*wire.MsgTx, error) {
 	return tx, nil
 }
 
-// verifiedSlots maps each verified signature over input i, with SIGHASH_ALL
-// appended, to the position of its key in keys, and returns the reason for
-// every signature over input i it left out. The witness must order signatures
-// by that position, since OP_CHECKMULTISIG matches signatures to keys in order.
+// verifiedSlots maps the position of each key in keys to the first verified
+// signature by that key over input i, with SIGHASH_ALL appended, and returns the
+// reason for every signature over input i it refused. The witness must order
+// signatures by that position, since OP_CHECKMULTISIG matches signatures to
+// keys in order.
 func verifiedSlots(i int, sigHash []byte, keys [][]byte, answers []Answer) (map[int][]byte, []error) {
 	bySlot := map[int][]byte{}
 	var refused []error
@@ -106,6 +96,9 @@ func verifiedSlots(i int, sigHash []byte, keys [][]byte, answers []Answer) (map[
 				refused = append(refused, fmt.Errorf("signer %d input %d: signing key %s is not in the wallet's script",
 					m.Signer, i, s.PubKey))
 				continue
+			}
+			if _, filled := bySlot[slot]; filled {
+				continue // the key already has a verified signature over this input
 			}
 			pub, err := btcec.ParsePubKey(s.PubKey)
 			if err != nil {
@@ -123,8 +116,10 @@ func verifiedSlots(i int, sigHash []byte, keys [][]byte, answers []Answer) (map[
 				continue
 			}
 
-			// Serialize emits the low-S form, which standard relay requires.
-			bySlot[slot] = append(sig.Serialize(), byte(txscript.SigHashAll))
+			// The DER signature followed by its sighash type. Serialize emits the
+			// low-S form, which standard relay requires.
+			witnessSig := append(sig.Serialize(), byte(txscript.SigHashAll))
+			bySlot[slot] = witnessSig
 		}
 	}
 	return bySlot, refused

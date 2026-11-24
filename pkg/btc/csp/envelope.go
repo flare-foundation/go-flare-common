@@ -1,17 +1,3 @@
-// Package csp encodes, hashes and checks Bitcoin CSP proposal packages: the envelope
-// (TeeStructs.BtcEnvelope), the confirmed-attempt proposal (TeeStructs.BtcConfirmedAttempt), their
-// chain commitments, and the settlement instruction that names a package (Instruction). It also
-// computes the values derived from an envelope's transaction: input scripts, sighashes, judged vsize
-// (JudgedVsize), score (ScoreWith), parent transactions, and the id an attempt is dispatched under
-// (InstructionID, OpCommandOf).
-//
-// An envelope carries the wallet's public keys as the registry publishes them, the 78-byte BIP-32
-// serialization of each wallet-level key at m/87'/coin' (account.SerializedXpubLen), and they are
-// compared byte for byte; the Base58Check text form (account.SerializedXpubToText) is not part of
-// any encoding. The coin type is read from the keys (Envelope.CoinType). Transaction ids and block
-// hashes are in internal byte order. An envelope contains no Bitcoin address: recipients are
-// scriptPubKeys inside RawUnsignedTx. The account and the instruction come from the
-// CspProposalCheck request and the chain, the proposer from the package's signature.
 package csp
 
 import (
@@ -22,23 +8,14 @@ import (
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
-	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/crypto"
 
 	"github.com/flare-foundation/go-flare-common/pkg/abicoder"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/escrow"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/tee"
-)
-
-// The kinds of a CSP instruction, numbered as the contract's ICspInstructions.InstructionKind.
-// OpCommandOf maps a kind to the command its attempts are dispatched under.
-const (
-	KindPayment uint8 = iota
-	KindConsolidation
-	KindEscrowCreate
+	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/walletpayments"
 )
 
 // MaxInputs is the largest number of inputs Validate accepts, which bounds a verifier's work on a
@@ -67,7 +44,9 @@ type BlockReference = tee.IBtcParamsBtcBlockReference
 
 // Envelope is the CSP proposal of a Bitcoin transaction: TeeStructs.BtcEnvelope, as generated from
 // the struct ABI. Its encoding is abi.encode of the struct in the struct's field order, which
-// TestEnvelopeLayout checks word by word.
+// TestEnvelopeLayout checks word by word. It names neither the account, the instruction nor the
+// proposer: the first two come from the CspProposalCheck request and the chain, the proposer from
+// the package's signature.
 //
 //   - AccountIndex is the account's derivation index under the wallet's keys.
 //   - EligibleGeneration is the eligibility generation of the instruction attempt the proposal
@@ -86,26 +65,14 @@ type BlockReference = tee.IBtcParamsBtcBlockReference
 //     the j-th input with a non-zero EscrowCreatePosition. Signers build an escrow input's witness
 //     script from its entry and PublicKeys (escrow.Script).
 //   - PublicKeys are the wallet's n keys at m/87'/coin' as the registry publishes them (the 78-byte
-//     BIP-32 serialization), in registry order. The order does not affect any script, since BIP-67
-//     sorts the leaf keys, but it is part of the encoding. The keys also name the coin (CoinType).
+//     BIP-32 serialization, not its Base58Check text), in registry order. The order does not affect
+//     any script, since BIP-67 sorts the leaf keys, but it is part of the encoding. The keys also
+//     name the coin (CoinType).
 //   - Threshold is k in the k-of-n.
 type Envelope tee.TeeStructsBtcEnvelope
 
 // envelopeArgument is the generated BtcEnvelope's ABI type.
 var envelopeArgument = tee.StructArg[tee.BtcEnvelope]
-
-// accountKeyArgs is (bytes32 sourceId, string accountAddress), the tuple the contract hashes into an
-// account key.
-var accountKeyArgs = abi.Arguments{{Type: abiType("bytes32")}, {Type: abiType("string")}}
-
-// abiType returns the elementary ABI type named t. It panics if t is not a valid ABI type name.
-func abiType(t string) abi.Type {
-	typ, err := abi.NewType(t, "", nil)
-	if err != nil {
-		panic(fmt.Sprintf("building ABI type %s: %v", t, err))
-	}
-	return typ
-}
 
 // Validate returns an error if the envelope is structurally unusable: an empty transaction, a
 // missing block reference, no inputs or more than MaxInputs, a transaction that does not parse,
@@ -210,54 +177,6 @@ func checkCounterpartyKey(t escrow.Terms) error {
 	return nil
 }
 
-// AccountHashOf returns the contract's account key for (sourceID, accountAddress),
-// keccak256(abi.encode(sourceId, accountAddress)): the value an instruction's AccountHash carries.
-func AccountHashOf(sourceID [32]byte, accountAddress string) common.Hash {
-	packed, err := accountKeyArgs.Pack(sourceID, accountAddress)
-	if err != nil {
-		// A bytes32 and a string always pack.
-		panic("packing account key: " + err.Error())
-	}
-	return crypto.Keccak256Hash(packed)
-}
-
-// NamesAccount reports whether the envelope's keys, threshold and account index derive the account
-// accountHash names under sourceID: whether the account's address, its anchor at external index 0,
-// encoded for any network of the keys' coin, hashes to accountHash with sourceID (AccountHashOf).
-// It returns an error if the keys or the account index do not derive an address.
-func (e Envelope) NamesAccount(sourceID, accountHash [32]byte) (bool, error) {
-	coin, err := e.CoinType()
-	if err != nil {
-		return false, err
-	}
-	params, err := account.KeyParamsForCoinType(coin)
-	if err != nil {
-		return false, err
-	}
-	accountXpubs, err := account.DeriveAccountXpubs(e.PublicKeys, e.AccountIndex, params)
-	if err != nil {
-		return false, fmt.Errorf("deriving account xpubs: %w", err)
-	}
-	script, _, err := account.DeriveScript(accountXpubs, int(e.Threshold), account.External, 0, params)
-	if err != nil {
-		return false, fmt.Errorf("deriving the account address: %w", err)
-	}
-	nets, err := account.NetworksForCoinType(coin)
-	if err != nil {
-		return false, err
-	}
-	for _, net := range nets {
-		a, err := utils.P2WSHAddress(script, net)
-		if err != nil {
-			return false, fmt.Errorf("encoding the account address: %w", err)
-		}
-		if AccountHashOf(sourceID, a.EncodeAddress()) == accountHash {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 // Encode validates the envelope and returns its canonical encoding, abi.encode(BtcEnvelope).
 func (e Envelope) Encode() ([]byte, error) {
 	if err := e.Validate(); err != nil {
@@ -321,6 +240,23 @@ func Decode(b []byte) (Envelope, error) {
 	return out, nil
 }
 
+// SplitPackage separates a proposal package into the envelope and the proposer's signature, which
+// follows the envelope's encoding.
+func SplitPackage(raw []byte) (Envelope, []byte, error) {
+	if IsConfirmedAttemptPackage(raw) {
+		return Envelope{}, nil, ErrConfirmedAttempt
+	}
+	encoded, sig, err := splitSignature(raw)
+	if err != nil {
+		return Envelope{}, nil, err
+	}
+	env, err := Decode(encoded)
+	if err != nil {
+		return Envelope{}, nil, err
+	}
+	return env, sig, nil
+}
+
 // validateSigners checks that there are at most txscript.MaxPubKeysPerMultiSig keys, that they agree
 // on one supported coin (CoinType), and that they pass account.ValidateSigners under that coin's key
 // parameters.
@@ -337,6 +273,48 @@ func (e Envelope) validateSigners() error {
 		return fmt.Errorf("checking publicKeys: %w", err)
 	}
 	return nil
+}
+
+// NamesAccount reports whether the envelope's keys, threshold and account index derive the account
+// accountHash names under sourceID: whether the account's address, its anchor at external index 0,
+// encoded for any network of the keys' coin, hashes to accountHash with sourceID
+// (walletpayments.AccountHash). It returns an error if the keys or the account index do not derive
+// an address.
+func (e Envelope) NamesAccount(sourceID, accountHash [32]byte) (bool, error) {
+	coin, err := e.CoinType()
+	if err != nil {
+		return false, err
+	}
+	params, err := account.KeyParamsForCoinType(coin)
+	if err != nil {
+		return false, err
+	}
+	accountXpubs, err := account.DeriveAccountXpubs(e.PublicKeys, e.AccountIndex, params)
+	if err != nil {
+		return false, fmt.Errorf("deriving account xpubs: %w", err)
+	}
+	script, _, err := account.DeriveScript(accountXpubs, int(e.Threshold), account.External, 0, params)
+	if err != nil {
+		return false, fmt.Errorf("deriving the account address: %w", err)
+	}
+	nets, err := account.NetworksForCoinType(coin)
+	if err != nil {
+		return false, err
+	}
+	for _, net := range nets {
+		a, err := utils.P2WSHAddress(script, net)
+		if err != nil {
+			return false, fmt.Errorf("encoding the account address: %w", err)
+		}
+		h, err := walletpayments.AccountHash(sourceID, a.EncodeAddress())
+		if err != nil {
+			return false, err
+		}
+		if h == accountHash {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // CoinType returns the SLIP-44 coin type the envelope's keys agree on, read from each key's child

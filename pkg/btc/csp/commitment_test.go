@@ -14,6 +14,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// chainCommitmentHash returns the chain commitment hash of c under r.
+func chainCommitmentHash(t *testing.T, c csp.BtcProposalCommitment, r csp.BlockReference) common.Hash {
+	t.Helper()
+	h, err := csp.ChainCommitmentHashOf(c, r)
+	require.NoError(t, err)
+	return h
+}
+
 // TestChainCommitmentPreimageIsNineStaticWords checks the chain commitment hash against keccak256 of
 // abi.encode(BtcProposalCommitment, BtcBlockReference) written out word by word.
 func TestChainCommitmentPreimageIsNineStaticWords(t *testing.T) {
@@ -36,7 +44,7 @@ func TestChainCommitmentPreimageIsNineStaticWords(t *testing.T) {
 		"0000000000000000000000000000000000000000000000000000000000000006" + // blockReference.medianTimePast
 		"0000000000000000000000000000000000000000000000000000000000000005") //  blockReference.rateSatPerKvB
 	require.NoError(t, err)
-	assert.Equal(t, crypto.Keccak256Hash(preimage), csp.ChainCommitmentHashOf(c, r))
+	assert.Equal(t, crypto.Keccak256Hash(preimage), chainCommitmentHash(t, c, r))
 }
 
 // TestChainCommitmentIsSensitiveToEveryField checks that changing any one field of the commitment
@@ -50,7 +58,7 @@ func TestChainCommitmentIsSensitiveToEveryField(t *testing.T) {
 		csp.BtcProposalCommitment{AnchorIndex: 1, Nonce: 2, Txid: [32]byte{3}, NextAnchorTxid: [32]byte{4}, NextAnchorVout: 5},
 		csp.BlockReference{BlockHash: [32]byte{6}, Height: 7, MedianTimePast: 9, RateSatPerKvB: 8},
 	}
-	seen := map[common.Hash]string{csp.ChainCommitmentHashOf(base.c, base.r): "base"}
+	seen := map[common.Hash]string{chainCommitmentHash(t, base.c, base.r): "base"}
 	for name, m := range map[string]func(*pair){
 		"anchorIndex":                   func(p *pair) { p.c.AnchorIndex++ },
 		"nonce":                         func(p *pair) { p.c.Nonce++ },
@@ -64,7 +72,7 @@ func TestChainCommitmentIsSensitiveToEveryField(t *testing.T) {
 	} {
 		v := base
 		m(&v)
-		h := csp.ChainCommitmentHashOf(v.c, v.r)
+		h := chainCommitmentHash(t, v.c, v.r)
 		if other, dup := seen[h]; dup {
 			t.Fatalf("changing %s collides with %s", name, other)
 		}
@@ -86,7 +94,7 @@ func TestCommitmentIsReadFromTheTransaction(t *testing.T) {
 
 	h, err := e.ChainCommitmentHash()
 	require.NoError(t, err)
-	assert.Equal(t, csp.ChainCommitmentHashOf(c, e.BlockReference), h)
+	assert.Equal(t, chainCommitmentHash(t, c, e.BlockReference), h)
 
 	other := e
 	other.BlockReference.MedianTimePast++

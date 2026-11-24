@@ -14,21 +14,16 @@ import (
 )
 
 // BtcProposalCommitment is what a CSP proposal commits to on Bitcoin: the contract's
-// IBtcAccounts.BtcProposalCommitment, as generated from the struct ABI. The proposer passes it with
-// the envelope's block reference in calldata to finalizeProposal(proof, commitment, blockReference),
-// and the contract checks the pair against the attested chainCommitmentHash
-// (Envelope.ChainCommitmentHash), reverting with CommitmentMismatch if they differ.
+// IBtcAccounts.BtcProposalCommitment, as generated from the struct ABI.
 type BtcProposalCommitment walletpayments.IBtcAccountsBtcProposalCommitment
 
 // chainCommitmentArgs is (BtcProposalCommitment, BtcBlockReference), the pair the contract hashes
 // into a proposal's chainCommitmentHash.
 var chainCommitmentArgs = abi.Arguments{walletpayments.BtcProposalCommitmentArgument, walletpayments.BtcBlockReferenceArgument}
 
-// Commitment returns the commitment the envelope proposes. AnchorIndex is Inputs[0].Index, since
-// input 0 spends the lane's anchor, the k-of-n at that external index. Nonce is read from output
-// [2] (batch.ParseNonce). Txid and NextAnchorTxid are the transaction's txid and NextAnchorVout is
-// 0, the successor anchor. It returns an error if the transaction does not parse, Inputs[0] is not
-// on the external chain below account.MaxAnchors, or output [2] is not a nonce.
+// Commitment returns how the envelope's transaction advances its lane of the account's anchor
+// chain: the lane, the nonce the transaction consumes on it, the transaction's txid, and the next
+// anchor, which is the transaction's output 0.
 func (e Envelope) Commitment() (BtcProposalCommitment, error) {
 	if len(e.Inputs) == 0 {
 		return BtcProposalCommitment{}, errors.New("envelope has no input 0 to spend an anchor")
@@ -46,37 +41,35 @@ func (e Envelope) Commitment() (BtcProposalCommitment, error) {
 	if err != nil {
 		return BtcProposalCommitment{}, fmt.Errorf("reading the nonce: %w", err)
 	}
-	txid := tx.TxHash()
+	txID := tx.TxHash()
 	return BtcProposalCommitment{
 		AnchorIndex:    anchor.Index,
 		Nonce:          nonce,
-		Txid:           txid,
-		NextAnchorTxid: txid,
+		Txid:           txID,
+		NextAnchorTxid: txID,
 		NextAnchorVout: 0,
 	}, nil
 }
 
 // ChainCommitmentHash returns the attested response's chainCommitmentHash for the envelope:
-// keccak256(abi.encode(Commitment, BlockReference)), nine static words. It returns Commitment's
-// error.
+// keccak256(abi.encode(Commitment, BlockReference)), nine static words.
 func (e Envelope) ChainCommitmentHash() (common.Hash, error) {
 	c, err := e.Commitment()
 	if err != nil {
 		return common.Hash{}, err
 	}
-	return chainCommitmentHash(c, e.BlockReference), nil
+	return chainCommitmentHash(c, e.BlockReference)
 }
 
 // chainCommitmentHash returns keccak256(abi.encode(c, r)), the chainCommitmentHash of a proposal
 // that commits to c under the block reference r.
-func chainCommitmentHash(c BtcProposalCommitment, r BlockReference) common.Hash {
+func chainCommitmentHash(c BtcProposalCommitment, r BlockReference) (common.Hash, error) {
 	packed, err := chainCommitmentArgs.Pack(
 		walletpayments.IBtcAccountsBtcProposalCommitment(c),
 		walletpayments.IBtcParamsBtcBlockReference(r),
 	)
 	if err != nil {
-		// Every field is a static type, so encoding cannot fail on any value.
-		panic("encoding the chain commitment: " + err.Error())
+		return common.Hash{}, fmt.Errorf("encoding the chain commitment: %w", err)
 	}
-	return crypto.Keccak256Hash(packed)
+	return crypto.Keccak256Hash(packed), nil
 }

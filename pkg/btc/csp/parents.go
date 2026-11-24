@@ -29,7 +29,7 @@ const MaxParentBundleSize = 16 << 20
 var ErrParentBundle = errors.New("the parent bundle does not hold the envelope's parent transactions")
 
 // parentsArgument is the ABI type of a parent bundle, bytes[].
-var parentsArgument = abi.Argument{Type: abiType("bytes[]")}
+var parentsArgument = abi.Argument{Type: abicoder.MustNewType("bytes[]")}
 
 // PrevOut is the output an envelope input spends, as its parent states it. ValueSat is in satoshis.
 type PrevOut struct {

@@ -4,25 +4,18 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"math/big"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
+
 	"github.com/flare-foundation/go-flare-common/pkg/abicoder"
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/tee"
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/walletpayments"
 )
 
-// ConfirmedAttemptTag is keccak256("BtcConfirmedAttempt"): the Tag every ConfirmedAttempt carries
+// ConfirmedAttemptTag the Tag every ConfirmedAttempt carries
 // and the first word of its encoding.
 var ConfirmedAttemptTag = crypto.Keccak256Hash([]byte("BtcConfirmedAttempt"))
-
-// ConfirmedAttemptScore returns the score a confirmed-attempt proposal is attested with, 2^96 - 1,
-// the largest score the channel accepts (ICspProposals.MAX_PROPOSAL_SCORE). A confirmed-attempt
-// proposal enters no contest, and the maximum agrees with that. Each call returns a new value.
-func ConfirmedAttemptScore() *big.Int {
-	return new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 96), big.NewInt(1))
-}
 
 // confirmedAttemptWords is the encoding's length in words: four static fields.
 const confirmedAttemptWords = 4
@@ -106,7 +99,7 @@ func (c ConfirmedAttempt) Commitment() BtcConfirmedAttemptCommitment {
 
 // ChainCommitmentHash returns the attested response's chainCommitmentHash for the proposal: the
 // hash of its commitment (BtcConfirmedAttemptCommitment.Hash).
-func (c ConfirmedAttempt) ChainCommitmentHash() common.Hash {
+func (c ConfirmedAttempt) ChainCommitmentHash() (common.Hash, error) {
 	return c.Commitment().Hash()
 }
 
@@ -174,11 +167,10 @@ type BtcConfirmedAttemptCommitment walletpayments.IBtcAccountsBtcConfirmedAttemp
 
 // Hash returns keccak256(abi.encode(commitment)), the value the attested response carries as
 // chainCommitmentHash.
-func (c BtcConfirmedAttemptCommitment) Hash() common.Hash {
+func (c BtcConfirmedAttemptCommitment) Hash() (common.Hash, error) {
 	packed, err := abicoder.Encode(walletpayments.BtcConfirmedAttemptCommitmentArgument, walletpayments.IBtcAccountsBtcConfirmedAttemptCommitment(c))
 	if err != nil {
-		// Both fields are static types, so encoding cannot fail on any value.
-		panic("encoding BtcConfirmedAttemptCommitment: " + err.Error())
+		return common.Hash{}, fmt.Errorf("encoding the confirmed-attempt commitment: %w", err)
 	}
-	return crypto.Keccak256Hash(packed)
+	return crypto.Keccak256Hash(packed), nil
 }

@@ -8,9 +8,10 @@ import (
 
 	"github.com/ethereum/go-ethereum/accounts"
 	"github.com/ethereum/go-ethereum/crypto"
-	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
 )
 
 // confirmedSample returns a valid confirmed attempt, the one the contract's vector encodes.
@@ -170,11 +171,17 @@ func TestConfirmedAttemptCommitmentPreimage(t *testing.T) {
 	pre := make([]byte, 64)
 	pre[31] = 5
 	pre[32] = 0xcc
-	assert.Equal(t, crypto.Keccak256Hash(pre), c.Hash())
+	h, err := c.Hash()
+	require.NoError(t, err)
+	assert.Equal(t, crypto.Keccak256Hash(pre), h)
 
 	s := confirmedSample()
 	assert.Equal(t, csp.BtcConfirmedAttemptCommitment{ConfirmedAttempt: 0, Txid: [32]byte{0xaa, 0xbb}}, s.Commitment())
-	assert.Equal(t, s.Commitment().Hash(), s.ChainCommitmentHash())
+	want, err := s.Commitment().Hash()
+	require.NoError(t, err)
+	got, err := s.ChainCommitmentHash()
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
 }
 
 // confirmedAttemptTagHex and confirmedAttemptEncodingHex are the contracts' vector from
@@ -192,14 +199,4 @@ func TestConfirmedAttemptVector(t *testing.T) {
 	b, err := confirmedSample().Encode()
 	require.NoError(t, err)
 	assert.Equal(t, confirmedAttemptEncodingHex, crypto.Keccak256Hash(b).Hex())
-}
-
-// TestConfirmedAttemptScore checks that ConfirmedAttemptScore is the largest uint96 and that each
-// call returns a value of its own.
-func TestConfirmedAttemptScore(t *testing.T) {
-	const maxUint96 = "ffffffffffffffffffffffff"
-	s := csp.ConfirmedAttemptScore()
-	assert.Equal(t, maxUint96, s.Text(16))
-	s.SetInt64(0)
-	assert.Equal(t, maxUint96, csp.ConfirmedAttemptScore().Text(16))
 }

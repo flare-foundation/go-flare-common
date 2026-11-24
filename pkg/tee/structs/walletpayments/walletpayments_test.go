@@ -85,3 +85,17 @@ func TestCspMessageArgument(t *testing.T) {
 		PackageHash: [32]byte{5}, ChainCommitmentHash: [32]byte{6}, Proposer: common.Address{7},
 	})
 }
+
+// TestAccountHash checks AccountHash, keccak256(abi.encode(bytes32, string)) as
+// WalletAccounts.toAccountHash computes it, against a vector computed with
+//
+//	cast keccak $(cast abi-encode "f(bytes32,string)" \
+//	  0x4254430000000000000000000000000000000000000000000000000000000000 bcrt1qanchor)
+func TestAccountHash(t *testing.T) {
+	var source [32]byte
+	copy(source[:], "BTC")
+	want := common.HexToHash("0x310e3b504099b279d5502b9e89f0691ed9a56286e3e799185ca5d9a5c4b76524")
+	got, err := walletpayments.AccountHash(source, "bcrt1qanchor")
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}

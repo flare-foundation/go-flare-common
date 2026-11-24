@@ -9,20 +9,14 @@ import (
 	"github.com/btcsuite/btcd/txscript"
 )
 
-// Purpose is the BIP-87 purpose index, the first, hardened level of a wallet-level key m/87'/coin'.
+// Purpose is the BIP-87 purpose index.
 const Purpose = 87
 
-// WalletKeyDepth is the BIP-32 depth of a published wallet-level key
-// m/87'/coin'. Only at this depth is a key's child number its coin type.
+// WalletKeyDepth is the BIP-32 depth of a wallet-level key m/87'/coin'.
 const WalletKeyDepth = 2
 
-// WalletKeysCoinType returns the SLIP-44 coin type that a wallet's published keys name in their
-// child numbers. Every key must be a serialized extended public key (ParseSerializedXpub) at
-// WalletKeyDepth, all keys must name the same hardened coin, and each must carry that coin's public
-// version bytes (xpub for 0, tpub for 1). Other coin types are refused.
-//
-// The child number does not enter child derivation, so the result is only as trustworthy as the
-// source of the keys; ValidateSigners checks keys against an expected network.
+// WalletKeysCoinType returns the coin type the wallet-level keys name in their child numbers. The
+// keys must agree on one supported coin and carry its public version bytes.
 func WalletKeysCoinType(keys [][]byte) (uint32, error) {
 	if len(keys) == 0 {
 		return 0, errors.New("no keys, so no coin type")
@@ -44,8 +38,7 @@ func WalletKeysCoinType(keys [][]byte) (uint32, error) {
 	return coin, nil
 }
 
-// walletKeyCoinType reads the coin a wallet-level key names, and requires the
-// key's version bytes to be that coin's public ones.
+// walletKeyCoinType returns the coin type a wallet-level key names.
 func walletKeyCoinType(serialized []byte) (uint32, error) {
 	key, err := ParseSerializedXpub(serialized)
 	if err != nil {
@@ -69,14 +62,8 @@ func walletKeyCoinType(serialized []byte) (uint32, error) {
 	return coin, nil
 }
 
-// ValidateSigners checks a wallet's signer set: its published wallet-level keys, each the 78-byte
-// BIP-32 serialization (ParseSerializedXpub), and its threshold k.
-//
-//   - 1 ≤ k ≤ n ≤ 20, the OP_CHECKMULTISIG limit, so int(threshold) is safe after it.
-//   - Every key is an extended public key with params' public version bytes (HasPublicVersion), on
-//     the curve, at the wallet level m/87'/coin' (BIP-32 depth 2) under params' coin type.
-//   - No two keys are the same signer. Two keys with the same X coordinate are the same signer,
-//     whatever their parity byte, chain code or other fields.
+// ValidateSigners checks a signer set: 1 ≤ threshold ≤ n ≤ 20, every key a wallet-level extended
+// public key of params' network, and no two keys with the same X coordinate.
 func ValidateSigners(keys [][]byte, threshold uint64, params *chaincfg.Params) error {
 	if params == nil {
 		return errors.New("params required for xpub network validation")

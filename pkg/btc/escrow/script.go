@@ -41,13 +41,6 @@ const compressedKeyLen = 33
 // This is the miniscript (BIP-379)
 //
 //	or_i(and_v(v:sha256(H),pk(counterparty)),and_v(v:after(T),multi(k,keys...)))
-//
-// OP_SIZE limits the preimage to 32 bytes, as miniscript's sha256 fragment
-// does.
-//
-// Script returns an error when the threshold is not between 1 and the number
-// of keys, there are more than 20 keys, ExpiresAt is below 500,000,000 or above
-// 2^32-1, or a key is not a valid compressed secp256k1 public key.
 func Script(t Terms, keys [][]byte, threshold int) ([]byte, error) {
 	if threshold < 1 || threshold > len(keys) {
 		return nil, fmt.Errorf("threshold %d is not a k of %d", threshold, len(keys))
@@ -146,10 +139,8 @@ const (
 // script preceded by a selector.
 var ErrNotEscrowWitness = errors.New("the witness does not spend the escrow's script")
 
-// PathOf returns the branch a witness spending the escrow takes. The witness must end in the
-// selector OP_IF consumes and witnessScript. The selector is read as Script reads truth, so true
-// is HashPath and false TimeoutPath. PathOf reads only the selector: consensus has checked the
-// rest of a confirmed spend.
+// PathOf returns the branch a confirmed spend of the escrow took: HashPath if the witness item
+// before witnessScript is true, TimeoutPath if it is false. It checks nothing else in the witness.
 func PathOf(witness wire.TxWitness, witnessScript []byte) (Path, error) {
 	n := len(witness)
 	if n < 2 || len(witnessScript) == 0 || !bytes.Equal(witness[n-1], witnessScript) {

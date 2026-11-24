@@ -11,15 +11,8 @@ import (
 	"github.com/btcsuite/btcd/chaincfg"
 )
 
-// A published key has a serialized form and a text form. The serialized form, the 78-byte BIP-32
-// serialization, is what the registries store, Configured.PublicKeys and csp.Envelope.PublicKeys
-// carry, and every function of this package takes. The text form is its Base58Check string
-// ("xpub…", "tpub…") for people and configuration files. SerializedXpubFromText and
-// SerializedXpubToText convert between them.
-
 // SerializedXpubLen is the length of the BIP-32 serialization of an extended key: version(4) ‖
-// depth(1) ‖ parent fingerprint(4) ‖ child number(4) ‖ chain code(32) ‖ key(33), the Base58Check
-// payload without its checksum.
+// depth(1) ‖ parent fingerprint(4) ‖ child number(4) ‖ chain code(32) ‖ key(33).
 const SerializedXpubLen = 78
 
 // Offsets into the serialization.
@@ -31,11 +24,8 @@ const (
 	serializedKeyOffset       = 45
 )
 
-// ParseSerializedXpub parses the 78-byte BIP-32 serialization of an extended public key. Like the
-// contract's Bip32ExtendedPublicKey.parse and its curve check, it checks only the length, the key
-// marker (0x02 or 0x03; a private key's 0x00 is refused) and that the point is on the curve;
-// ValidateSigners checks the version, depth and child number. Base58Check text fails the length
-// check. The returned key does not share memory with serialized.
+// ParseSerializedXpub parses the 78-byte BIP-32 serialization of an extended public key. It checks
+// the length, the public key marker and that the point is on the curve.
 func ParseSerializedXpub(serialized []byte) (*hdkeychain.ExtendedKey, error) {
 	if len(serialized) != SerializedXpubLen {
 		return nil, fmt.Errorf("%d bytes, want the %d-byte BIP-32 serialization", len(serialized), SerializedXpubLen)
@@ -64,9 +54,8 @@ func ParseSerializedXpub(serialized []byte) (*hdkeychain.ExtendedKey, error) {
 	), nil
 }
 
-// HasPublicVersion reports whether key carries params' public extended-key version bytes: xpub on
-// mainnet, tpub on the test networks. Unlike hdkeychain's IsForNet it is false for the private
-// version bytes (xprv, tprv), which ParseSerializedXpub accepts on public key data.
+// HasPublicVersion reports whether key carries params' public version bytes (xpub or tpub), not
+// the private ones.
 func HasPublicVersion(key *hdkeychain.ExtendedKey, params *chaincfg.Params) bool {
 	return bytes.Equal(key.Version(), params.HDPublicKeyID[:])
 }
@@ -97,8 +86,7 @@ func SerializeXpub(key *hdkeychain.ExtendedKey) ([]byte, error) {
 	return out, nil
 }
 
-// SerializedXpubFromText converts a Base58Check extended public key ("xpub…", "tpub…") to its
-// 78-byte serialization. The checksum is checked and dropped; a private key is refused.
+// SerializedXpubFromText converts a Base58Check extended public key to its 78-byte serialization.
 func SerializedXpubFromText(text string) ([]byte, error) {
 	key, err := hdkeychain.NewKeyFromString(text)
 	if err != nil {
@@ -107,8 +95,7 @@ func SerializedXpubFromText(text string) ([]byte, error) {
 	return SerializeXpub(key)
 }
 
-// SerializedXpubToText converts a 78-byte serialization to its Base58Check text. The
-// serialization must pass ParseSerializedXpub.
+// SerializedXpubToText converts a 78-byte serialization to its Base58Check text.
 func SerializedXpubToText(serialized []byte) (string, error) {
 	key, err := ParseSerializedXpub(serialized)
 	if err != nil {

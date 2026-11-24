@@ -5,6 +5,10 @@ import (
 	"fmt"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/crypto"
+
+	"github.com/flare-foundation/go-flare-common/pkg/abicoder"
 	"github.com/flare-foundation/go-flare-common/pkg/tee/op"
 )
 
@@ -59,4 +63,22 @@ func structArgument(a *abi.ABI, name string) abi.Argument {
 		panic(fmt.Sprintf("missing method %s", name))
 	}
 	return method.Inputs[0]
+}
+
+// accountHashArgs is (bytes32 sourceId, string accountAddress), the values
+// WalletAccounts.toAccountHash encodes.
+var accountHashArgs = abi.Arguments{
+	{Type: abicoder.MustNewType("bytes32")},
+	{Type: abicoder.MustNewType("string")},
+}
+
+// AccountHash returns the key under which the contracts identify the wallet account
+// (sourceID, accountAddress): keccak256(abi.encode(sourceId, accountAddress)), as
+// WalletAccounts.toAccountHash computes it.
+func AccountHash(sourceID [32]byte, accountAddress string) (common.Hash, error) {
+	packed, err := accountHashArgs.Pack(sourceID, accountAddress)
+	if err != nil {
+		return common.Hash{}, fmt.Errorf("encoding the account key: %w", err)
+	}
+	return crypto.Keccak256Hash(packed), nil
 }

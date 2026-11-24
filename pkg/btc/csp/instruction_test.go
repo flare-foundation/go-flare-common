@@ -1,84 +1,19 @@
 package csp_test
 
 import (
-	"bytes"
-	"encoding/hex"
-	"math/big"
-	"os"
-	"strings"
 	"testing"
 
+	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/ethereum/go-ethereum/accounts"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
-	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
-	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/walletpayments"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
+	"github.com/flare-foundation/go-flare-common/pkg/tee/op"
+	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/walletpayments"
 )
-
-// proposerKey is the key the tests sign packages with, and proposer its address.
-var (
-	proposerKey, _ = crypto.HexToECDSA("4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318")
-	proposer       = crypto.PubkeyToAddress(proposerKey.PublicKey)
-)
-
-// packageOf returns e's package: its encoding followed by proposerKey's signature over
-// e.Hash(chainID).
-func packageOf(t *testing.T, e csp.Envelope, chainID uint64) []byte {
-	t.Helper()
-	h, err := e.Hash(chainID)
-	require.NoError(t, err)
-	sig, err := crypto.Sign(accounts.TextHash(h[:]), proposerKey)
-	require.NoError(t, err)
-	raw, err := e.Package(sig)
-	require.NoError(t, err)
-	return raw
-}
-
-// TestEnvelopePackageAndSigner checks that Package appends the signature to the encoding and that
-// Signer recovers the proposer only on the chain signed for. A short signature, a V of 27 or 28 and
-// the high-S form of a valid signature are refused.
-func TestEnvelopePackageAndSigner(t *testing.T) {
-	e := sample()
-	h, err := e.Hash(testChainID)
-	require.NoError(t, err)
-	sig, err := crypto.Sign(accounts.TextHash(h[:]), proposerKey)
-	require.NoError(t, err)
-
-	raw, err := e.Package(sig)
-	require.NoError(t, err)
-	encoded, err := e.Encode()
-	require.NoError(t, err)
-	assert.Equal(t, append(encoded, sig...), raw)
-
-	signer, err := e.Signer(sig, testChainID)
-	require.NoError(t, err)
-	assert.Equal(t, proposer, signer)
-
-	signer, err = e.Signer(sig, testChainID+1)
-	require.NoError(t, err)
-	assert.NotEqual(t, proposer, signer, "a signature for another chain")
-	_, err = e.Package(sig[:csp.ProposerSigLen-1])
-	assert.ErrorContains(t, err, "signature must be 65 bytes")
-
-	// V is crypto.Sign's 0 or 1; the Ethereum form 27 or 28 recovers no one.
-	eth := append([]byte{}, sig...)
-	eth[csp.ProposerSigLen-1] += 27
-	_, err = e.Signer(eth, testChainID)
-	assert.Error(t, err, "a signature with V in Ethereum's form")
-
-	// (r, N-s, V^1) recovers the same key but is not canonical.
-	highS := append([]byte{}, sig...)
-	s := new(big.Int).SetBytes(sig[32:64])
-	new(big.Int).Sub(crypto.S256().Params().N, s).FillBytes(highS[32:64])
-	highS[64] ^= 1
-	pub, err := crypto.SigToPub(accounts.TextHash(h[:]), highS)
-	require.NoError(t, err)
-	require.Equal(t, proposer, crypto.PubkeyToAddress(*pub), "the high-S form recovers the proposer")
-	_, err = e.Signer(highS, testChainID)
-	assert.ErrorContains(t, err, "not canonical")
-}
 
 // boundPair returns a signed package and an instruction that binds it.
 func boundPair(t *testing.T) ([]byte, csp.Instruction) {
@@ -97,7 +32,7 @@ func boundPair(t *testing.T) ([]byte, csp.Instruction) {
 		WalletId:            [32]byte{0x01},
 		SourceId:            source,
 		AccountIndex:        e.AccountIndex,
-		AccountHash:         csp.AccountHashOf(source, "bcrt1qanchor"),
+		AccountHash:         accountHash(t, source, accountAddress(t, e, &chaincfg.RegressionNetParams)),
 		SequencePosition:    7,
 		Attempt:             0,
 		PackageHash:         crypto.Keccak256Hash(raw),
@@ -213,9 +148,23 @@ func TestBindPackageRejectsCommitmentMismatch(t *testing.T) {
 	assert.ErrorContains(t, err, "chain commitment hash", "a commitment under another block reference")
 }
 
-// TestKeysForSelectsThisMachine checks that KeysFor returns only the given TEE's key IDs, and none
-// for a TEE the instruction does not list.
-func TestKeysForSelectsThisMachine(t *testing.T) {
+// TestBindPackageRejectsAnotherAccount checks that BindPackage refuses an instruction whose
+// SourceId and AccountHash name an account the envelope's keys do not derive.
+func TestBindPackageRejectsAnotherAccount(t *testing.T) {
+	raw, in := boundPair(t)
+	in.AccountHash[0] ^= 0xff
+	_, err := in.BindPackage(raw, testChainID)
+	assert.ErrorContains(t, err, "do not derive the account")
+
+	raw, in = boundPair(t)
+	in.SourceId[0] ^= 0xff
+	_, err = in.BindPackage(raw, testChainID)
+	assert.ErrorContains(t, err, "do not derive the account", "the account's address under another source")
+}
+
+// TestKeyIDsForSelectsThisMachine checks that KeyIDsFor returns only the given TEE's key IDs, and
+// none for a TEE the instruction does not list.
+func TestKeyIDsForSelectsThisMachine(t *testing.T) {
 	me := common.HexToAddress("0xA11CE")
 	other := common.HexToAddress("0xB0B")
 	in := csp.Instruction{TeeIdKeyIdPairs: []walletpayments.TeeIdKeyIdPair{
@@ -223,74 +172,87 @@ func TestKeysForSelectsThisMachine(t *testing.T) {
 		{TeeId: me, KeyId: 7},
 		{TeeId: other, KeyId: 2},
 	}}
-	assert.Equal(t, []uint64{7}, in.KeysFor(me))
-	assert.Empty(t, in.KeysFor(common.HexToAddress("0xDEAD")))
+	assert.Equal(t, []uint64{7}, in.KeyIDsFor(me))
+	assert.Empty(t, in.KeyIDsFor(common.HexToAddress("0xDEAD")))
 }
 
-// TestSplitPackageReportsTheEnvelopesRefusal checks that SplitPackage reports the envelope's own
-// refusal for a signed package whose envelope has a zero block reference.
-func TestSplitPackageReportsTheEnvelopesRefusal(t *testing.T) {
-	b, err := os.ReadFile("testdata/refusals/zero_block_reference.hex")
-	require.NoError(t, err)
-	env, err := hex.DecodeString(strings.Join(strings.Fields(string(b)), ""))
-	require.NoError(t, err)
-	_, _, err = csp.SplitPackage(append(env, make([]byte, csp.ProposerSigLen)...))
-	require.ErrorContains(t, err, "reference block")
-}
-
-// TestSplitPackageRequiresTheSignature checks that SplitPackage splits an envelope's encoding
-// followed by a ProposerSigLen-byte signature, and returns ErrUnsignedPackage for a bare envelope
-// or a signature of the wrong length.
-func TestSplitPackageRequiresTheSignature(t *testing.T) {
-	e := sample()
-	encoded, err := e.Encode()
-	require.NoError(t, err)
-	sig := bytes.Repeat([]byte{0x5a}, csp.ProposerSigLen)
-
-	got, gotSig, err := csp.SplitPackage(append(append([]byte{}, encoded...), sig...))
-	require.NoError(t, err)
-	reencoded, err := got.Encode()
-	require.NoError(t, err)
-	assert.Equal(t, encoded, reencoded)
-	assert.Equal(t, sig, gotSig)
-
-	for name, raw := range map[string][]byte{
-		"bare envelope":        encoded,
-		"one byte short":       append(append([]byte{}, encoded...), sig[1:]...),
-		"one byte over":        append(append(append([]byte{}, encoded...), sig...), 0x00),
-		"shorter than the sig": sig[:10],
-	} {
-		_, _, err := csp.SplitPackage(raw)
-		assert.ErrorIs(t, err, csp.ErrUnsignedPackage, name)
+// TestInstructionIDGoldenVectors checks OpCommandOf's command for each kind, nullified flag and
+// attempt, and InstructionID against vectors computed with
+//
+//	cast keccak $(cast abi-encode 'f(bytes32,bytes32,bytes32,string,uint64,uint64)' \
+//	  $(cast format-bytes32-string BTC) $(cast format-bytes32-string <CMD>) \
+//	  0x1111…11 bcrt1qexampleaccount 7 <attempt>)
+//
+// where 7 is the instruction's sequence position. It also checks that OpCommandOf refuses an
+// unknown kind.
+func TestInstructionIDGoldenVectors(t *testing.T) {
+	var source [32]byte
+	for i := range source {
+		source[i] = 0x11
 	}
-}
-
-// TestEnvelopeHashIgnoresTheSignature checks that EnvelopeHash is the keccak256 of the package
-// without its signature, for an envelope under two signatures and for a confirmed attempt, and that
-// it returns ErrUnsignedPackage for a package that carries no signature.
-func TestEnvelopeHashIgnoresTheSignature(t *testing.T) {
-	e := sample()
-	encoded, err := e.Encode()
-	require.NoError(t, err)
-	for _, sig := range [][]byte{bytes.Repeat([]byte{0x5a}, csp.ProposerSigLen), bytes.Repeat([]byte{0xa5}, csp.ProposerSigLen)} {
-		got, err := csp.EnvelopeHash(append(append([]byte{}, encoded...), sig...))
+	opType := op.Type("BTC").Hash()
+	for _, c := range []struct {
+		kind      uint8
+		nullified bool
+		attempt   uint32
+		command   op.Command
+		want      string
+	}{
+		{csp.KindPayment, false, 0, op.Pay, "0xbf6c9af57ae9f84c7b860ff54710cb5100d8a0de7dd75ca0e7d28f18a12252c9"},
+		{csp.KindPayment, false, 1, op.Reissue, "0xb4341bd484036335859732f319229ab499a7c94ec41cac240369de60df80f6c4"},
+		{csp.KindPayment, false, 2, op.Reissue, "0xc7e00475d35c65efe6bb51360237e75bbb086dfdb0b1def777af08c94c6a1703"},
+		{csp.KindConsolidation, false, 2, op.Consolidate, "0x850652c885c08dca3781b2cc651009b84787c2c6d6f286aeb3e5be2052ebfeb1"},
+		{csp.KindConsolidation, false, 0, op.Consolidate, "0x735ce70d8840322cf4c9f955e5600275c817cc0d1a91566f6b6c15607fbb9580"},
+		{csp.KindEscrowCreate, false, 0, op.EscrowCreate, "0xb5e8abc60ed13909033bc36719c7e63791d59e3cac8681b10532f6d70371a51f"},
+		{csp.KindEscrowCreate, false, 1, op.EscrowCreate, "0x31c7c998f53648febc4a6e88e1996b9c2bb0eeb68605a3f3b47bab06aa6a78d5"},
+		// A nullified escrow create keeps its kind and is dispatched as op.Consolidate.
+		{csp.KindEscrowCreate, true, 2, op.Consolidate, "0x850652c885c08dca3781b2cc651009b84787c2c6d6f286aeb3e5be2052ebfeb1"},
+		{csp.KindEscrowCreate, true, 0, op.Consolidate, "0x735ce70d8840322cf4c9f955e5600275c817cc0d1a91566f6b6c15607fbb9580"},
+		// A payment ignores the nullified flag.
+		{csp.KindPayment, true, 0, op.Pay, "0xbf6c9af57ae9f84c7b860ff54710cb5100d8a0de7dd75ca0e7d28f18a12252c9"},
+	} {
+		cmd, err := csp.OpCommandOf(c.kind, c.nullified, c.attempt)
 		require.NoError(t, err)
-		assert.Equal(t, crypto.Keccak256Hash(encoded), got)
+		assert.Equal(t, c.command, cmd)
+		got, err := csp.InstructionID(opType, cmd.Hash(), source, "bcrt1qexampleaccount", 7, uint64(c.attempt))
+		require.NoError(t, err)
+		assert.Equal(t, common.HexToHash(c.want), got, "kind %d nullified %v attempt %d", c.kind, c.nullified, c.attempt)
+	}
+	_, err := csp.OpCommandOf(csp.KindEscrowCreate+1, false, 0)
+	assert.Error(t, err)
+}
+
+// TestSignedKindOfInvertsOpCommandOf checks that SignedKindOf returns, for the command OpCommandOf
+// dispatches each kind's attempt under, the kind signed: the kind itself, except a nullified escrow
+// create, which is signed as a consolidation. It refuses Pay and Reissue at the other attempts and
+// a command no proposal is signed under.
+func TestSignedKindOfInvertsOpCommandOf(t *testing.T) {
+	for _, kind := range []uint8{csp.KindPayment, csp.KindConsolidation, csp.KindEscrowCreate} {
+		for _, nullified := range []bool{false, true} {
+			for _, attempt := range []uint32{0, 1, 2} {
+				cmd, err := csp.OpCommandOf(kind, nullified, attempt)
+				require.NoError(t, err)
+				want := kind
+				if nullified && kind == csp.KindEscrowCreate {
+					want = csp.KindConsolidation
+				}
+				got, err := csp.SignedKindOf(cmd, attempt)
+				require.NoError(t, err)
+				assert.Equal(t, want, got, "kind %d nullified %v attempt %d", kind, nullified, attempt)
+			}
+		}
 	}
 
-	c := confirmedSample()
-	confirmed, err := c.Encode()
-	require.NoError(t, err)
-	got, err := csp.EnvelopeHash(signConfirmed(t, c))
-	require.NoError(t, err)
-	assert.Equal(t, crypto.Keccak256Hash(confirmed), got)
+	_, err := csp.SignedKindOf(op.Pay, 1)
+	assert.ErrorContains(t, err, "does not dispatch attempt 1")
+	_, err = csp.SignedKindOf(op.Reissue, 0)
+	assert.ErrorContains(t, err, "does not dispatch attempt 0")
+	_, err = csp.SignedKindOf(op.Prove, 0)
+	assert.ErrorContains(t, err, "not a command a CSP proposal is signed under")
+}
 
-	for name, raw := range map[string][]byte{
-		"bare envelope":  encoded,
-		"one byte short": encoded[:len(encoded)-1],
-		"empty":          nil,
-	} {
-		_, err := csp.EnvelopeHash(raw)
-		assert.ErrorIs(t, err, csp.ErrUnsignedPackage, name)
-	}
+// TestInstructionKinds checks that the kind constants are the values of the contract's
+// ICspInstructions.InstructionKind: PAYMENT, CONSOLIDATION, ESCROW_CREATE.
+func TestInstructionKinds(t *testing.T) {
+	assert.Equal(t, []uint8{0, 1, 2}, []uint8{csp.KindPayment, csp.KindConsolidation, csp.KindEscrowCreate})
 }

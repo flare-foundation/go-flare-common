@@ -78,22 +78,30 @@ func TestInputScriptsOfEscrowInputs(t *testing.T) {
 }
 
 // TestSigHashes checks that SigHashes returns each input's BIP-143 digest over the script
-// InputScripts derives and the value the envelope carries.
+// InputScripts derives and the value the envelope carries, and refuses a missing transaction and
+// counts that disagree.
 func TestSigHashes(t *testing.T) {
 	e := sample()
-	got, err := e.SigHashes()
-	require.NoError(t, err)
-	require.Len(t, got, len(e.Inputs))
-	assert.NotEqual(t, got[0], got[1], "each input signs its own digest")
-
 	tx, err := e.Tx()
 	require.NoError(t, err)
 	ins, err := e.InputScripts()
 	require.NoError(t, err)
+	got, err := csp.SigHashes(tx, ins, e.Inputs)
+	require.NoError(t, err)
+	require.Len(t, got, len(e.Inputs))
+	assert.NotEqual(t, got[0], got[1], "each input signs its own digest")
+
 	h := utils.NewWitnessSigHasher(tx)
 	for i, in := range e.Inputs {
 		want, err := h.SigHash(i, ins[i].WitnessScript, in.ValueSat)
 		require.NoError(t, err)
 		assert.Equal(t, want, got[i], "input %d", i)
 	}
+
+	_, err = csp.SigHashes(nil, ins, e.Inputs)
+	assert.ErrorContains(t, err, "no transaction")
+	_, err = csp.SigHashes(tx, ins[:1], e.Inputs)
+	assert.ErrorContains(t, err, "2 transaction inputs, 1 input scripts and 2 inputs")
+	_, err = csp.SigHashes(tx, ins, e.Inputs[:1])
+	assert.ErrorContains(t, err, "2 transaction inputs, 2 input scripts and 1 inputs")
 }

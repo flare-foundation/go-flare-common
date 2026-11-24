@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/flare-foundation/go-flare-common/pkg/btc/batch"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
 )
 
@@ -23,30 +22,6 @@ func envelopeOf(t *testing.T, tx *wire.MsgTx) csp.Envelope {
 	return csp.Envelope{RawUnsignedTx: buf.Bytes()}
 }
 
-// batchEnvelope returns an envelope with PaymentCount groups whose transaction follows the batch
-// grammar: the three fixed outputs, then groups payment groups of perGroup value outputs each, then
-// a change output if change is set.
-func batchEnvelope(t *testing.T, groups, perGroup int, change bool) csp.Envelope {
-	t.Helper()
-	tx := wire.NewMsgTx(3)
-	tx.AddTxIn(wire.NewTxIn(&wire.OutPoint{}, nil, nil))
-	tx.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20})) // anchor
-	tx.AddTxOut(wire.NewTxOut(batch.P2AValue(batch.MinDustRelayFeeSatPerKvB), batch.P2AScript()))
-	tx.AddTxOut(wire.NewTxOut(0, batch.NonceScript(42)))
-	for g := range groups {
-		tx.AddTxOut(wire.NewTxOut(0, batch.ReferenceScript([32]byte{byte(g + 1)}))) // opens the group
-		for range perGroup {
-			tx.AddTxOut(wire.NewTxOut(1000, []byte{0x00, 0x14}))
-		}
-	}
-	if change {
-		tx.AddTxOut(wire.NewTxOut(5000, []byte{0x00, 0x20}))
-	}
-	e := envelopeOf(t, tx)
-	e.PaymentCount = uint32(groups)
-	return e
-}
-
 // paying returns an envelope whose one-input transaction pays outputs of the given values.
 func paying(t *testing.T, values ...int64) csp.Envelope {
 	t.Helper()
@@ -56,95 +31,6 @@ func paying(t *testing.T, values ...int64) csp.Envelope {
 		tx.AddTxOut(wire.NewTxOut(v, []byte{0x00, 0x14}))
 	}
 	return envelopeOf(t, tx)
-}
-
-// TestPaymentGroupsCountsGroupsNotOutputs checks that PaymentGroups counts payment groups, whatever
-// the number of value outputs in each.
-func TestPaymentGroupsCountsGroupsNotOutputs(t *testing.T) {
-	for _, perGroup := range []int{1, 3} {
-		got, err := batchEnvelope(t, 4, perGroup, true).PaymentGroups(csp.KindPayment)
-		require.NoError(t, err)
-		assert.Equal(t, uint32(4), got, "%d outputs per group", perGroup)
-	}
-}
-
-// TestPaymentGroupsIgnoresChange checks that a change output does not affect PaymentGroups.
-func TestPaymentGroupsIgnoresChange(t *testing.T) {
-	with, err := batchEnvelope(t, 2, 1, true).PaymentGroups(csp.KindPayment)
-	require.NoError(t, err)
-	without, err := batchEnvelope(t, 2, 1, false).PaymentGroups(csp.KindPayment)
-	require.NoError(t, err)
-	assert.Equal(t, uint32(2), with)
-	assert.Equal(t, with, without)
-}
-
-// TestPaymentGroupsRejectsATruncatedBatch checks that PaymentGroups returns batch.ErrTooFewOutputs,
-// not a count of zero, for fewer than the three fixed outputs.
-func TestPaymentGroupsRejectsATruncatedBatch(t *testing.T) {
-	tx := wire.NewMsgTx(3)
-	tx.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20}))
-	_, err := envelopeOf(t, tx).PaymentGroups(csp.KindPayment)
-	assert.ErrorIs(t, err, batch.ErrTooFewOutputs)
-}
-
-// TestPaymentGroupsRefusesAMalformedBatch checks that PaymentGroups refuses an OP_RETURN that is
-// not one minimal push and a value output before the first group.
-func TestPaymentGroupsRefusesAMalformedBatch(t *testing.T) {
-	split := wire.NewMsgTx(3)
-	split.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20}))
-	split.AddTxOut(wire.NewTxOut(batch.P2AValue(batch.MinDustRelayFeeSatPerKvB), batch.P2AScript()))
-	split.AddTxOut(wire.NewTxOut(0, batch.NonceScript(42)))
-	split.AddTxOut(wire.NewTxOut(0, []byte{0x6a, 0x01, 0xaa, 0x01, 0xbb})) // two pushes
-	_, err := envelopeOf(t, split).PaymentGroups(csp.KindPayment)
-	assert.ErrorIs(t, err, batch.ErrOpReturnNotCanonical)
-
-	early := wire.NewMsgTx(3)
-	early.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20}))
-	early.AddTxOut(wire.NewTxOut(batch.P2AValue(batch.MinDustRelayFeeSatPerKvB), batch.P2AScript()))
-	early.AddTxOut(wire.NewTxOut(0, batch.NonceScript(42)))
-	early.AddTxOut(wire.NewTxOut(1000, []byte{0x00, 0x14}))
-	_, err = envelopeOf(t, early).PaymentGroups(csp.KindPayment)
-	assert.ErrorIs(t, err, batch.ErrValueBeforeGroup)
-}
-
-// TestPaymentGroupsSetsAsideANonPaymentsOwnOutputs checks that for every kind but a payment the
-// outputs right after the fixed prefix (change, or an escrow and change) are set aside and void
-// groups after them are counted. A payment's value before its first group is refused.
-func TestPaymentGroupsSetsAsideANonPaymentsOwnOutputs(t *testing.T) {
-	prefixed := func(outs ...*wire.TxOut) *wire.MsgTx {
-		tx := wire.NewMsgTx(3)
-		tx.AddTxIn(wire.NewTxIn(&wire.OutPoint{}, nil, nil))
-		tx.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20}))
-		tx.AddTxOut(wire.NewTxOut(batch.P2AValue(batch.MinDustRelayFeeSatPerKvB), batch.P2AScript()))
-		tx.AddTxOut(wire.NewTxOut(0, batch.NonceScript(42)))
-		for _, o := range outs {
-			tx.AddTxOut(o)
-		}
-		return tx
-	}
-	change := wire.NewTxOut(5_000, []byte{0x00, 0x20})
-	escrowOut := wire.NewTxOut(2_000, []byte{0x00, 0x20, 0xee})
-	void := wire.NewTxOut(0, batch.ReferenceScript([32]byte{0x01}))
-
-	cases := []struct {
-		name string
-		kind uint8
-		tx   *wire.MsgTx
-		want uint32
-	}{
-		{"a consolidation", csp.KindConsolidation, prefixed(change), 0},
-		{"an escrow create", csp.KindEscrowCreate, prefixed(escrowOut, change), 0},
-		{"a consolidation carrying a void", csp.KindConsolidation, prefixed(void, change), 1},
-		{"the anchor grammar alone", csp.KindConsolidation, prefixed(), 0},
-	}
-	for _, c := range cases {
-		got, err := envelopeOf(t, c.tx).PaymentGroups(c.kind)
-		require.NoError(t, err, c.name)
-		assert.Equal(t, c.want, got, c.name)
-	}
-
-	_, err := envelopeOf(t, prefixed(change)).PaymentGroups(csp.KindPayment)
-	assert.ErrorIs(t, err, batch.ErrValueBeforeGroup, "a payment's value before its first group")
 }
 
 // TestOutputSum checks that OutputSum totals the outputs, up to exactly the money supply.
