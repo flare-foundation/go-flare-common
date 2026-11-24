@@ -21,8 +21,11 @@ func contractConstant(t *testing.T, name string) uint64 {
 	return v
 }
 
-// TestContractConstants pins the package's mirror of a contract constant to the contracts' own
-// value, so a change on the contracts side fails here at the first regeneration.
+// TestContractConstants pins the package's mirrors of the contracts' constants to the contracts'
+// own values, so a change on the contracts side fails here at the first regeneration.
 func TestContractConstants(t *testing.T) {
 	require.EqualValues(t, contractConstant(t, "MAX_BIPS"), BIPS)
+	require.EqualValues(t, contractConstant(t, "MAX_FEE_REFERENCE_BLOCKS"), MaxFeeReferenceWindowBlocks)
+	require.EqualValues(t, contractConstant(t, "MAX_BLOCK_REFERENCE_AGE_BLOCKS"), MaxBlockReferenceAgeBlocks)
+	require.EqualValues(t, contractConstant(t, "MAX_FEE_ESTIMATE_TARGET_BLOCKS"), MaxFeeEstimateTargetBlocks)
 }

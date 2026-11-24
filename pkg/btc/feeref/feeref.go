@@ -40,6 +40,22 @@ type Block struct {
 // block limit divided by the witness scale factor.
 const MaxTxVsize = 1_000_000
 
+// The bounds within which the contract admits a source's fee parameters
+// (BtcParams.setSourceParams). They live here once, so every holder of the governed values — an
+// admission check, the proposer, LoadWindow — bounds them identically, and TestContractConstants
+// pins each to the contracts' own constant.
+const (
+	// MaxFeeReferenceWindowBlocks bounds feeReferenceWindowBlocks, the window R is measured over:
+	// the contracts' MAX_FEE_REFERENCE_BLOCKS.
+	MaxFeeReferenceWindowBlocks = 144
+	// MaxBlockReferenceAgeBlocks bounds blockReferenceMaxAgeBlocks, how far a leader's reference
+	// block may trail a rival's before the rival supersedes it: MAX_BLOCK_REFERENCE_AGE_BLOCKS.
+	MaxBlockReferenceAgeBlocks = 144
+	// MaxFeeEstimateTargetBlocks bounds feeEstimateTargetBlocks, the target of the verifier's own
+	// node fee estimate (Top): MAX_FEE_ESTIMATE_TARGET_BLOCKS.
+	MaxFeeEstimateTargetBlocks = 1008
+)
+
 // ErrZeroVsize is returned for a transaction sample with zero vsize.
 var ErrZeroVsize = errors.New("transaction with zero vsize")
 

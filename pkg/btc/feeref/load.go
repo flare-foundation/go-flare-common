@@ -79,7 +79,8 @@ func parseBlock(raw []byte) (Block, string, error) {
 
 // LoadWindow reads the window of up to window blocks ending at the reference block (height,
 // hash), newest first, with fewer blocks when height+1 < window. hash is in internal byte order,
-// and window must be positive.
+// and window must be positive and at most MaxFeeReferenceWindowBlocks: the contract admits no
+// wider window, so a wider ask is corrupt data, not a bigger job.
 //
 // It returns ErrNotOnChain when the reader's block at height is not hash. The other blocks are
 // fetched by following previousblockhash from the reference block, so the window is one chain
@@ -88,6 +89,9 @@ func parseBlock(raw []byte) (Block, string, error) {
 func LoadWindow(ctx context.Context, r BlockReader, height uint32, hash [32]byte, window uint16) ([]Block, error) {
 	if window == 0 {
 		return nil, errors.New("empty window")
+	}
+	if window > MaxFeeReferenceWindowBlocks {
+		return nil, fmt.Errorf("window of %d blocks is wider than the %d the contract admits", window, MaxFeeReferenceWindowBlocks)
 	}
 	want := utils.InternalToDisplayHex(hash)
 	got, err := r.FetchBlockHash(ctx, height)

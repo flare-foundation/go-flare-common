@@ -131,3 +131,11 @@ func TestParseBlock(t *testing.T) {
 	assert.Equal(t, uint32(7), b.Height)
 	assert.Equal(t, []TxSample{{Fee: 1410, Vsize: 141}}, b.Txs)
 }
+
+// TestLoadWindowRefusesAWindowPastTheBound checks that a window wider than the contract admits is
+// refused before any block is fetched: the empty chain errors on any fetch, so the bound's error
+// proves none happened.
+func TestLoadWindowRefusesAWindowPastTheBound(t *testing.T) {
+	_, err := LoadWindow(context.Background(), &fakeChain{}, 0, internalOf(t, 0), MaxFeeReferenceWindowBlocks+1)
+	require.ErrorContains(t, err, "wider than")
+}
