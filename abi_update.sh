@@ -152,3 +152,23 @@ for entry in "${STRUCTS[@]}"; do
   fi
   extract "$entry" "pkg/tee/structs/${name}/${name}.abi"
 done
+
+# Constants the off-chain side holds identically: every numeric
+# `<uintN> [internal] constant NAME = <value>;` of the files below, extracted into one JSON object
+# that the Go tests pin the mirrored Go constants against (contract_constants_test.go in
+# pkg/btc/...). Values with units (`1 days`) are not numeric literals and are left out; a mirror
+# that needs one adds it here evaluated.
+CONSTANT_SOURCES=(
+  "userInterfaces/tee/IBtcParams.sol"
+  "userInterfaces/IBtcAddressDerivation.sol"
+  "tee/library/BtcParams.sol"
+)
+CONTRACTS_SRC="${CONTRACTS_SRC:-$ARTIFACTS_ROOT/../../contracts}"
+CONSTANTS_OUT="pkg/btc/testdata/contract_constants.json"
+mkdir -p "$(dirname "$CONSTANTS_OUT")"
+for src in "${CONSTANT_SOURCES[@]}"; do
+  sed -nE 's/^ *uint[0-9]* +(internal +|private +|public +)?constant +([A-Z0-9_]+) *= *([0-9][0-9_]*);.*/\2 \3/p' \
+    "$CONTRACTS_SRC/$src"
+done | sort -u | awk 'BEGIN{print "{"} {gsub("_", "", $2); printf "%s  \"%s\": %s", (NR>1 ? ",\n" : ""), $1, $2} END{print "\n}"}' \
+  > "$CONSTANTS_OUT"
+echo "Extracted contract constants → $CONSTANTS_OUT"
