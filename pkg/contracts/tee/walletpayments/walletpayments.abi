@@ -815,6 +815,11 @@
   },
   {
     "inputs": [],
+    "name": "WrongSigningAlgo",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "XrpEscrowNotFound",
     "type": "error"
   },
@@ -3267,7 +3272,57 @@
         "type": "tuple"
       }
     ],
+    "name": "clearAccountBtcWalletParams",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      }
+    ],
     "name": "clearAccountFeeSchedule",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      }
+    ],
+    "name": "clearAccountProposers",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -3291,6 +3346,19 @@
         "internalType": "bytes32",
         "name": "_projectId",
         "type": "bytes32"
+      }
+    ],
+    "name": "clearProjectBtcWalletParams",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "_projectId",
+        "type": "bytes32"
       },
       {
         "internalType": "bytes32",
@@ -3299,6 +3367,19 @@
       }
     ],
     "name": "clearProjectFeeSchedule",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "_projectId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "clearProjectProposers",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -5571,6 +5652,25 @@
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "_sourceId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "getChainKind",
+    "outputs": [
+      {
+        "internalType": "enum ISourceConfig.ChainKind",
+        "name": "_chainKind",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
         "internalType": "address",
         "name": "_walletRegistry",
         "type": "address"
@@ -6108,6 +6208,25 @@
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "_sourceId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "getKeyType",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "_keyType",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
         "components": [
           {
             "internalType": "bytes32",
@@ -6499,6 +6618,25 @@
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "_sourceId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "getOpType",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "_opType",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
         "components": [
           {
             "internalType": "bytes32",
@@ -6604,6 +6742,25 @@
         "internalType": "bytes32",
         "name": "_paymentHash",
         "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "_sourceId",
+        "type": "bytes32"
+      }
+    ],
+    "name": "getPaymentModel",
+    "outputs": [
+      {
+        "internalType": "enum PaymentModel",
+        "name": "_paymentModel",
+        "type": "uint8"
       }
     ],
     "stateMutability": "view",
@@ -8054,56 +8211,6 @@
   {
     "inputs": [
       {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "sourceId",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "string",
-            "name": "accountAddress",
-            "type": "string"
-          }
-        ],
-        "internalType": "struct WalletAccount",
-        "name": "_account",
-        "type": "tuple"
-      }
-    ],
-    "name": "removeAccountBtcWalletParams",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "sourceId",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "string",
-            "name": "accountAddress",
-            "type": "string"
-          }
-        ],
-        "internalType": "struct WalletAccount",
-        "name": "_account",
-        "type": "tuple"
-      }
-    ],
-    "name": "removeAccountProposers",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
         "internalType": "bytes32",
         "name": "_sourceId",
         "type": "bytes32"
@@ -8115,32 +8222,6 @@
       }
     ],
     "name": "removeDefaultProposers",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "bytes32",
-        "name": "_projectId",
-        "type": "bytes32"
-      }
-    ],
-    "name": "removeProjectBtcWalletParams",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "bytes32",
-        "name": "_projectId",
-        "type": "bytes32"
-      }
-    ],
-    "name": "removeProjectProposers",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
