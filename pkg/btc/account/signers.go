@@ -6,7 +6,6 @@ import (
 
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcd/txscript"
 )
 
 // Purpose is the BIP-87 purpose index.
@@ -63,46 +62,9 @@ func walletKeyCoinType(serialized []byte) (uint32, error) {
 }
 
 // ValidateSigners checks a signer set: 1 ≤ threshold ≤ n ≤ 20, every key a wallet-level extended
-// public key of params' network, and no two keys with the same X coordinate.
+// public key of params' network, and no two keys with the same X coordinate. It is
+// NewWalletKeySet's validation, reported without keeping the set.
 func ValidateSigners(keys [][]byte, threshold uint64, params *chaincfg.Params) error {
-	if params == nil {
-		return errors.New("params required for xpub network validation")
-	}
-	n := len(keys)
-	if n == 0 {
-		return errors.New("no keys")
-	}
-	if n > txscript.MaxPubKeysPerMultiSig {
-		return fmt.Errorf("%d keys exceed the OP_CHECKMULTISIG limit of %d", n, txscript.MaxPubKeysPerMultiSig)
-	}
-	if threshold < 1 || threshold > uint64(n) {
-		return fmt.Errorf("threshold %d is not a k of %d", threshold, n)
-	}
-	coin, err := CoinTypeFor(params)
-	if err != nil {
-		return err
-	}
-	seen := make(map[string]int, n)
-	for i, serialized := range keys {
-		key, err := ParseSerializedXpub(serialized)
-		if err != nil {
-			return fmt.Errorf("parsing key %d as a serialized extended key: %w", i, err)
-		}
-		if !HasPublicVersion(key, params) {
-			return fmt.Errorf("key %d version bytes do not match network %q", i, params.Name)
-		}
-		if err := requireWalletLevel(key, coin, params); err != nil {
-			return fmt.Errorf("key %d is %w", i, err)
-		}
-		pub, err := key.ECPubKey()
-		if err != nil {
-			return fmt.Errorf("reading the public key of key %d: %w", i, err)
-		}
-		x := string(pub.SerializeCompressed()[1:])
-		if j, dup := seen[x]; dup {
-			return fmt.Errorf("key %d duplicates key %d; every signer must be a distinct key", i, j)
-		}
-		seen[x] = i
-	}
-	return nil
+	_, err := NewWalletKeySet(keys, threshold, params)
+	return err
 }

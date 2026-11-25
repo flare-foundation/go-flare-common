@@ -45,12 +45,22 @@ func DeriveKeys(
 		return nil, fmt.Errorf("n=%d exceeds OP_CHECKMULTISIG limit of %d", len(xpubs), txscript.MaxPubKeysPerMultiSig)
 	}
 
-	pubKeys := make([][]byte, len(xpubs))
+	keys := make([]*hdkeychain.ExtendedKey, len(xpubs))
 	for i, x := range xpubs {
 		acct, err := parseForNet(x, params)
 		if err != nil {
 			return nil, fmt.Errorf("xpub[%d]: %w", i, err)
 		}
+		keys[i] = acct
+	}
+	return leafKeys(keys, chain, leafIndex)
+}
+
+// leafKeys derives every account-level key at (chain, leafIndex) and returns the compressed public
+// keys in BIP-67 order, refusing two signers deriving the same key.
+func leafKeys(keys []*hdkeychain.ExtendedKey, chain Chain, leafIndex uint32) ([][]byte, error) {
+	pubKeys := make([][]byte, len(keys))
+	for i, acct := range keys {
 		chainKey, err := acct.Derive(uint32(chain))
 		if err != nil {
 			return nil, fmt.Errorf("deriving chain %d of xpub[%d]: %w", chain, i, err)
