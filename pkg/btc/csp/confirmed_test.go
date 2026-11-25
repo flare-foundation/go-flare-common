@@ -55,7 +55,7 @@ func TestConfirmedAttemptLayout(t *testing.T) {
 // TestConfirmedAttemptEveryFieldChangesTheHash checks that changing any field after the tag, or the
 // chain ID, changes Hash.
 func TestConfirmedAttemptEveryFieldChangesTheHash(t *testing.T) {
-	base, err := confirmedSample().Hash(testChainID)
+	base, err := confirmedSample().SignHash(testChainID)
 	require.NoError(t, err)
 	mutations := map[string]func(*csp.ConfirmedAttempt){
 		"eligibleGeneration": func(c *csp.ConfirmedAttempt) { c.EligibleGeneration++ },
@@ -65,11 +65,11 @@ func TestConfirmedAttemptEveryFieldChangesTheHash(t *testing.T) {
 	for name, mutate := range mutations {
 		c := confirmedSample()
 		mutate(&c)
-		h, err := c.Hash(testChainID)
+		h, err := c.SignHash(testChainID)
 		require.NoError(t, err, name)
 		assert.NotEqual(t, base, h, "%s is not committed", name)
 	}
-	other, err := confirmedSample().Hash(testChainID + 1)
+	other, err := confirmedSample().SignHash(testChainID + 1)
 	require.NoError(t, err)
 	assert.NotEqual(t, base, other, "the chain id separates the hash")
 }
@@ -118,7 +118,7 @@ func TestDecodeConfirmedAttemptRefusals(t *testing.T) {
 // signConfirmed returns the package of c signed by proposerKey for testChainID.
 func signConfirmed(t *testing.T, c csp.ConfirmedAttempt) []byte {
 	t.Helper()
-	h, err := c.Hash(testChainID)
+	h, err := c.SignHash(testChainID)
 	require.NoError(t, err)
 	sig, err := crypto.Sign(accounts.TextHash(h[:]), proposerKey)
 	require.NoError(t, err)

@@ -22,18 +22,18 @@ func judgedTx() *wire.MsgTx {
 	return tx
 }
 
-// TestJudgedVsize checks JudgedVsize against 2-of-3 weights computed by hand, including rounding up
+// TestJudgedVSize checks JudgedVSize against 2-of-3 weights computed by hand, including rounding up
 // to whole vbytes, and InputWeight's 2-of-3 value.
-func TestJudgedVsize(t *testing.T) {
+func TestJudgedVSize(t *testing.T) {
 	tx := judgedTx()
 	// 2-of-3: 42 + 2×(171+146+102) + (43+13+23)×4 = 42 + 838 + 316 = 1196 WU → 299 vB
-	got, err := csp.JudgedVsize(tx, 2, 3)
+	got, err := csp.JudgedVSize(tx, 2, 3)
 	require.NoError(t, err)
 	assert.Equal(t, int64(299), got)
 
 	// An empty output adds 36 WU: 1232 WU → 308 vB.
 	tx.AddTxOut(&wire.TxOut{})
-	got, err = csp.JudgedVsize(tx, 2, 3)
+	got, err = csp.JudgedVSize(tx, 2, 3)
 	require.NoError(t, err)
 	assert.Equal(t, int64(308), got)
 
@@ -41,33 +41,33 @@ func TestJudgedVsize(t *testing.T) {
 	// input and no output is 42 + 419 = 461 WU → 116 vB, not 115.
 	one := wire.NewMsgTx(3)
 	one.AddTxIn(&wire.TxIn{})
-	got, err = csp.JudgedVsize(one, 2, 3)
+	got, err = csp.JudgedVSize(one, 2, 3)
 	require.NoError(t, err)
 	assert.Equal(t, int64(116), got)
 
 	assert.Equal(t, int64(171+73*2+34*3), csp.InputWeight(2, 3))
 }
 
-// TestJudgedVsizeRefusesAnImpossibleSignerSet checks that JudgedVsize refuses a threshold of zero
+// TestJudgedVSizeRefusesAnImpossibleSignerSet checks that JudgedVSize refuses a threshold of zero
 // or above n, and an empty signer set.
-func TestJudgedVsizeRefusesAnImpossibleSignerSet(t *testing.T) {
+func TestJudgedVSizeRefusesAnImpossibleSignerSet(t *testing.T) {
 	for _, kn := range [][2]int{{0, 3}, {4, 3}, {1, 0}} {
-		_, err := csp.JudgedVsize(judgedTx(), kn[0], kn[1])
+		_, err := csp.JudgedVSize(judgedTx(), kn[0], kn[1])
 		assert.Error(t, err, "%d-of-%d", kn[0], kn[1])
 	}
 }
 
-// TestEnvelopeJudgedVsize checks that Envelope.JudgedVsize judges the envelope's transaction under
+// TestEnvelopeJudgedVSize checks that Envelope.JudgedVSize judges the envelope's transaction under
 // its threshold and key count, and fails on a transaction that does not parse.
-func TestEnvelopeJudgedVsize(t *testing.T) {
+func TestEnvelopeJudgedVSize(t *testing.T) {
 	env := envelopeOf(t, judgedTx())
 	env.Threshold = 2
 	env.PublicKeys = make([][]byte, 3)
-	got, err := env.JudgedVsize()
+	got, err := env.JudgedVSize()
 	require.NoError(t, err)
 	assert.Equal(t, int64(299), got)
 
 	env.RawUnsignedTx = []byte{0x00}
-	_, err = env.JudgedVsize()
+	_, err = env.JudgedVSize()
 	assert.Error(t, err)
 }

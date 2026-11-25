@@ -9,6 +9,7 @@ import (
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/crypto"
 
 	"github.com/flare-foundation/go-flare-common/pkg/abicoder"
 	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
@@ -18,22 +19,18 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/walletpayments"
 )
 
-// MaxInputs is the largest number of inputs Validate accepts, which bounds a verifier's work on a
-// malformed envelope.
+// MaxInputs is the largest number of inputs in an envelope
 const MaxInputs = 1024
 
-// Input is TeeStructs.BtcInput, as generated: an envelope's record of one transaction input. The
-// i-th Input describes the transaction's i-th input, whose outpoint RawUnsignedTx names.
-//
+// Input is TeeStructs.BtcInput, as generated: an envelope's record of one transaction input.
 //   - ValueSat is the spent output's value in satoshi. BIP-143 signs the spent value, so ValueSat
 //     must equal the prevout's value.
-//   - Chain and Index are the derivation coordinates of the keys that sign the input. Chain is 0 for
-//     external and 1 for internal (change), per BIP-32.
+//   - Chain and Index are the last two levels, m/87'/coin'/account'/chain/index, of the derivation
+//     path of the keys that sign the input. Chain is 0 for external and 1 for internal (change), per
+//     BIP-32.
 //   - EscrowCreatePosition is zero for a funding coin. For an escrow input, an expired escrow spent
 //     through its timeout path, it is the sequence position of the escrow create whose HTLC output
-//     the input spends, and the input's witness script is that escrow's script, built from its
-//     Envelope.SpentEscrows entry. The coordinates name the keys each signer uses either way, and for
-//     an escrow input they must be (escrow.TimeoutChain, escrow.TimeoutIndex).
+//     the input spends.
 type Input = tee.TeeStructsBtcInput
 
 // BlockReference is IBtcParams.BtcBlockReference, as generated: the block a proposal's fee and
@@ -43,10 +40,7 @@ type Input = tee.TeeStructsBtcInput
 type BlockReference = tee.IBtcParamsBtcBlockReference
 
 // Envelope is the CSP proposal of a Bitcoin transaction: TeeStructs.BtcEnvelope, as generated from
-// the struct ABI. Its encoding is abi.encode of the struct in the struct's field order, which
-// TestEnvelopeLayout checks word by word. It names neither the account, the instruction nor the
-// proposer: the first two come from the CspProposalCheck request and the chain, the proposer from
-// the package's signature.
+// the struct ABI.
 //
 //   - AccountIndex is the account's derivation index under the wallet's keys.
 //   - EligibleGeneration is the eligibility generation of the instruction attempt the proposal
@@ -55,15 +49,12 @@ type BlockReference = tee.IBtcParamsBtcBlockReference
 //   - BlockReference names the reference block by BlockHash and Height, with its MedianTimePast and
 //     reference rate R in sat/kvB as the proposer computed them (package feeref).
 //   - RawUnsignedTx is the transaction's non-witness serialization, which is also its txid preimage.
-//     Every transaction an envelope describes is SegWit. Its input 0 spends the anchor of the lane
-//     the proposal consumes and its output [2] carries the lane's nonce (Commitment).
+//     Every transaction an envelope describes is SegWit.
 //   - Inputs describe the transaction's inputs, in the transaction's order.
 //   - Escrow holds the terms of the escrow an escrow create's transaction pays into, and is zero
-//     (escrow.IsZero) for every other kind and for a nullified escrow create. Whether the terms fit
-//     the instruction kind is left to the verifier.
+//     (escrow.IsZero) for every other kind and for a nullified escrow create.
 //   - SpentEscrows holds the terms of each escrow the transaction spends: the j-th entry belongs to
-//     the j-th input with a non-zero EscrowCreatePosition. Signers build an escrow input's witness
-//     script from its entry and PublicKeys (escrow.Script).
+//     the j-th input with a non-zero EscrowCreatePosition.
 //   - PublicKeys are the wallet's n keys at m/87'/coin' as the registry publishes them (the 78-byte
 //     BIP-32 serialization, not its Base58Check text), in registry order. The order does not affect
 //     any script, since BIP-67 sorts the leaf keys, but it is part of the encoding. The keys also
@@ -77,10 +68,11 @@ var envelopeArgument = tee.StructArg[tee.BtcEnvelope]
 // Validate returns an error if the envelope is structurally unusable: an empty transaction, a
 // missing block reference, no inputs or more than MaxInputs, a transaction that does not parse,
 // does not spend as many inputs as Inputs describes or spends an outpoint twice, an input 0 that
-// is not an anchor, a transaction without the nonce output, input values totalling
-// more than the coin supply, invalid input coordinates, an escrow input at input 0 or spending a
-// create another input spends, SpentEscrows not matching the escrow inputs, escrow terms without a
-// 33-byte counterparty key, or an invalid signer set. Encode calls it.
+// is not an anchor, a transaction without the nonce output, input values totalling more than the
+// coin supply, an input whose Chain is neither 0 nor 1, an escrow input at input 0, not at
+// (escrow.TimeoutChain, escrow.TimeoutIndex) or spending a create another input spends,
+// SpentEscrows not matching the escrow inputs, escrow terms without a 33-byte counterparty key, or
+// an invalid signer set. Encode calls it.
 func (e Envelope) Validate() error {
 	if len(e.RawUnsignedTx) == 0 {
 		return errors.New("rawUnsignedTx is empty")
@@ -189,19 +181,28 @@ func (e Envelope) Encode() ([]byte, error) {
 	return packed, nil
 }
 
-// Hash returns the proposalHash the proposer signs: keccak256 of the encoding under the
-// signing.CSPProposal domain, bound to chainID.
-func (e Envelope) Hash(chainID uint64) (common.Hash, error) {
+// Hash returns keccak256 of the encoding, the envelopeHash a CspProposalCheck response attests.
+func (e Envelope) Hash() (common.Hash, error) {
 	encoded, err := e.Encode()
 	if err != nil {
 		return common.Hash{}, err
 	}
-	return proposalHash(encoded, chainID)
+	return crypto.Keccak256Hash(encoded), nil
+}
+
+// SignHash returns the proposalHash the proposer signs: Hash under the signing.CSPProposal domain,
+// bound to chainID.
+func (e Envelope) SignHash(chainID uint64) (common.Hash, error) {
+	h, err := e.Hash()
+	if err != nil {
+		return common.Hash{}, err
+	}
+	return signHash(h, chainID)
 }
 
 // Package returns the proposal package as the DAL stores it: the encoding followed by the
-// proposer's ProposerSigLen-byte [R || S || V] signature over Hash. Its keccak256 is the packageHash
-// the instruction names.
+// proposer's ProposerSigLen-byte [R || S || V] signature over SignHash. Its keccak256 is the
+// packageHash the instruction names.
 func (e Envelope) Package(signature []byte) ([]byte, error) {
 	encoded, err := e.Encode()
 	if err != nil {
@@ -210,9 +211,10 @@ func (e Envelope) Package(signature []byte) ([]byte, error) {
 	return pack(encoded, signature)
 }
 
-// Signer recovers the address that signed Hash(chainID) with signature: the proposal's proposer.
+// Signer recovers the address that signed SignHash(chainID) with signature: the proposal's
+// proposer.
 func (e Envelope) Signer(signature []byte, chainID uint64) (common.Address, error) {
-	h, err := e.Hash(chainID)
+	h, err := e.SignHash(chainID)
 	if err != nil {
 		return common.Address{}, err
 	}
@@ -275,46 +277,49 @@ func (e Envelope) validateSigners() error {
 	return nil
 }
 
-// NamesAccount reports whether the envelope's keys, threshold and account index derive the account
-// accountHash names under sourceID: whether the account's address, its anchor at external index 0,
-// encoded for any network of the keys' coin, hashes to accountHash with sourceID
-// (walletpayments.AccountHash). It returns an error if the keys or the account index do not derive
-// an address.
-func (e Envelope) NamesAccount(sourceID, accountHash [32]byte) (bool, error) {
+// ErrAccountMismatch is returned by CheckAccount when the envelope's keys, threshold and account
+// index derive an account other than the one named.
+var ErrAccountMismatch = errors.New("the envelope's keys do not derive the account")
+
+// CheckAccount checks that the envelope's keys, threshold and account index derive the account
+// accountHash names under sourceID: that the account's address, its anchor at external index 0,
+// encoded for a network of the keys' coin, hashes to accountHash with sourceID
+// (walletpayments.AccountHash). It returns ErrAccountMismatch, wrapped, if no encoding does.
+func (e Envelope) CheckAccount(sourceID, accountHash [32]byte) error {
 	coin, err := e.CoinType()
 	if err != nil {
-		return false, err
+		return err
 	}
 	params, err := account.KeyParamsForCoinType(coin)
 	if err != nil {
-		return false, err
+		return err
 	}
 	accountXpubs, err := account.DeriveAccountXpubs(e.PublicKeys, e.AccountIndex, params)
 	if err != nil {
-		return false, fmt.Errorf("deriving account xpubs: %w", err)
+		return fmt.Errorf("deriving account xpubs: %w", err)
 	}
 	script, _, err := account.DeriveScript(accountXpubs, int(e.Threshold), account.External, 0, params)
 	if err != nil {
-		return false, fmt.Errorf("deriving the account address: %w", err)
+		return fmt.Errorf("deriving the account address: %w", err)
 	}
 	nets, err := account.NetworksForCoinType(coin)
 	if err != nil {
-		return false, err
+		return err
 	}
 	for _, net := range nets {
 		a, err := utils.P2WSHAddress(script, net)
 		if err != nil {
-			return false, fmt.Errorf("encoding the account address: %w", err)
+			return fmt.Errorf("encoding the account address: %w", err)
 		}
 		h, err := walletpayments.AccountHash(sourceID, a.EncodeAddress())
 		if err != nil {
-			return false, err
+			return err
 		}
 		if h == accountHash {
-			return true, nil
+			return nil
 		}
 	}
-	return false, nil
+	return fmt.Errorf("%w %s", ErrAccountMismatch, common.Hash(accountHash))
 }
 
 // CoinType returns the SLIP-44 coin type the envelope's keys agree on, read from each key's child

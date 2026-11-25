@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/flare-foundation/go-flare-common/pkg/btc/csp"
+	"github.com/flare-foundation/go-flare-common/pkg/signing"
 )
 
 // TestEnvelopeHashIgnoresTheSignature checks that EnvelopeHash is the keccak256 of the package
@@ -39,4 +41,33 @@ func TestEnvelopeHashIgnoresTheSignature(t *testing.T) {
 		_, err := csp.EnvelopeHash(raw)
 		assert.ErrorIs(t, err, csp.ErrUnsignedPackage, name)
 	}
+}
+
+// TestHashAndSignHash checks, for an envelope and a confirmed attempt, that Hash is the envelope
+// hash of the signed package and that SignHash is Hash under the signing.CSPProposal domain, bound
+// to the chain ID.
+func TestHashAndSignHash(t *testing.T) {
+	e := sample()
+	h, err := e.Hash()
+	require.NoError(t, err)
+	fromPackage, err := csp.EnvelopeHash(packageOf(t, e, testChainID))
+	require.NoError(t, err)
+	assert.Equal(t, fromPackage, h)
+	s, err := e.SignHash(testChainID)
+	require.NoError(t, err)
+	want, err := signing.NewPayload(signing.CSPProposal, testChainID, h).Hash()
+	require.NoError(t, err)
+	assert.Equal(t, common.Hash(want), s)
+
+	c := confirmedSample()
+	h, err = c.Hash()
+	require.NoError(t, err)
+	fromPackage, err = csp.EnvelopeHash(signConfirmed(t, c))
+	require.NoError(t, err)
+	assert.Equal(t, fromPackage, h)
+	s, err = c.SignHash(testChainID)
+	require.NoError(t, err)
+	want, err = signing.NewPayload(signing.CSPProposal, testChainID, h).Hash()
+	require.NoError(t, err)
+	assert.Equal(t, common.Hash(want), s)
 }

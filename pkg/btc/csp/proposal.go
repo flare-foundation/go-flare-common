@@ -19,15 +19,15 @@ const ProposerSigLen = 65
 // whole number of 32-byte words plus ProposerSigLen (splitSignature).
 var ErrUnsignedPackage = errors.New("the proposal package carries no proposer signature")
 
-// proposalHash returns the hash a proposer signs for a proposal's encoding: keccak256 of encoded
-// under the signing.CSPProposal domain, bound to chainID. Envelope and ConfirmedAttempt share it;
-// their encodings differ in the first word.
-func proposalHash(encoded []byte, chainID uint64) (common.Hash, error) {
-	h, err := signing.NewPayload(signing.CSPProposal, chainID, [32]byte(crypto.Keccak256Hash(encoded))).Hash()
+// signHash returns the hash a proposer signs for a proposal whose Hash is h: h under the
+// signing.CSPProposal domain, bound to chainID. Envelope and ConfirmedAttempt share it; their
+// encodings differ in the first word.
+func signHash(h common.Hash, chainID uint64) (common.Hash, error) {
+	s, err := signing.NewPayload(signing.CSPProposal, chainID, h).Hash()
 	if err != nil {
 		return common.Hash{}, fmt.Errorf("hashing proposal: %w", err)
 	}
-	return h, nil
+	return s, nil
 }
 
 // pack returns a proposal package, encoded followed by the proposer's [R || S || V] signature. It
@@ -41,9 +41,9 @@ func pack(encoded, signature []byte) ([]byte, error) {
 
 // EnvelopeHash returns the attested envelopeHash of a proposal package: the keccak256 of the
 // package without its trailing ProposerSigLen-byte signature, for an envelope and a
-// confirmed-attempt proposal alike. One proposal under two signatures has one envelope hash. It
-// returns ErrUnsignedPackage if the length is not a whole number of 32-byte words plus
-// ProposerSigLen, and does not decode the package.
+// confirmed-attempt proposal alike, and the decoded proposal's Hash. One proposal under two
+// signatures has one envelope hash. It returns ErrUnsignedPackage if the length is not a whole
+// number of 32-byte words plus ProposerSigLen, and does not decode the package.
 func EnvelopeHash(raw []byte) (common.Hash, error) {
 	encoded, _, err := splitSignature(raw)
 	if err != nil {

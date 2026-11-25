@@ -27,47 +27,6 @@ func withPrefix(nonce uint64, more ...batch.Output) []batch.Output {
 	}, more...)
 }
 
-// TestCheckPrefix checks that CheckPrefix accepts the batch prefix, a fee-bump output below
-// P2AValue(rate) included, and refuses each way of breaking it with ErrPrefix and, where the batch
-// package refused the outputs, its error.
-func TestCheckPrefix(t *testing.T) {
-	require.NoError(t, csp.CheckPrefix(withPrefix(7), testAnchorScript, 7, batch.MinDustRelayFeeSatPerKvB))
-	lowFeeBump := withPrefix(7)
-	lowFeeBump[1].Value = 0
-	require.NoError(t, csp.CheckPrefix(lowFeeBump, testAnchorScript, 7, batch.MinDustRelayFeeSatPerKvB))
-
-	for name, c := range map[string]struct {
-		edit   func([]batch.Output) []batch.Output
-		anchor []byte
-		want   error
-	}{
-		"fewer than three outputs": {edit: func(o []batch.Output) []batch.Output { return o[:2] }, want: batch.ErrTooFewOutputs},
-		"another anchor script":    {edit: func(o []batch.Output) []batch.Output { o[0].PkScript = testChangeScript; return o }},
-		"more than the anchor value": {edit: func(o []batch.Output) []batch.Output {
-			o[0].Value = account.MinAnchorValueSat + 1
-			return o
-		}},
-		"less than the anchor value": {edit: func(o []batch.Output) []batch.Output {
-			o[0].Value = account.MinAnchorValueSat - 1
-			return o
-		}},
-		"no fee-bump output":     {edit: func(o []batch.Output) []batch.Output { o[1].PkScript = testChangeScript; return o }, want: batch.ErrFeeBumpOutput},
-		"no nonce OP_RETURN":     {edit: func(o []batch.Output) []batch.Output { o[2].PkScript = testChangeScript; return o }, want: batch.ErrNonceOpReturn},
-		"another nonce":          {edit: func(o []batch.Output) []batch.Output { o[2].PkScript = batch.NonceScript(8); return o }},
-		"an empty anchor script": {edit: func(o []batch.Output) []batch.Output { return o }, anchor: []byte{}},
-	} {
-		anchor := testAnchorScript
-		if c.anchor != nil {
-			anchor = c.anchor
-		}
-		err := csp.CheckPrefix(c.edit(withPrefix(7)), anchor, 7, batch.MinDustRelayFeeSatPerKvB)
-		require.ErrorIs(t, err, csp.ErrPrefix, name)
-		if c.want != nil {
-			require.ErrorIs(t, err, c.want, name)
-		}
-	}
-}
-
 // TestCheckConsolidation checks that CheckConsolidation accepts a transaction paying only change,
 // fewer outputs than inputs, and refuses declared payments, any other output after the prefix,
 // no change output, and as many change outputs as inputs.

@@ -22,6 +22,8 @@ import (
 
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
+
+	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 )
 
 const (
@@ -71,9 +73,12 @@ func ReferenceScript(reference [32]byte) []byte {
 	return append([]byte{txscript.OP_RETURN, txscript.OP_DATA_32}, reference[:]...)
 }
 
-// Errors returned by CheckFeeBump, ParseNonce and Parse when the outputs do not follow the batch
-// layout.
+// Errors returned by CheckFeeBump, ParseNonce, CheckPrefix and Parse when the outputs do not follow
+// the batch layout.
 var (
+	// ErrPrefix is returned by CheckPrefix, wrapped with the reason, when the outputs do not open
+	// with the expected prefix.
+	ErrPrefix = errors.New("the outputs do not open with the batch prefix")
 	// ErrTooFewOutputs is returned when there are fewer than PrefixOutputs outputs.
 	ErrTooFewOutputs = errors.New("transaction has fewer than the 3 prefix outputs")
 	// ErrFeeBumpOutput is returned when output [1] does not pay P2AScript or holds a value outside
@@ -152,6 +157,37 @@ func ParseNonce(outputs []Output) (uint64, error) {
 		return 0, ErrNonceOpReturn
 	}
 	return binary.BigEndian.Uint64(data[len(flrPrefix):]), nil
+}
+
+// CheckPrefix checks the three outputs every batch opens with: output [0] re-creates the anchor,
+// paying anchorScript exactly account.MinAnchorValueSat; output [1] is the fee-bump output
+// (CheckFeeBump); and output [2] is the nonce OP_RETURN carrying nonce. It returns ErrPrefix,
+// wrapped with the reason and, when CheckFeeBump or ParseNonce refused the outputs, with their
+// error too.
+func CheckPrefix(outputs []Output, anchorScript []byte, nonce uint64, dustRelayFeeSatPerKvB uint16) error {
+	if len(anchorScript) == 0 {
+		return fmt.Errorf("%w: no anchor script to check output[0] against", ErrPrefix)
+	}
+	if len(outputs) < PrefixOutputs {
+		return fmt.Errorf("%w: %w", ErrPrefix, ErrTooFewOutputs)
+	}
+	if !bytes.Equal(outputs[0].PkScript, anchorScript) {
+		return fmt.Errorf("%w: output[0] does not pay the anchor", ErrPrefix)
+	}
+	if outputs[0].Value != account.MinAnchorValueSat {
+		return fmt.Errorf("%w: output[0] holds %d sat; the anchor value is %d", ErrPrefix, outputs[0].Value, account.MinAnchorValueSat)
+	}
+	if err := CheckFeeBump(outputs, dustRelayFeeSatPerKvB); err != nil {
+		return fmt.Errorf("%w: %w", ErrPrefix, err)
+	}
+	got, err := ParseNonce(outputs)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrPrefix, err)
+	}
+	if got != nonce {
+		return fmt.Errorf("%w: output[2] carries nonce %d, want %d", ErrPrefix, got, nonce)
+	}
+	return nil
 }
 
 // Parse parses outputs into the batch nonce and payment groups. It checks the layout only, not

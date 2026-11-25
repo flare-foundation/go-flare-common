@@ -179,7 +179,7 @@ func TestCheckParentsBoundsTheBundle(t *testing.T) {
 }
 
 // TestCheckParentsRefusesAnEnvelopeTheParentsContradict checks that when the bundle is the parents
-// but contradicts the envelope's value, coordinates or vout, CheckParents returns an error that
+// but contradicts the envelope's value, Chain and Index or vout, CheckParents returns an error that
 // does not wrap ErrParentBundle.
 func TestCheckParentsRefusesAnEnvelopeTheParentsContradict(t *testing.T) {
 	t.Run("declared value", func(t *testing.T) {
@@ -192,7 +192,7 @@ func TestCheckParentsRefusesAnEnvelopeTheParentsContradict(t *testing.T) {
 		assert.NotErrorIs(t, err, csp.ErrParentBundle)
 		assert.Contains(t, err.Error(), "declares")
 	})
-	t.Run("coordinates", func(t *testing.T) {
+	t.Run("derivation", func(t *testing.T) {
 		e, parents := withParents(t)
 		bundle, err := e.EncodeParents(fetcher(t, parents...))
 		require.NoError(t, err)
@@ -200,7 +200,7 @@ func TestCheckParentsRefusesAnEnvelopeTheParentsContradict(t *testing.T) {
 		_, err = e.CheckParents(bundle)
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, csp.ErrParentBundle)
-		assert.Contains(t, err.Error(), "not the script")
+		assert.Contains(t, err.Error(), "the P2WSH of the input's witness script")
 	})
 	t.Run("missing output", func(t *testing.T) {
 		e, parents := withParents(t)
@@ -213,7 +213,7 @@ func TestCheckParentsRefusesAnEnvelopeTheParentsContradict(t *testing.T) {
 }
 
 // TestParentsOfAnEscrowInput checks that an escrow input's parent pays the escrow script, and that
-// the same output read as a plain input at the timeout coordinates is refused.
+// the same output read as a plain input at (escrow.TimeoutChain, escrow.TimeoutIndex) is refused.
 func TestParentsOfAnEscrowInput(t *testing.T) {
 	e := sample()
 	terms := escrowTerms()
@@ -233,12 +233,12 @@ func TestParentsOfAnEscrowInput(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, pk[1], prev[1].PkScript)
 
-	// The same output as a plain input at the timeout coordinates.
+	// The same output as a plain input at (escrow.TimeoutChain, escrow.TimeoutIndex).
 	e.Inputs[1].EscrowCreatePosition = 0
 	e.SpentEscrows = nil
 	_, err = e.CheckParents(bundle)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "not the script")
+	assert.Contains(t, err.Error(), "the P2WSH of the input's witness script")
 }
 
 // TestEncodeParentsRefusesTheWrongTransaction checks that EncodeParents refuses a fetched

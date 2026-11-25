@@ -78,7 +78,7 @@ func TestBindPackageRejectsAnotherPartysSignature(t *testing.T) {
 	e := sample()
 	encoded, err := e.Encode()
 	require.NoError(t, err)
-	h, err := e.Hash(testChainID)
+	h, err := e.SignHash(testChainID)
 	require.NoError(t, err)
 	sig, err := crypto.Sign(accounts.TextHash(h[:]), other)
 	require.NoError(t, err)
@@ -154,12 +154,12 @@ func TestBindPackageRejectsAnotherAccount(t *testing.T) {
 	raw, in := boundPair(t)
 	in.AccountHash[0] ^= 0xff
 	_, err := in.BindPackage(raw, testChainID)
-	assert.ErrorContains(t, err, "do not derive the account")
+	assert.ErrorIs(t, err, csp.ErrAccountMismatch)
 
 	raw, in = boundPair(t)
 	in.SourceId[0] ^= 0xff
 	_, err = in.BindPackage(raw, testChainID)
-	assert.ErrorContains(t, err, "do not derive the account", "the account's address under another source")
+	assert.ErrorIs(t, err, csp.ErrAccountMismatch, "the account's address under another source")
 }
 
 // TestKeyIDsForSelectsThisMachine checks that KeyIDsFor returns only the given TEE's key IDs, and

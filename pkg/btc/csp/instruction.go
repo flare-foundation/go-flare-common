@@ -46,9 +46,9 @@ func DecodeInstruction(b []byte) (Instruction, error) {
 
 // BindPackage checks that proposal package bytes are the ones the instruction
 // decided on, and returns the envelope: raw must hash to PackageHash, its signature over
-// Hash(chainID) must recover to Proposer, the envelope's AccountIndex and ChainCommitmentHash
+// SignHash(chainID) must recover to Proposer, the envelope's AccountIndex and ChainCommitmentHash
 // must equal the instruction's, and its keys must derive the account SourceId and AccountHash
-// name (NamesAccount).
+// name (CheckAccount).
 func (i Instruction) BindPackage(raw []byte, chainID uint64) (Envelope, error) {
 	if h := crypto.Keccak256Hash(raw); h != common.Hash(i.PackageHash) {
 		return Envelope{}, fmt.Errorf("package hash %s does not match the finalized package hash %s",
@@ -77,13 +77,8 @@ func (i Instruction) BindPackage(raw []byte, chainID uint64) (Envelope, error) {
 		return Envelope{}, fmt.Errorf("the envelope's chain commitment hash %s does not match the instruction's %s",
 			h, common.Hash(i.ChainCommitmentHash))
 	}
-	named, err := e.NamesAccount(i.SourceId, i.AccountHash)
-	if err != nil {
-		return Envelope{}, err
-	}
-	if !named {
-		return Envelope{}, fmt.Errorf("the envelope's keys do not derive the account %s the instruction names",
-			common.Hash(i.AccountHash))
+	if err := e.CheckAccount(i.SourceId, i.AccountHash); err != nil {
+		return Envelope{}, fmt.Errorf("checking the instruction's account: %w", err)
 	}
 	return e, nil
 }

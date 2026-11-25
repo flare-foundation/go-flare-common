@@ -35,7 +35,7 @@ func TestInputScripts(t *testing.T) {
 
 // TestInputScriptsOfEscrowInputs checks that each escrow input's witness script is the one
 // escrow.ForWallet builds from its own SpentEscrows entry, in input order, and that its signer keys
-// are the wallet's keys at the timeout coordinates.
+// are the wallet's keys at (escrow.TimeoutChain, escrow.TimeoutIndex).
 func TestInputScriptsOfEscrowInputs(t *testing.T) {
 	e := sample()
 	terms := make([]escrow.Terms, 2)

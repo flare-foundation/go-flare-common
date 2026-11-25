@@ -170,7 +170,7 @@ func ScoreWith(p ScoreParams, paymentsDelivered uint64, inputsConsumed, changeOu
 }
 
 // FeeTerm returns RuleVersion1's fee term for a proposal paying feePaid sat at a judged vsize of
-// vsize vbytes (JudgedVsize), against the reference rate R = referenceRate (sat/kvB) its envelope
+// vsize vbytes (JudgedVSize), against the reference rate R = referenceRate (sat/kvB) its envelope
 // names: the distance of floor(feePaid × 1000 / vsize) from the target R × FeeTargetBIPS / 10000,
 // as a ratio in basis points (feeref.FeeTerm).
 func (p ScoreParams) FeeTerm(feePaid, vsize, referenceRate uint64) uint64 {

@@ -200,9 +200,9 @@ func TestEveryFieldChangesTheHash(t *testing.T) {
 				mutated.RawUnsignedTx = unsignedTx(len(mutated.Inputs))
 			}
 
-			want, err := base.Hash(testChainID)
+			want, err := base.SignHash(testChainID)
 			require.NoError(t, err)
-			got, err := mutated.Hash(testChainID)
+			got, err := mutated.SignHash(testChainID)
 			require.NoError(t, err)
 			assert.NotEqual(t, want, got, "%s is not committed to", name)
 		})
@@ -222,10 +222,10 @@ func TestInputOrderIsCommitted(t *testing.T) {
 	descriptions := a
 	descriptions.Inputs = []csp.Input{a.Inputs[0], a.Inputs[2], a.Inputs[1]}
 
-	ha, err := a.Hash(testChainID)
+	ha, err := a.SignHash(testChainID)
 	require.NoError(t, err)
 	for name, b := range map[string]csp.Envelope{"outpoints": outpoints, "descriptions": descriptions} {
-		hb, err := b.Hash(testChainID)
+		hb, err := b.SignHash(testChainID)
 		require.NoError(t, err)
 		require.NotEqual(t, ha, hb, "swapping two inputs' %s left the hash unchanged", name)
 	}
@@ -276,9 +276,9 @@ func TestValidateHoldsTheTransactionToTheInputs(t *testing.T) {
 // TestChainIDSeparatesTheHash checks that one envelope hashes differently under two chain IDs.
 func TestChainIDSeparatesTheHash(t *testing.T) {
 	e := sample()
-	h1, err := e.Hash(1)
+	h1, err := e.SignHash(1)
 	require.NoError(t, err)
-	h2, err := e.Hash(2)
+	h2, err := e.SignHash(2)
 	require.NoError(t, err)
 	require.NotEqual(t, h1, h2, "the same envelope hashed identically on two chains")
 }
@@ -299,8 +299,8 @@ func TestValidateRejectsUnusableEnvelopes(t *testing.T) {
 		"empty tx":        func(e *csp.Envelope) { e.RawUnsignedTx = nil },
 		"bad chain value": func(e *csp.Envelope) { e.Inputs[1].Chain = 2 },
 
-		// An escrow input must be at the timeout coordinates, never input 0, spend a create no
-		// other input spends, and have its terms in SpentEscrows, which holds nothing else.
+		// An escrow input must be at (escrow.TimeoutChain, escrow.TimeoutIndex), never input 0, spend
+		// a create no other input spends, and have its terms in SpentEscrows, which holds nothing else.
 		"escrow input elsewhere": func(e *csp.Envelope) {
 			e.SpentEscrows = []escrow.Terms{escrowTerms()}
 			e.Inputs[1] = csp.Input{ValueSat: 1_000, Chain: 1, Index: 5, EscrowCreatePosition: 3}
@@ -383,9 +383,9 @@ func spentEscrowTerms() escrow.Terms {
 	}
 }
 
-// TestEscrowInputsAtTheTimeoutCoordinates checks that Validate accepts a payment spending two
-// escrows of different creates at the timeout coordinates, each with its terms.
-func TestEscrowInputsAtTheTimeoutCoordinates(t *testing.T) {
+// TestEscrowInputsAtTheTimeoutPath checks that Validate accepts a payment spending two escrows of
+// different creates at (escrow.TimeoutChain, escrow.TimeoutIndex), each with its terms.
+func TestEscrowInputsAtTheTimeoutPath(t *testing.T) {
 	e := sample()
 	e.SpentEscrows = []escrow.Terms{escrowTerms(), escrowTerms()}
 	e.Inputs[1] = csp.Input{ValueSat: 1_000,
@@ -720,7 +720,7 @@ func TestEnvelopeLayout(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, want, enc, "the encoding moved off %s", layoutVectorFile)
 	assert.Equal(t, layoutVectorKeccak, crypto.Keccak256Hash(enc).Hex())
-	h, err := e.Hash(testChainID)
+	h, err := e.SignHash(testChainID)
 	require.NoError(t, err)
 	assert.Equal(t, layoutVectorProposalHex, h.Hex())
 
@@ -936,10 +936,10 @@ var (
 )
 
 // packageOf returns e's package: its encoding followed by proposerKey's signature over
-// e.Hash(chainID).
+// e.SignHash(chainID).
 func packageOf(t *testing.T, e csp.Envelope, chainID uint64) []byte {
 	t.Helper()
-	h, err := e.Hash(chainID)
+	h, err := e.SignHash(chainID)
 	require.NoError(t, err)
 	sig, err := crypto.Sign(accounts.TextHash(h[:]), proposerKey)
 	require.NoError(t, err)
@@ -953,7 +953,7 @@ func packageOf(t *testing.T, e csp.Envelope, chainID uint64) []byte {
 // the high-S form of a valid signature are refused.
 func TestEnvelopePackageAndSigner(t *testing.T) {
 	e := sample()
-	h, err := e.Hash(testChainID)
+	h, err := e.SignHash(testChainID)
 	require.NoError(t, err)
 	sig, err := crypto.Sign(accounts.TextHash(h[:]), proposerKey)
 	require.NoError(t, err)
@@ -1052,37 +1052,31 @@ func accountAddress(t *testing.T, e csp.Envelope, net *chaincfg.Params) string {
 	return a.EncodeAddress()
 }
 
-// TestNamesAccount checks that NamesAccount accepts the hash of the account's address under the
-// source for every network of the keys' coin, and refuses another source, another account index
-// and a network of another coin.
-func TestNamesAccount(t *testing.T) {
+// TestCheckAccount checks that CheckAccount accepts the hash of the account's address under the
+// source for every network of the keys' coin, refuses another source, another account index and a
+// network of another coin with ErrAccountMismatch, and reports keys that derive no address apart.
+func TestCheckAccount(t *testing.T) {
 	e := sample()
 	var source [32]byte
 	copy(source[:], "testBTC")
 	for _, net := range []*chaincfg.Params{&chaincfg.RegressionNetParams, &chaincfg.TestNet3Params, &chaincfg.SigNetParams} {
-		ok, err := e.NamesAccount(source, accountHash(t, source, accountAddress(t, e, net)))
-		require.NoError(t, err)
-		assert.True(t, ok, net.Name)
+		assert.NoError(t, e.CheckAccount(source, accountHash(t, source, accountAddress(t, e, net))), net.Name)
 	}
 
 	hash := accountHash(t, source, accountAddress(t, e, &chaincfg.RegressionNetParams))
 	var other [32]byte
 	copy(other[:], "BTC")
-	ok, err := e.NamesAccount(other, hash)
-	require.NoError(t, err)
-	assert.False(t, ok, "another source")
+	assert.ErrorIs(t, e.CheckAccount(other, hash), csp.ErrAccountMismatch, "another source")
 
 	second := e
 	second.AccountIndex = 1
-	ok, err = second.NamesAccount(source, hash)
-	require.NoError(t, err)
-	assert.False(t, ok, "another account index")
+	assert.ErrorIs(t, second.CheckAccount(source, hash), csp.ErrAccountMismatch, "another account index")
 
-	ok, err = e.NamesAccount(source, accountHash(t, source, accountAddress(t, e, &chaincfg.MainNetParams)))
-	require.NoError(t, err)
-	assert.False(t, ok, "a mainnet address")
+	mainnet := accountHash(t, source, accountAddress(t, e, &chaincfg.MainNetParams))
+	assert.ErrorIs(t, e.CheckAccount(source, mainnet), csp.ErrAccountMismatch, "a mainnet address")
 
 	e.PublicKeys = nil
-	_, err = e.NamesAccount(source, hash)
-	assert.Error(t, err, "no keys")
+	err := e.CheckAccount(source, hash)
+	require.Error(t, err, "no keys")
+	assert.NotErrorIs(t, err, csp.ErrAccountMismatch, "no keys")
 }

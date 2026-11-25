@@ -1,12 +1,15 @@
 package batch
 
 import (
+	"bytes"
 	"encoding/binary"
 	"testing"
 
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/stretchr/testify/require"
+
+	"github.com/flare-foundation/go-flare-common/pkg/btc/account"
 )
 
 func nonceScript(t *testing.T, nonce uint64) []byte {
@@ -257,4 +260,60 @@ func TestScriptBuilders(t *testing.T) {
 	require.Equal(t, uint64(42), b.Nonce)
 	require.Len(t, b.Groups, 1)
 	require.Equal(t, ref[:], b.Groups[0].Reference)
+}
+
+// prefixAnchorScript and prefixOtherScript stand for the anchor's script and any other script.
+var (
+	prefixAnchorScript = bytes.Repeat([]byte{0xa0}, 34)
+	prefixOtherScript  = bytes.Repeat([]byte{0xc0}, 34)
+)
+
+// prefixFor returns the batch prefix for prefixAnchorScript and nonce.
+func prefixFor(nonce uint64) []Output {
+	return []Output{
+		{PkScript: prefixAnchorScript, Value: account.MinAnchorValueSat},
+		{PkScript: P2AScript(), Value: P2AValue(MinDustRelayFeeSatPerKvB)},
+		{PkScript: NonceScript(nonce), Value: 0},
+	}
+}
+
+// TestCheckPrefix checks that CheckPrefix accepts the batch prefix, a fee-bump output below
+// P2AValue(rate) included, and refuses each way of breaking it with ErrPrefix and, where
+// CheckFeeBump or ParseNonce refused the outputs, their error.
+func TestCheckPrefix(t *testing.T) {
+	require.NoError(t, CheckPrefix(prefixFor(7), prefixAnchorScript, 7, MinDustRelayFeeSatPerKvB))
+	lowFeeBump := prefixFor(7)
+	lowFeeBump[1].Value = 0
+	require.NoError(t, CheckPrefix(lowFeeBump, prefixAnchorScript, 7, MinDustRelayFeeSatPerKvB))
+
+	for name, c := range map[string]struct {
+		edit   func([]Output) []Output
+		anchor []byte
+		want   error
+	}{
+		"fewer than three outputs": {edit: func(o []Output) []Output { return o[:2] }, want: ErrTooFewOutputs},
+		"another anchor script":    {edit: func(o []Output) []Output { o[0].PkScript = prefixOtherScript; return o }},
+		"more than the anchor value": {edit: func(o []Output) []Output {
+			o[0].Value = account.MinAnchorValueSat + 1
+			return o
+		}},
+		"less than the anchor value": {edit: func(o []Output) []Output {
+			o[0].Value = account.MinAnchorValueSat - 1
+			return o
+		}},
+		"no fee-bump output":     {edit: func(o []Output) []Output { o[1].PkScript = prefixOtherScript; return o }, want: ErrFeeBumpOutput},
+		"no nonce OP_RETURN":     {edit: func(o []Output) []Output { o[2].PkScript = prefixOtherScript; return o }, want: ErrNonceOpReturn},
+		"another nonce":          {edit: func(o []Output) []Output { o[2].PkScript = NonceScript(8); return o }},
+		"an empty anchor script": {edit: func(o []Output) []Output { return o }, anchor: []byte{}},
+	} {
+		anchor := prefixAnchorScript
+		if c.anchor != nil {
+			anchor = c.anchor
+		}
+		err := CheckPrefix(c.edit(prefixFor(7)), anchor, 7, MinDustRelayFeeSatPerKvB)
+		require.ErrorIs(t, err, ErrPrefix, name)
+		if c.want != nil {
+			require.ErrorIs(t, err, c.want, name)
+		}
+	}
 }

@@ -16,15 +16,15 @@ import (
 type InputScript struct {
 	// WitnessScript is the input's witness script.
 	WitnessScript []byte
-	// SignerKeys are the public keys of the wallet's n signers at the input's derivation
-	// coordinates, one per signer, in the order the script lists them (BIP-67). The input's
+	// SignerKeys are the public keys of the wallet's n signers derived at the input's Chain and
+	// Index, one per signer, in the order the script lists them (BIP-67). The input's
 	// signatures must follow this order. For an escrow input they are the timeout path's keys and
 	// do not include the counterparty's key.
 	SignerKeys [][]byte
 }
 
 // InputScripts derives every input's witness script and signer keys from the envelope's signer
-// set: the k-of-n at the input's coordinates or, for an escrow input, the script of the escrow its
+// set: the k-of-n at the input's Chain and Index or, for an escrow input, the script of the escrow its
 // SpentEscrows entry describes, whose timeout path is the k-of-n at (escrow.TimeoutChain,
 // escrow.TimeoutIndex). It returns an error if an escrow input has no SpentEscrows entry.
 func (e Envelope) InputScripts() ([]InputScript, error) {

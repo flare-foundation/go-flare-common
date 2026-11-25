@@ -45,8 +45,7 @@ type ConfirmedAttempt tee.TeeStructsBtcConfirmedAttempt
 // confirmedAttemptArgument is the generated BtcConfirmedAttempt's ABI type.
 var confirmedAttemptArgument = tee.StructArg[tee.BtcConfirmedAttempt]
 
-// Validate returns an error unless Tag is ConfirmedAttemptTag and Txid is nonzero. Whether
-// ConfirmedAttempt precedes the open attempt is checked against the request. Encode calls it.
+// Validate returns an error unless Tag is ConfirmedAttemptTag and Txid is nonzero. Encode calls it.
 func (c ConfirmedAttempt) Validate() error {
 	if c.Tag != ConfirmedAttemptTag {
 		return errors.New(`tag is not keccak256("BtcConfirmedAttempt")`)
@@ -70,20 +69,29 @@ func (c ConfirmedAttempt) Encode() ([]byte, error) {
 	return packed, nil
 }
 
-// Hash returns the hash the proposer signs: keccak256 of the encoding under the signing.CSPProposal
-// domain, bound to chainID, as Envelope.Hash. An Envelope's encoding opens with the offset word
-// 0x20 and a ConfirmedAttempt's with ConfirmedAttemptTag, so neither hash can stand for the other.
-func (c ConfirmedAttempt) Hash(chainID uint64) (common.Hash, error) {
+// Hash returns keccak256 of the encoding, the envelopeHash a CspProposalCheck response attests.
+func (c ConfirmedAttempt) Hash() (common.Hash, error) {
 	encoded, err := c.Encode()
 	if err != nil {
 		return common.Hash{}, err
 	}
-	return proposalHash(encoded, chainID)
+	return crypto.Keccak256Hash(encoded), nil
+}
+
+// SignHash returns the hash the proposer signs: Hash under the signing.CSPProposal domain, bound to
+// chainID, as Envelope.SignHash. An Envelope's encoding opens with the offset word 0x20 and a
+// ConfirmedAttempt's with ConfirmedAttemptTag, so neither hash can stand for the other.
+func (c ConfirmedAttempt) SignHash(chainID uint64) (common.Hash, error) {
+	h, err := c.Hash()
+	if err != nil {
+		return common.Hash{}, err
+	}
+	return signHash(h, chainID)
 }
 
 // Package returns the proposal package as the DAL stores it: the encoding followed by the
-// proposer's ProposerSigLen-byte [R || S || V] signature over Hash. Its keccak256 is the packageHash
-// the request names.
+// proposer's ProposerSigLen-byte [R || S || V] signature over SignHash. Its keccak256 is the
+// packageHash the request names.
 func (c ConfirmedAttempt) Package(signature []byte) ([]byte, error) {
 	encoded, err := c.Encode()
 	if err != nil {
@@ -150,9 +158,10 @@ func SplitConfirmedAttemptPackage(raw []byte) (ConfirmedAttempt, []byte, error) 
 	return c, raw[ConfirmedAttemptLen:], nil
 }
 
-// Signer recovers the address that signed Hash(chainID) with signature: the proposal's proposer.
+// Signer recovers the address that signed SignHash(chainID) with signature: the proposal's
+// proposer.
 func (c ConfirmedAttempt) Signer(signature []byte, chainID uint64) (common.Address, error) {
-	h, err := c.Hash(chainID)
+	h, err := c.SignHash(chainID)
 	if err != nil {
 		return common.Address{}, err
 	}
@@ -161,8 +170,7 @@ func (c ConfirmedAttempt) Signer(signature []byte, chainID uint64) (common.Addre
 
 // BtcConfirmedAttemptCommitment is what a confirmed-attempt proposal commits to on the channel, the
 // settled attempt and its txid: the contract's IBtcAccounts.BtcConfirmedAttemptCommitment, as
-// generated from the struct ABI. The proposer passes it in calldata to finalizeConfirmedAttempt, and
-// the contract checks it against the attested chainCommitmentHash (Hash).
+// generated from the struct ABI.
 type BtcConfirmedAttemptCommitment walletpayments.IBtcAccountsBtcConfirmedAttemptCommitment
 
 // Hash returns keccak256(abi.encode(commitment)), the value the attested response carries as
