@@ -13,11 +13,19 @@ import (
 
 var errAmount = errors.New("not a BTC amount")
 
+// maxAmountLen is the longest amount bitcoind prints: eight whole digits, the point and eight
+// decimals ("21000000.00000000"). Anything longer is refused by length alone, so an error never
+// echoes an oversized input.
+const maxAmountLen = len("21000000.00000000")
+
 // ParseBTCAmount parses a BTC amount as bitcoind prints it, a plain decimal such as "0.00001410",
-// into exact satoshis. It refuses a sign, an exponent, a base prefix, more than 8 decimals and an
-// amount above btcutil.MaxSatoshi. Pass a JSON amount as a json.Number's String(), not through
-// float64, so that it is not rounded.
+// into exact satoshis. It refuses a sign, an exponent, a base prefix, more than 8 decimals, an
+// amount above btcutil.MaxSatoshi and an input longer than any amount. Pass a JSON amount as a
+// json.Number's String(), not through float64, so that it is not rounded.
 func ParseBTCAmount(s string) (uint64, error) {
+	if len(s) > maxAmountLen {
+		return 0, fmt.Errorf("%w: %d bytes is longer than any amount", errAmount, len(s))
+	}
 	whole, frac, hasPoint := strings.Cut(s, ".")
 	if whole == "" || (hasPoint && frac == "") || len(frac) > 8 {
 		return 0, fmt.Errorf("%w: %q", errAmount, s)

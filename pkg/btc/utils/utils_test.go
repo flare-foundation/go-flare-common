@@ -35,6 +35,16 @@ func TestAmountVectors(t *testing.T) {
 	}
 }
 
+// TestParseBTCAmountBoundsTheEcho checks that an input longer than any amount is refused by length
+// alone, so the error stays short and never carries the oversized input.
+func TestParseBTCAmountBoundsTheEcho(t *testing.T) {
+	long := strings.Repeat("9", 4096)
+	_, err := utils.ParseBTCAmount(long)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "99999999999")
+	assert.Less(t, len(err.Error()), 128, "the error must not grow with the input")
+}
+
 func TestHashOrder(t *testing.T) {
 	display := "00000000000000000001" + strings.Repeat("0", 42) + "ab"
 	h, err := utils.DisplayHexToInternal(display)
