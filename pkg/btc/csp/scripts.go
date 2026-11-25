@@ -26,19 +26,28 @@ type InputScript struct {
 // InputScripts derives every input's witness script and signer keys from the envelope's signer
 // set: the k-of-n at the input's Chain and Index or, for an escrow input, the script of the escrow its
 // SpentEscrows entry describes, whose timeout path is the k-of-n at (escrow.TimeoutChain,
-// escrow.TimeoutIndex). It returns an error if an escrow input has no SpentEscrows entry.
+// escrow.TimeoutIndex). It returns an error if an escrow input has no SpentEscrows entry. The
+// signer set is parsed and derived to the account level once (account.WalletKeySet), whatever the
+// input count.
 func (e Envelope) InputScripts() ([]InputScript, error) {
 	params, err := e.KeyParams()
 	if err != nil {
 		return nil, err
 	}
-	accountXpubs, err := account.DeriveAccountXpubs(e.PublicKeys, e.AccountIndex, params)
+	wallet, err := account.NewWalletKeySet(e.PublicKeys, e.Threshold, params)
+	if err != nil {
+		return nil, fmt.Errorf("validating the signer set: %w", err)
+	}
+	acct, err := wallet.Account(e.AccountIndex)
 	if err != nil {
 		return nil, fmt.Errorf("deriving the account keys: %w", err)
 	}
 	k := int(e.Threshold)
 	out := make([]InputScript, len(e.Inputs))
 	spentEscrow := 0
+	// Every escrow input is spent through the timeout path, so its keys are derived once, at the
+	// first one.
+	var timeoutKeys [][]byte
 	for i, in := range e.Inputs {
 		if in.EscrowCreatePosition != 0 {
 			if spentEscrow >= len(e.SpentEscrows) {
@@ -46,17 +55,18 @@ func (e Envelope) InputScripts() ([]InputScript, error) {
 			}
 			terms := e.SpentEscrows[spentEscrow]
 			spentEscrow++
-			keys, err := account.DeriveKeys(accountXpubs, escrow.TimeoutChain, escrow.TimeoutIndex, params)
-			if err != nil {
-				return nil, fmt.Errorf("deriving the timeout path's keys for input %d: %w", i, err)
+			if timeoutKeys == nil {
+				if timeoutKeys, err = acct.Keys(escrow.TimeoutChain, escrow.TimeoutIndex); err != nil {
+					return nil, fmt.Errorf("deriving the timeout path's keys for input %d: %w", i, err)
+				}
 			}
-			script, err := escrow.Script(terms, keys, k)
+			script, err := escrow.Script(terms, timeoutKeys, k)
 			if err != nil {
 				return nil, fmt.Errorf("building the escrow script for input %d: %w", i, err)
 			}
-			out[i] = InputScript{WitnessScript: script, SignerKeys: keys}
+			out[i] = InputScript{WitnessScript: script, SignerKeys: timeoutKeys}
 		} else {
-			script, keys, err := account.DeriveScript(accountXpubs, k, account.Chain(in.Chain), in.Index, params)
+			script, keys, err := acct.Script(account.Chain(in.Chain), in.Index)
 			if err != nil {
 				return nil, fmt.Errorf("deriving input %d (chain %d, index %d): %w", i, in.Chain, in.Index, err)
 			}

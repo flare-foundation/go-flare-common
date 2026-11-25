@@ -53,11 +53,15 @@ func ForWallet(
 	t Terms,
 	params *chaincfg.Params,
 ) ([]byte, error) {
-	accountXpubs, err := account.DeriveAccountXpubs(parentXpubs, accountIndex, params)
+	wallet, err := account.NewWalletKeySet(parentXpubs, uint64(threshold), params)
 	if err != nil {
-		return nil, fmt.Errorf("deriving account xpubs: %w", err)
+		return nil, fmt.Errorf("validating the wallet keys: %w", err)
 	}
-	keys, err := account.DeriveKeys(accountXpubs, TimeoutChain, TimeoutIndex, params)
+	acct, err := wallet.Account(accountIndex)
+	if err != nil {
+		return nil, fmt.Errorf("deriving the account keys: %w", err)
+	}
+	keys, err := acct.Keys(TimeoutChain, TimeoutIndex)
 	if err != nil {
 		return nil, fmt.Errorf("deriving the timeout path's keys: %w", err)
 	}
