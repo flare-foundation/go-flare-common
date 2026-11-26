@@ -12,9 +12,7 @@ import (
 )
 
 // WalletKeySet is a validated signer set: the wallet-level keys m/87'/coin' as the registry
-// publishes them, parsed once. NewWalletKeySet is where a signer set is validated; everything
-// derived from the set — account keys, leaf keys, scripts — starts from the parsed keys without
-// another parse. The set is immutable and safe for concurrent use.
+// publishes them, parsed once. It is immutable and safe for concurrent use.
 type WalletKeySet struct {
 	keys      []*hdkeychain.ExtendedKey // wallet level, in registry order
 	threshold int
@@ -23,8 +21,7 @@ type WalletKeySet struct {
 
 // NewWalletKeySet parses and validates a signer set as the chain carries it: 1 ≤ threshold ≤ n ≤
 // 20, every key the 78-byte serialization of a wallet-level extended public key of params'
-// network, and no two keys with the same X coordinate. It is the signer-set validation;
-// ValidateSigners reports its error and keeps no set.
+// network, and no two keys with the same X coordinate.
 func NewWalletKeySet(keys [][]byte, threshold uint64, params *chaincfg.Params) (*WalletKeySet, error) {
 	if params == nil {
 		return nil, errors.New("params required for xpub network validation")
@@ -73,9 +70,8 @@ func NewWalletKeySet(keys [][]byte, threshold uint64, params *chaincfg.Params) (
 // Threshold is k in the set's k-of-n.
 func (w *WalletKeySet) Threshold() int { return w.threshold }
 
-// Account derives the set at the NON-HARDENED accountIndex: the account-level keys
-// m/87'/coin'/accountIndex every script of the account is derived from, each wallet key derived
-// once. accountIndex must be below 2^31.
+// Account derives the account-level keys m/87'/coin'/accountIndex, each wallet key derived once.
+// accountIndex must be below 2^31, the non-hardened range.
 func (w *WalletKeySet) Account(accountIndex uint32) (*AccountKeySet, error) {
 	if accountIndex >= hdkeychain.HardenedKeyStart {
 		return nil, fmt.Errorf("accountIndex %d is in the BIP-32 hardened range (must be < 2^31 for non-hardened account derivation)", accountIndex)
@@ -91,8 +87,8 @@ func (w *WalletKeySet) Account(accountIndex uint32) (*AccountKeySet, error) {
 	return &AccountKeySet{keys: keys, threshold: w.threshold, params: w.params}, nil
 }
 
-// AccountKeySet is a validated signer set at the account level, parsed and derived once. It is
-// immutable and safe for concurrent use.
+// AccountKeySet is a validated signer set at the account level. It is immutable and safe for
+// concurrent use.
 type AccountKeySet struct {
 	keys      []*hdkeychain.ExtendedKey // account level, in registry order
 	threshold int
@@ -100,7 +96,7 @@ type AccountKeySet struct {
 }
 
 // Keys returns the signers' compressed public keys at the given chain and leaf index, in BIP-67
-// order, as DeriveKeys returns them.
+// order.
 func (a *AccountKeySet) Keys(chain Chain, leafIndex uint32) ([][]byte, error) {
 	if chain > Internal {
 		return nil, fmt.Errorf("chain %d is not the external (0) or internal (1) chain", chain)
@@ -109,7 +105,7 @@ func (a *AccountKeySet) Keys(chain Chain, leafIndex uint32) ([][]byte, error) {
 }
 
 // Script returns the k-of-n multisig witness script at the given chain and leaf index and the keys
-// it lists, in script order, as DeriveScript returns them with the set's threshold.
+// it lists, in script order, with the set's threshold as k.
 func (a *AccountKeySet) Script(chain Chain, leafIndex uint32) ([]byte, [][]byte, error) {
 	pubKeys, err := a.Keys(chain, leafIndex)
 	if err != nil {
@@ -122,8 +118,8 @@ func (a *AccountKeySet) Script(chain Chain, leafIndex uint32) ([]byte, [][]byte,
 	return witnessScript, pubKeys, nil
 }
 
-// Xpubs returns the account-level keys as their 78-byte serializations, in registry order: what
-// DeriveAccountXpubs returns and the chain's attestations carry.
+// Xpubs returns the account-level keys as their 78-byte serializations, in registry order: the
+// form the chain's attestations carry.
 func (a *AccountKeySet) Xpubs() ([][]byte, error) {
 	out := make([][]byte, len(a.keys))
 	for i, key := range a.keys {

@@ -41,9 +41,8 @@ type Block struct {
 const MaxTxVsize = 1_000_000
 
 // The bounds within which the contract admits a source's fee parameters
-// (BtcParams.setSourceParams). They live here once, so every holder of the governed values — an
-// admission check, the proposer, LoadWindow — bounds them identically, and TestContractConstants
-// pins each to the contracts' own constant.
+// (BtcParams.setSourceParams), held here once so every admission check bounds the governed values
+// identically.
 const (
 	// MaxFeeReferenceWindowBlocks bounds feeReferenceWindowBlocks, the window R is measured over:
 	// the contracts' MAX_FEE_REFERENCE_BLOCKS.
