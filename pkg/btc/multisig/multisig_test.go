@@ -79,9 +79,11 @@ func (w wallet) privKey(t *testing.T, signer int, accountIndex uint32, chain acc
 // index 0, and that address's witness script.
 func spendable(t *testing.T, w wallet, valueSat int64) (csp.Envelope, []byte) {
 	t.Helper()
-	acct, err := account.DeriveAccountXpubs(w.parents, 0, params)
+	keySet, err := account.NewWalletKeySet(w.parents, uint64(w.k), params)
 	require.NoError(t, err)
-	script, _, err := account.DeriveScript(acct, w.k, account.External, 0, params)
+	acct, err := keySet.AccountKeySet(0)
+	require.NoError(t, err)
+	script, _, err := acct.Script(account.External, 0)
 	require.NoError(t, err)
 
 	prev := chainhash.Hash{0x11}

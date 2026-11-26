@@ -57,7 +57,7 @@ func ForWallet(
 	if err != nil {
 		return nil, fmt.Errorf("validating the wallet keys: %w", err)
 	}
-	acct, err := wallet.Account(accountIndex)
+	acct, err := wallet.AccountKeySet(accountIndex)
 	if err != nil {
 		return nil, fmt.Errorf("deriving the account keys: %w", err)
 	}

@@ -359,9 +359,9 @@ func TestValidateSignerIsThePublicKey(t *testing.T) {
 	}
 }
 
-// TestValidateRoundTripsToDeriveScript checks that wallet-level keys and a threshold Validate
-// accepts also pass DeriveAccountXpubs and DeriveScript.
-func TestValidateRoundTripsToDeriveScript(t *testing.T) {
+// TestValidateRoundTripsToTheKeySet checks that wallet-level keys and a threshold Validate accepts
+// also derive an account script through the key set.
+func TestValidateRoundTripsToTheKeySet(t *testing.T) {
 	params := &chaincfg.RegressionNetParams
 	const accountIndex = 0
 	parentXpubs := generateTestParentXpubs(t, params, 3)
@@ -375,12 +375,16 @@ func TestValidateRoundTripsToDeriveScript(t *testing.T) {
 	if err := b.Validate(params); err != nil {
 		t.Fatalf("Validate with parent xpubs: %v", err)
 	}
-	acctXpubs, err := DeriveAccountXpubs(publicKeys(parentXpubs), accountIndex, params)
+	wallet, err := NewWalletKeySet(b.PublicKeys, b.Threshold, params)
 	if err != nil {
-		t.Fatalf("DeriveAccountXpubs: %v", err)
+		t.Fatalf("NewWalletKeySet: %v", err)
 	}
-	if _, _, err := DeriveScript(acctXpubs, 2, External, 0, params); err != nil {
-		t.Fatalf("DeriveScript with derived account xpubs: %v", err)
+	acct, err := wallet.AccountKeySet(accountIndex)
+	if err != nil {
+		t.Fatalf("Account: %v", err)
+	}
+	if _, _, err := acct.Script(External, 0); err != nil {
+		t.Fatalf("Script: %v", err)
 	}
 }
 

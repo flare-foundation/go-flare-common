@@ -290,15 +290,11 @@ func (e Envelope) CheckAccount(sourceID, accountHash [32]byte) error {
 	if err != nil {
 		return err
 	}
-	params, err := account.KeyParamsForCoinType(coin)
+	acct, err := e.accountKeys()
 	if err != nil {
 		return err
 	}
-	accountXpubs, err := account.DeriveAccountXpubs(e.PublicKeys, e.AccountIndex, params)
-	if err != nil {
-		return fmt.Errorf("deriving account xpubs: %w", err)
-	}
-	script, _, err := account.DeriveScript(accountXpubs, int(e.Threshold), account.External, 0, params)
+	script, _, err := acct.Script(account.External, 0)
 	if err != nil {
 		return fmt.Errorf("deriving the account address: %w", err)
 	}

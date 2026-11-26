@@ -277,20 +277,17 @@ func prefixFor(nonce uint64) []Output {
 	}
 }
 
-// TestCheckPrefix checks that CheckPrefix accepts the batch prefix, a fee-bump output below
-// P2AValue(rate) included, and refuses each way of breaking it with ErrPrefix and, where
-// CheckFeeBump or ParseNonce refused the outputs, their error.
-func TestCheckPrefix(t *testing.T) {
-	require.NoError(t, CheckPrefix(prefixFor(7), prefixAnchorScript, 7, MinDustRelayFeeSatPerKvB))
-	lowFeeBump := prefixFor(7)
-	lowFeeBump[1].Value = 0
-	require.NoError(t, CheckPrefix(lowFeeBump, prefixAnchorScript, 7, MinDustRelayFeeSatPerKvB))
+// prefixBreak is a way of breaking the batch prefix.
+type prefixBreak struct {
+	edit   func([]Output) []Output
+	anchor []byte // the anchor script to check against, if not prefixAnchorScript
+	want   error  // the error besides ErrPrefix the break is refused with, if any
+}
 
-	for name, c := range map[string]struct {
-		edit   func([]Output) []Output
-		anchor []byte
-		want   error
-	}{
+// prefixBreaks are the ways of breaking the batch prefix that CheckPrefixLayout and CheckPrefix
+// both refuse.
+func prefixBreaks() map[string]prefixBreak {
+	return map[string]prefixBreak{
 		"fewer than three outputs": {edit: func(o []Output) []Output { return o[:2] }, want: ErrTooFewOutputs},
 		"another anchor script":    {edit: func(o []Output) []Output { o[0].PkScript = prefixOtherScript; return o }},
 		"more than the anchor value": {edit: func(o []Output) []Output {
@@ -305,7 +302,44 @@ func TestCheckPrefix(t *testing.T) {
 		"no nonce OP_RETURN":     {edit: func(o []Output) []Output { o[2].PkScript = prefixOtherScript; return o }, want: ErrNonceOpReturn},
 		"another nonce":          {edit: func(o []Output) []Output { o[2].PkScript = NonceScript(8); return o }},
 		"an empty anchor script": {edit: func(o []Output) []Output { return o }, anchor: []byte{}},
-	} {
+	}
+}
+
+// TestCheckPrefixLayout checks that CheckPrefixLayout accepts the batch prefix whatever the
+// fee-bump output holds, and refuses each prefixBreaks case with ErrPrefix and its error.
+func TestCheckPrefixLayout(t *testing.T) {
+	for _, v := range []int64{0, P2AValue(MinDustRelayFeeSatPerKvB), P2AValue(MinDustRelayFeeSatPerKvB) + 1, 1_000_000} {
+		outputs := prefixFor(7)
+		outputs[1].Value = v
+		require.NoError(t, CheckPrefixLayout(outputs, prefixAnchorScript, 7), "fee-bump value %d", v)
+	}
+
+	for name, c := range prefixBreaks() {
+		anchor := prefixAnchorScript
+		if c.anchor != nil {
+			anchor = c.anchor
+		}
+		err := CheckPrefixLayout(c.edit(prefixFor(7)), anchor, 7)
+		require.ErrorIs(t, err, ErrPrefix, name)
+		if c.want != nil {
+			require.ErrorIs(t, err, c.want, name)
+		}
+	}
+}
+
+// TestCheckPrefix checks that CheckPrefix accepts the batch prefix, a fee-bump output below
+// P2AValue(rate) included, and refuses each prefixBreaks case and a fee-bump output above
+// P2AValue(rate) with ErrPrefix and, where CheckFeeBump or ParseNonce refused the outputs, their
+// error.
+func TestCheckPrefix(t *testing.T) {
+	require.NoError(t, CheckPrefix(prefixFor(7), prefixAnchorScript, 7, MinDustRelayFeeSatPerKvB))
+	lowFeeBump := prefixFor(7)
+	lowFeeBump[1].Value = 0
+	require.NoError(t, CheckPrefix(lowFeeBump, prefixAnchorScript, 7, MinDustRelayFeeSatPerKvB))
+
+	breaks := prefixBreaks()
+	breaks["a fee-bump value above the cap"] = prefixBreak{edit: func(o []Output) []Output { o[1].Value = P2AValue(MinDustRelayFeeSatPerKvB) + 1; return o }, want: ErrFeeBumpOutput}
+	for name, c := range breaks {
 		anchor := prefixAnchorScript
 		if c.anchor != nil {
 			anchor = c.anchor

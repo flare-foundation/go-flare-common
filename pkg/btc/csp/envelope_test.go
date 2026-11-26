@@ -1041,11 +1041,7 @@ func accountHash(t *testing.T, sourceID [32]byte, accountAddress string) common.
 // accountAddress returns the address of e's account, its anchor at external index 0, for net.
 func accountAddress(t *testing.T, e csp.Envelope, net *chaincfg.Params) string {
 	t.Helper()
-	params, err := e.KeyParams()
-	require.NoError(t, err)
-	xpubs, err := account.DeriveAccountXpubs(e.PublicKeys, e.AccountIndex, params)
-	require.NoError(t, err)
-	script, _, err := account.DeriveScript(xpubs, int(e.Threshold), account.External, 0, params)
+	script, _, err := accountKeys(t, e).Script(account.External, 0)
 	require.NoError(t, err)
 	a, err := utils.P2WSHAddress(script, net)
 	require.NoError(t, err)

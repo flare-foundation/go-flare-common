@@ -30,17 +30,9 @@ type InputScript struct {
 // signer set is parsed and derived to the account level once (account.WalletKeySet), whatever the
 // input count.
 func (e Envelope) InputScripts() ([]InputScript, error) {
-	params, err := e.KeyParams()
+	acct, err := e.accountKeys()
 	if err != nil {
 		return nil, err
-	}
-	wallet, err := account.NewWalletKeySet(e.PublicKeys, e.Threshold, params)
-	if err != nil {
-		return nil, fmt.Errorf("validating the signer set: %w", err)
-	}
-	acct, err := wallet.Account(e.AccountIndex)
-	if err != nil {
-		return nil, fmt.Errorf("deriving the account keys: %w", err)
 	}
 	k := int(e.Threshold)
 	out := make([]InputScript, len(e.Inputs))
@@ -74,6 +66,24 @@ func (e Envelope) InputScripts() ([]InputScript, error) {
 		}
 	}
 	return out, nil
+}
+
+// accountKeys returns the signer set's keys at AccountIndex, validated under the key parameters of
+// the keys' coin.
+func (e Envelope) accountKeys() (*account.AccountKeySet, error) {
+	params, err := e.KeyParams()
+	if err != nil {
+		return nil, err
+	}
+	walletKeySet, err := account.NewWalletKeySet(e.PublicKeys, e.Threshold, params)
+	if err != nil {
+		return nil, fmt.Errorf("validating the signer set: %w", err)
+	}
+	acctKeySet, err := walletKeySet.AccountKeySet(e.AccountIndex)
+	if err != nil {
+		return nil, fmt.Errorf("deriving the account keys: %w", err)
+	}
+	return acctKeySet, nil
 }
 
 // SigHashes returns the BIP-143 SIGHASH_ALL digest of every input of tx, over its witness script

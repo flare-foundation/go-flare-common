@@ -13,20 +13,29 @@ import (
 	"github.com/flare-foundation/go-flare-common/pkg/btc/utils"
 )
 
+// accountKeys returns the key set of e's signers at e's account index.
+func accountKeys(t *testing.T, e csp.Envelope) *account.AccountKeySet {
+	t.Helper()
+	params, err := e.KeyParams()
+	require.NoError(t, err)
+	wallet, err := account.NewWalletKeySet(e.PublicKeys, e.Threshold, params)
+	require.NoError(t, err)
+	acct, err := wallet.AccountKeySet(e.AccountIndex)
+	require.NoError(t, err)
+	return acct
+}
+
 // TestInputScripts checks that each plain input's witness script and signer keys are the wallet's
 // k-of-n derived at the input's chain and index.
 func TestInputScripts(t *testing.T) {
 	e := sample()
-	params, err := e.KeyParams()
-	require.NoError(t, err)
-	accountXpubs, err := account.DeriveAccountXpubs(e.PublicKeys, e.AccountIndex, params)
-	require.NoError(t, err)
+	acct := accountKeys(t, e)
 
 	ins, err := e.InputScripts()
 	require.NoError(t, err)
 	require.Len(t, ins, len(e.Inputs))
 	for i, in := range e.Inputs {
-		script, inputKeys, err := account.DeriveScript(accountXpubs, int(e.Threshold), account.Chain(in.Chain), in.Index, params)
+		script, inputKeys, err := acct.Script(account.Chain(in.Chain), in.Index)
 		require.NoError(t, err)
 		assert.Equal(t, script, ins[i].WitnessScript, "input %d", i)
 		assert.Equal(t, inputKeys, ins[i].SignerKeys, "input %d", i)
@@ -56,9 +65,7 @@ func TestInputScriptsOfEscrowInputs(t *testing.T) {
 	require.NoError(t, e.Validate())
 	params, err := e.KeyParams()
 	require.NoError(t, err)
-	accountXpubs, err := account.DeriveAccountXpubs(e.PublicKeys, e.AccountIndex, params)
-	require.NoError(t, err)
-	timeoutKeys, err := account.DeriveKeys(accountXpubs, escrow.TimeoutChain, escrow.TimeoutIndex, params)
+	timeoutKeys, err := accountKeys(t, e).Keys(escrow.TimeoutChain, escrow.TimeoutIndex)
 	require.NoError(t, err)
 
 	ins, err := e.InputScripts()

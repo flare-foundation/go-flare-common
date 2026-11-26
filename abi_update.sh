@@ -155,7 +155,7 @@ done
 
 # Constants the off-chain side holds identically: every numeric
 # `<uintN> [internal] constant NAME = <value>;` of the files below, extracted into one JSON object
-# that the Go tests pin the mirrored Go constants against (pkg/btc/internal/contracttest). Values
+# that pkg/contracts/constants serves to the Go tests that pin the mirrored Go constants. Values
 # with units (`1 days`) are not numeric literals and are left out; a mirror that needs one adds it
 # here evaluated.
 CONSTANT_SOURCES=(
@@ -164,7 +164,7 @@ CONSTANT_SOURCES=(
   "tee/library/BtcParams.sol"
 )
 CONTRACTS_SRC="${CONTRACTS_SRC:-$ARTIFACTS_ROOT/../../contracts}"
-CONSTANTS_OUT="pkg/btc/internal/contracttest/contract_constants.json"
+CONSTANTS_OUT="pkg/contracts/constants/constants.json"
 mkdir -p "$(dirname "$CONSTANTS_OUT")"
 for src in "${CONSTANT_SOURCES[@]}"; do
   sed -nE 's/^ *uint[0-9]* +(internal +|private +|public +)?constant +([A-Z0-9_]+) *= *([0-9][0-9_]*);.*/\2 \3/p' \

@@ -52,6 +52,11 @@ relayABI := contracts.MustABI(relay.RelayMetaData) // v2: contracts.MustABI(&rel
 topic0 := contracts.MustEvent(relayABI, "SigningPolicyInitialized").ID
 ```
 
+## Constants
+
+[`constants`](constants) holds the numeric constants that `abi_update.sh` extracts from the `flare-smart-contracts-v2` sources listed in its `CONSTANT_SOURCES`.
+A test checks a Go mirror of a contract constant against the contract's value with `constants.Value("MAX_BIPS")`.
+
 ## Deploying
 
 Only `tee/vrfverifier` embeds deployment bytecode, so it is the only binding that can deploy its contract:

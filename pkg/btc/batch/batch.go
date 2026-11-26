@@ -159,12 +159,12 @@ func ParseNonce(outputs []Output) (uint64, error) {
 	return binary.BigEndian.Uint64(data[len(flrPrefix):]), nil
 }
 
-// CheckPrefix checks the three outputs every batch opens with: output [0] re-creates the anchor,
-// paying anchorScript exactly account.MinAnchorValueSat; output [1] is the fee-bump output
-// (CheckFeeBump); and output [2] is the nonce OP_RETURN carrying nonce. It returns ErrPrefix,
-// wrapped with the reason and, when CheckFeeBump or ParseNonce refused the outputs, with their
-// error too.
-func CheckPrefix(outputs []Output, anchorScript []byte, nonce uint64, dustRelayFeeSatPerKvB uint16) error {
+// CheckPrefixLayout checks the three outputs every batch opens with, all but the fee-bump output's
+// value: output [0] re-creates the anchor, paying anchorScript exactly account.MinAnchorValueSat;
+// output [1] pays P2AScript; and output [2] is the nonce OP_RETURN carrying nonce. It returns
+// ErrPrefix, wrapped with the reason and, when output [1] or output [2] is not the prefix's, with
+// ErrFeeBumpOutput or ParseNonce's error too.
+func CheckPrefixLayout(outputs []Output, anchorScript []byte, nonce uint64) error {
 	if len(anchorScript) == 0 {
 		return fmt.Errorf("%w: no anchor script to check output[0] against", ErrPrefix)
 	}
@@ -177,8 +177,8 @@ func CheckPrefix(outputs []Output, anchorScript []byte, nonce uint64, dustRelayF
 	if outputs[0].Value != account.MinAnchorValueSat {
 		return fmt.Errorf("%w: output[0] holds %d sat; the anchor value is %d", ErrPrefix, outputs[0].Value, account.MinAnchorValueSat)
 	}
-	if err := CheckFeeBump(outputs, dustRelayFeeSatPerKvB); err != nil {
-		return fmt.Errorf("%w: %w", ErrPrefix, err)
+	if !bytes.Equal(outputs[feeBumpOutputIndex].PkScript, P2AScript()) {
+		return fmt.Errorf("%w: %w: it does not pay the P2A script", ErrPrefix, ErrFeeBumpOutput)
 	}
 	got, err := ParseNonce(outputs)
 	if err != nil {
@@ -186,6 +186,20 @@ func CheckPrefix(outputs []Output, anchorScript []byte, nonce uint64, dustRelayF
 	}
 	if got != nonce {
 		return fmt.Errorf("%w: output[2] carries nonce %d, want %d", ErrPrefix, got, nonce)
+	}
+	return nil
+}
+
+// CheckPrefix checks the three outputs every batch opens with: CheckPrefixLayout's checks, and
+// that the fee-bump output holds at most P2AValue(dustRelayFeeSatPerKvB) satoshis (CheckFeeBump).
+// It returns ErrPrefix, wrapped with the reason and, when CheckFeeBump or ParseNonce refused the
+// outputs, with their error too.
+func CheckPrefix(outputs []Output, anchorScript []byte, nonce uint64, dustRelayFeeSatPerKvB uint16) error {
+	if err := CheckPrefixLayout(outputs, anchorScript, nonce); err != nil {
+		return err
+	}
+	if err := CheckFeeBump(outputs, dustRelayFeeSatPerKvB); err != nil {
+		return fmt.Errorf("%w: %w", ErrPrefix, err)
 	}
 	return nil
 }

@@ -85,9 +85,11 @@ func TestForWalletUsesTheTimeoutKeys(t *testing.T) {
 	parents := parentXpubs(t, 3)
 	terms := sampleTerms()
 
-	accountXpubs, err := account.DeriveAccountXpubs(parents, 3, params)
+	wallet, err := account.NewWalletKeySet(parents, 2, params)
 	require.NoError(t, err)
-	keys, err := account.DeriveKeys(accountXpubs, account.Internal, 0, params)
+	acct, err := wallet.AccountKeySet(3)
+	require.NoError(t, err)
+	keys, err := acct.Keys(account.Internal, 0)
 	require.NoError(t, err)
 	want, err := escrow.Script(terms, keys, 2)
 	require.NoError(t, err)
@@ -107,8 +109,15 @@ func TestForWalletAppliesTheAccountStep(t *testing.T) {
 	viaParents, err := escrow.ForWallet(parents, 0, 2, terms, params)
 	require.NoError(t, err)
 
-	accountLevel, err := account.DeriveAccountXpubs(parents, 0, params)
-	require.NoError(t, err)
+	accountLevel := make([][]byte, len(parents))
+	for i, p := range parents {
+		parent, err := account.ParseSerializedXpub(p)
+		require.NoError(t, err)
+		child, err := parent.Derive(0)
+		require.NoError(t, err)
+		accountLevel[i], err = account.SerializeXpub(child)
+		require.NoError(t, err)
+	}
 	_, err = escrow.ForWallet(accountLevel, 0, 2, terms, params)
 	assert.Error(t, err, "account-level keys must be refused, not derived one level deeper")
 
