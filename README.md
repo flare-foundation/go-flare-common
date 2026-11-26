@@ -15,9 +15,11 @@ Contains the following packages:
 - convert: type conversion utilities for common Go and Ethereum types
 - database: connecting to and reading from the Flare's c-chain indexer database
 - encoding: signature encoding and transformation for Flare protocol finalization
+- errs: marking errors transient for the layers that retry
 - events: parsing event logs as stored in Flare's c-chain indexer database
+- health: named dependency checks and the /health endpoint of a service
 - heapt: generically typed heap implementation based on "container/heap"
-- logger: structured logging to standard output in console or JSON format
+- logger: structured logging to standard output in console or JSON format, or through a slog.Handler to any writer
 - merkle: Merkle tree implementation as used by Flare's protocols
 - panics: turning panics into errors
 - payload: working with transaction inputs for Submission smart contract
