@@ -30,6 +30,7 @@ package logger
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -93,22 +94,89 @@ func init() {
 
 // newLog returns a logger for cfg. An unknown level or format is an error.
 func newLog(cfg Config) (*Log, error) {
+	h, err := newHandler(cfg, os.Stdout)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Log{s: slog.New(h)}, nil
+}
+
+// newHandler returns the handler for cfg writing to w. An unknown level or
+// format is an error.
+func newHandler(cfg Config, w io.Writer) (slog.Handler, error) {
 	level, err := parseLevel(cfg.Level)
 	if err != nil {
 		return nil, err
 	}
 
-	var h slog.Handler
 	switch cfg.Format {
 	case FormatJSON:
-		h = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level, AddSource: true, ReplaceAttr: replaceAttr})
+		return slog.NewJSONHandler(w, &slog.HandlerOptions{Level: level, AddSource: true, ReplaceAttr: replaceAttr}), nil
 	case FormatConsole, "":
-		h = newConsoleHandler(os.Stdout, level, useColor())
+		return newConsoleHandler(w, level, useColor()), nil
 	default:
 		return nil, fmt.Errorf("unknown logger format %q, want %q or %q", cfg.Format, FormatConsole, FormatJSON)
 	}
+}
 
-	return &Log{s: slog.New(h)}, nil
+// NewHandler returns a [slog.Handler] that writes entries to w in cfg's format
+// and from cfg's minimum level, exactly as the package logger writes them to
+// standard output, top-level fields named time, level, msg or source included.
+// It is for a service that passes a [*slog.Logger] to its components instead
+// of using the package logger. An unknown level or format is an error; the
+// deprecated Config fields are ignored.
+func NewHandler(cfg Config, w io.Writer) (slog.Handler, error) {
+	h, err := newHandler(cfg, w)
+	if err != nil {
+		return nil, err
+	}
+
+	return reservedHandler{inner: h}, nil
+}
+
+// reservedHandler renames top-level fields that collide with log metadata, as
+// Log does before it hands a record to its handler.
+type reservedHandler struct {
+	inner slog.Handler
+	// grouped is set once WithGroup has been applied: fields are then nested
+	// under the group and cannot collide with the metadata.
+	grouped bool
+}
+
+func (h reservedHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	return h.inner.Enabled(ctx, level)
+}
+
+func (h reservedHandler) Handle(ctx context.Context, r slog.Record) error {
+	if h.grouped {
+		return h.inner.Handle(ctx, r)
+	}
+
+	return h.inner.Handle(ctx, renameReserved(r))
+}
+
+func (h reservedHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	if !h.grouped {
+		renamed := make([]slog.Attr, len(attrs))
+		for i, a := range attrs {
+			if needsRewrite(a) {
+				a = rewriteAttr(a)
+			}
+			renamed[i] = a
+		}
+		attrs = renamed
+	}
+
+	return reservedHandler{inner: h.inner.WithAttrs(attrs), grouped: h.grouped}
+}
+
+func (h reservedHandler) WithGroup(name string) slog.Handler {
+	if name == "" {
+		return h
+	}
+
+	return reservedHandler{inner: h.inner.WithGroup(name), grouped: true}
 }
 
 // Set replaces the package logger with one configured by cfg. If cfg is
