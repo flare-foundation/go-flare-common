@@ -15,7 +15,7 @@ type Status uint8
 const (
 	// StatusSuccess means the value outputs to the expected recipient sum to the expected amount.
 	StatusSuccess Status = 0
-	// StatusUndeliverable means the group pays nothing to the expected recipient (K=0), as for an
+	// StatusUndeliverable means no output of the group pays the expected recipient, as for an
 	// amount below the recipient's dust threshold. Match does not check the threshold; the caller
 	// may, with DustThreshold.
 	StatusUndeliverable Status = 1
@@ -73,7 +73,6 @@ var (
 // An error comes with StatusNotFound and a zero amount. An empty exp.Recipient matches no output,
 // so the group is StatusUndeliverable. Change outputs in the group count as payments when
 // exp.Recipient is the change script, so the caller must not pass that script as a recipient.
-// Match does not compute dust thresholds.
 func Match(g Group, exp Expected) (Status, int64, error) {
 	if !bytes.Equal(g.Reference, exp.Reference) {
 		return StatusNotFound, 0, ErrReferenceMismatch

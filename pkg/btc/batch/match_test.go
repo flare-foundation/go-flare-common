@@ -40,7 +40,7 @@ func TestMatchSuccessIgnoresTrailingChange(t *testing.T) {
 }
 
 func TestMatchUndeliverableNoOutputs(t *testing.T) {
-	g := Group{Reference: refA} // K=0
+	g := Group{Reference: refA} // no value output
 	st, recv, err := Match(g, Expected{Reference: refA, Recipient: pkScript(0xAA), Amount: 1000})
 	require.NoError(t, err)
 	require.Equal(t, StatusUndeliverable, st)
@@ -48,7 +48,7 @@ func TestMatchUndeliverableNoOutputs(t *testing.T) {
 }
 
 func TestMatchUndeliverableOnlyChange(t *testing.T) {
-	// A K=0 last group holding only the change.
+	// A last group holding only the change and no payment.
 	g := Group{Reference: refA, Outputs: []Output{out(pkScript(0xFF), 250)}}
 	st, _, err := Match(g, Expected{Reference: refA, Recipient: pkScript(0xAA), Amount: 1000})
 	require.NoError(t, err)
