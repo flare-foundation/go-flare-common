@@ -61,9 +61,15 @@ func ForWallet(
 	if err != nil {
 		return nil, fmt.Errorf("deriving the account keys: %w", err)
 	}
+	return ForAccountKeySet(acct, t)
+}
+
+// ForAccountKeySet is ForWallet from a pre-derived account key set, with the set's threshold.
+// ForWallet derives the account keys and delegates here.
+func ForAccountKeySet(acct *account.AccountKeySet, t Terms) ([]byte, error) {
 	keys, err := acct.Keys(TimeoutChain, TimeoutIndex)
 	if err != nil {
 		return nil, fmt.Errorf("deriving the timeout path's keys: %w", err)
 	}
-	return Script(t, keys, threshold)
+	return Script(t, keys, acct.Threshold())
 }

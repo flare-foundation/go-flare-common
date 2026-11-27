@@ -306,3 +306,22 @@ func TestPathOf(t *testing.T) {
 	_, err = escrow.PathOf(wire.TxWitness{{0x01}, {}}, nil)
 	require.ErrorIs(t, err, escrow.ErrNotEscrowWitness, "no witness script")
 }
+
+// TestForAccountKeySetEqualsForWallet checks that the account-keyset path returns byte-identical
+// scripts to ForWallet's raw-xpub path across accounts.
+func TestForAccountKeySetEqualsForWallet(t *testing.T) {
+	parents := parentXpubs(t, 3)
+	terms := sampleTerms()
+	ks, err := account.NewWalletKeySet(parents, 2, params)
+	require.NoError(t, err)
+
+	for _, accountIndex := range []uint32{0, 1, 7} {
+		want, err := escrow.ForWallet(parents, accountIndex, 2, terms, params)
+		require.NoError(t, err)
+		acct, err := ks.AccountKeySet(accountIndex)
+		require.NoError(t, err)
+		got, err := escrow.ForAccountKeySet(acct, terms)
+		require.NoError(t, err)
+		assert.Equal(t, want, got, "account %d", accountIndex)
+	}
+}
