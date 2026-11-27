@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/btcsuite/btcd/btcutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -57,4 +58,21 @@ func TestHashOrder(t *testing.T) {
 	assert.Error(t, err, "a short hash")
 	_, err = utils.DisplayHexToInternal(strings.Repeat("zz", 32))
 	assert.Error(t, err, "not hex")
+}
+
+// FuzzParseBTCAmount checks that ParseBTCAmount never panics and never returns a value above the
+// money supply without an error, on any input. The seed corpus is btcamount.FuzzSatsFromBTC's.
+func FuzzParseBTCAmount(f *testing.F) {
+	for _, s := range []string{
+		"", "0", "0.00010000", "21000000", "21000001", "-1", "1e9",
+		"0.000000001", "abc", ".", "0x10", strings.Repeat("9", 100),
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		sat, err := utils.ParseBTCAmount(s)
+		if err == nil && sat > btcutil.MaxSatoshi {
+			t.Fatalf("ParseBTCAmount(%q) = %d without error, above the supply", s, sat)
+		}
+	})
 }
