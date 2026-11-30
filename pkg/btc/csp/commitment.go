@@ -37,10 +37,11 @@ func (e Envelope) Commitment() (BtcProposalCommitment, error) {
 	if err != nil {
 		return BtcProposalCommitment{}, err
 	}
-	nonce, err := batch.ParseNonce(batch.FromMsgTx(tx))
+	outputs, err := batch.ParseOutputs(batch.FromMsgTx(tx), nil)
 	if err != nil {
 		return BtcProposalCommitment{}, fmt.Errorf("reading the nonce: %w", err)
 	}
+	nonce := outputs.Nonce
 	txID := tx.TxHash()
 	return BtcProposalCommitment{
 		AnchorIndex:    anchor.Index,

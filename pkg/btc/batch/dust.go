@@ -1,15 +1,32 @@
 package batch
 
-import "github.com/btcsuite/btcd/txscript"
+import (
+	"errors"
+	"fmt"
+
+	"github.com/btcsuite/btcd/txscript"
+)
 
 // MinDustRelayFeeSatPerKvB is the lowest dust relay fee, in sat/kvB, that the WalletPayments
 // contract accepts in IBtcParams.BtcConsensusParams (BTC_MIN_DUST_RELAY_FEE). It equals Bitcoin
 // Core's default dust relay fee.
 const MinDustRelayFeeSatPerKvB uint16 = 3000
 
+// ErrDustRelayFeeTooLow is returned for a dust relay fee below MinDustRelayFeeSatPerKvB.
+var ErrDustRelayFeeTooLow = errors.New("dust relay fee below the contract's minimum")
+
+// CheckDustRelayFee returns ErrDustRelayFeeTooLow, wrapped with the rate, if dustRelayFeeSatPerKvB
+// is below MinDustRelayFeeSatPerKvB.
+func CheckDustRelayFee(dustRelayFeeSatPerKvB uint16) error {
+	if dustRelayFeeSatPerKvB < MinDustRelayFeeSatPerKvB {
+		return fmt.Errorf("%w: %d sat/kvB, want at least %d", ErrDustRelayFeeTooLow, dustRelayFeeSatPerKvB, MinDustRelayFeeSatPerKvB)
+	}
+	return nil
+}
+
 // DustThreshold returns Bitcoin Core's IsDust threshold, in satoshis, for an output paying
 // pkScript at the dust relay fee dustRelayFeeSatPerKvB (sat/kvB): an output worth less is dust.
-// A zero rate gives 0.
+// It does not check the rate; a protocol rate passes CheckDustRelayFee.
 //
 // The threshold is the size of the serialized output plus the assumed size of the input that
 // spends it, times the rate, divided by 1000 and floored:

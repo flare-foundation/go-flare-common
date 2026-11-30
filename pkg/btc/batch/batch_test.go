@@ -34,7 +34,7 @@ var (
 	refC = []byte{0xc0, 0xc1, 0xc2}
 )
 
-func TestParseHappyPath(t *testing.T) {
+func TestParsePayment(t *testing.T) {
 	recipA := pkScript(0xAA)
 	recipC := pkScript(0xCC)
 	change := pkScript(0xFF)
@@ -48,7 +48,7 @@ func TestParseHappyPath(t *testing.T) {
 		out(change, 250),          //   change, parsed into the last group
 	)
 
-	b, err := Parse(outs, nil)
+	b, err := ParsePayment(outs, nil)
 	require.NoError(t, err)
 	require.Equal(t, uint64(5), b.Nonce)
 	require.Len(t, b.Groups, 3)
@@ -63,14 +63,75 @@ func TestParseHappyPath(t *testing.T) {
 	require.Len(t, b.Groups[2].Outputs, 2) // payment and change
 }
 
-func TestParseValueBeforeGroupRejected(t *testing.T) {
+func TestParsePaymentRefusesValueBeforeGroup(t *testing.T) {
 	outs := append(prefixFor(1), out(pkScript(0xAA), 500))
-	_, err := Parse(outs, nil)
+	_, err := ParsePayment(outs, nil)
 	require.ErrorIs(t, err, ErrValueBeforeGroup)
+	require.ErrorContains(t, err, "output 3")
+}
+
+// TestParseOutputs checks that ParseOutputs reads the prefix outputs into Anchor, FeeBump and
+// Nonce, an instruction's own outputs before the first group into Own, change into Change wherever
+// it is, and a group after the own outputs as a payment, and that it reads a payment's outputs as
+// ParsePayment does.
+func TestParseOutputs(t *testing.T) {
+	escrow := out(pkScript(0xE5), 5_000)
+	change := pkScript(0xFF)
+
+	t.Run("escrow create", func(t *testing.T) {
+		outs := append(prefixFor(1), escrow, out(change, 1_000))
+		l, err := ParseOutputs(outs, change)
+		require.NoError(t, err)
+		require.Equal(t, []Output{escrow}, l.Own)
+		require.Equal(t, []Output{out(change, 1_000)}, l.Change)
+		require.Empty(t, l.Groups)
+		require.Equal(t, outs[0], l.Anchor)
+		require.Equal(t, outs[1], l.FeeBump)
+		require.Equal(t, uint64(1), l.Nonce)
+
+		_, err = ParsePayment(outs, change)
+		require.ErrorIs(t, err, ErrValueBeforeGroup, "ParsePayment refuses an own output")
+	})
+
+	t.Run("consolidation", func(t *testing.T) {
+		outs := append(prefixFor(2), out(change, 700), out(change, 800))
+		aware, err := ParseOutputs(outs, change)
+		require.NoError(t, err)
+		require.Empty(t, aware.Own)
+		require.Len(t, aware.Change, 2)
+
+		blind, err := ParseOutputs(outs, nil)
+		require.NoError(t, err)
+		require.Len(t, blind.Own, 2, "without the change script, change before any group is own")
+		require.Empty(t, blind.Change)
+	})
+
+	t.Run("a group after the own outputs", func(t *testing.T) {
+		recipient := out(pkScript(0xAA), 1_000)
+		outs := append(prefixFor(3), escrow, out(opReturn(t, refA), 0), recipient)
+		l, err := ParseOutputs(outs, nil)
+		require.NoError(t, err)
+		require.Equal(t, []Output{escrow}, l.Own)
+		require.Equal(t, []Group{{Reference: refA, Outputs: []Output{recipient}}}, l.Groups)
+	})
+
+	t.Run("a payment reads as ParsePayment reads it", func(t *testing.T) {
+		outs := append(prefixFor(4),
+			out(opReturn(t, refA), 0), out(pkScript(0xAA), 1_000),
+			out(opReturn(t, refB), 0),
+			out(change, 250),
+		)
+		l, err := ParseOutputs(outs, change)
+		require.NoError(t, err)
+		require.Empty(t, l.Own)
+		b, err := ParsePayment(outs, change)
+		require.NoError(t, err)
+		require.Equal(t, l, b)
+	})
 }
 
 func TestParseEmptyBatch(t *testing.T) {
-	b, err := Parse(prefixFor(2), nil)
+	b, err := ParsePayment(prefixFor(2), nil)
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), b.Nonce)
 	require.Empty(t, b.Groups)
@@ -85,7 +146,7 @@ func TestFromMsgTx(t *testing.T) {
 	tx.AddTxOut(wire.NewTxOut(0, opReturn(t, refA)))
 	tx.AddTxOut(wire.NewTxOut(1000, pkScript(0xAA)))
 
-	b, err := Parse(FromMsgTx(tx), nil)
+	b, err := ParsePayment(FromMsgTx(tx), nil)
 	require.NoError(t, err)
 	require.Equal(t, uint64(9), b.Nonce)
 	require.Len(t, b.Groups, 1)
@@ -104,7 +165,7 @@ func TestParseWithChangeSeparatesChange(t *testing.T) {
 		out(change, 400),
 	)
 
-	b, err := Parse(outs, change)
+	b, err := ParsePayment(outs, change)
 	require.NoError(t, err)
 	require.Len(t, b.Groups, 1)
 	require.Len(t, b.Groups[0].Outputs, 1) // the recipient only
@@ -114,8 +175,8 @@ func TestParseWithChangeSeparatesChange(t *testing.T) {
 }
 
 // TestParseWithChangeLeavesAGroupWithoutPaymentsEmpty checks that a group with no payment output,
-// followed by change, holds the change when Parse has no change script, and is empty when it has
-// one.
+// followed by change, holds the change when ParsePayment has no change script, and is empty when it
+// has one.
 func TestParseWithChangeLeavesAGroupWithoutPaymentsEmpty(t *testing.T) {
 	change := pkScript(0xFF)
 	outs := append(prefixFor(8),
@@ -123,19 +184,19 @@ func TestParseWithChangeLeavesAGroupWithoutPaymentsEmpty(t *testing.T) {
 		out(change, 900),
 	)
 
-	blind, err := Parse(outs, nil)
+	blind, err := ParsePayment(outs, nil)
 	require.NoError(t, err)
 	require.Len(t, blind.Groups[0].Outputs, 1) // the change
 	require.Empty(t, blind.Change)
 
-	aware, err := Parse(outs, change)
+	aware, err := ParsePayment(outs, change)
 	require.NoError(t, err)
 	require.Empty(t, aware.Groups[0].Outputs)
 	require.Len(t, aware.Change, 1)
 }
 
-// TestNonCanonicalOpReturnIsRefused checks that Parse refuses a reference OP_RETURN, and
-// ParseNonce a nonce OP_RETURN, that does not push exactly one minimally encoded payload.
+// TestNonCanonicalOpReturnIsRefused checks that ParseOutputs refuses a reference OP_RETURN, or a
+// nonce OP_RETURN, that does not push exactly one minimally encoded payload.
 func TestNonCanonicalOpReturnIsRefused(t *testing.T) {
 	ref := make([]byte, 32)
 	ref[0] = 0xa0
@@ -149,7 +210,7 @@ func TestNonCanonicalOpReturnIsRefused(t *testing.T) {
 	for name, script := range cases {
 		t.Run(name, func(t *testing.T) {
 			outs := append(prefixFor(1), out(script, 0))
-			_, err := Parse(outs, nil)
+			_, err := ParseOutputs(outs, nil)
 			require.ErrorIs(t, err, ErrOpReturnNotCanonical)
 		})
 	}
@@ -158,6 +219,6 @@ func TestNonCanonicalOpReturnIsRefused(t *testing.T) {
 	split := append(append([]byte{txscript.OP_RETURN, 4}, nonce[:4]...), append([]byte{txscript.OP_DUP, 8}, nonce[4:]...)...)
 	outs := prefixFor(0)
 	outs[nonceOutputIndex] = out(split, 0)
-	_, err := ParseNonce(outs)
+	_, err := ParseOutputs(outs, nil)
 	require.ErrorIs(t, err, ErrNonceOpReturn)
 }

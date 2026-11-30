@@ -1,5 +1,7 @@
-// Package batch defines the output layout every transaction of an account's lane follows: a fixed
-// three-output prefix, then payment groups. It builds, checks and parses outputs in that layout.
+// Package batch defines the outputs of a batch: the payments a transaction makes, one group per
+// payment, wrapped by a fixed three-output prefix and followed by change. A transaction of another
+// instruction kind keeps the prefix and puts its own outputs before any group. The package builds,
+// checks and parses outputs in that form.
 //
 // Output layout:
 //
@@ -22,10 +24,11 @@ import (
 	"github.com/btcsuite/btcd/wire"
 )
 
-// Errors returned by Parse when the outputs after the prefix do not follow the layout.
+// Errors returned by ParseOutputs and ParsePayment when the outputs after the prefix do not follow
+// the layout.
 var (
-	// ErrValueBeforeGroup is returned when a value output other than change comes before the
-	// first payment group.
+	// ErrValueBeforeGroup is returned by ParsePayment when a value output other than change comes
+	// before the first payment group.
 	ErrValueBeforeGroup = errors.New("value output before the first payment group")
 	// ErrOpReturnNotCanonical is returned for an OP_RETURN after the prefix that does not push
 	// exactly one payload in its minimal encoding.
@@ -39,25 +42,41 @@ type Output struct {
 }
 
 // Group is one payment group: the reference of its opening OP_RETURN and the value outputs that
-// follow it up to the next group. When Parse is given no change script, the last group also
-// holds the change outputs.
+// follow it up to the next group. When given no change script, the last group also holds the
+// change outputs (see ParseOutputs).
 type Group struct {
 	Reference []byte
 	Outputs   []Output
 }
 
-// Batch is the parsed outputs of a batch transaction.
+// Batch is the payments a transaction makes: one group per payment, in payment order.
 type Batch struct {
-	// Nonce is the nonce output [2] carries.
-	Nonce uint64
 	// Groups are the payment groups, in output order.
 	Groups []Group
-	// Change holds the outputs paying the change script given to Parse, in output order. It is
-	// empty when Parse is given no change script.
+}
+
+// Outputs is a lane transaction's outputs by role: the prefix, the instruction's own outputs, its
+// payments and its change. A payment has no own outputs; an escrow create's include its escrow.
+// ParseOutputs and ParsePayment read it from the transaction's outputs.
+type Outputs struct {
+	// Anchor is output [0], the anchor the transaction re-creates.
+	Anchor Output
+	// FeeBump is output [1], the P2A fee-bump output.
+	FeeBump Output
+	// Nonce is the nonce output [2] carries.
+	Nonce uint64
+	// Own holds the outputs between the prefix and the first group that do not pay the change
+	// script: the instruction's own outputs, in output order.
+	Own []Output
+	// Batch is the payments.
+	Batch
+	// Change holds the outputs paying the change script, in output order. It is empty when no
+	// change script is given (see ParseOutputs).
 	Change []Output
 }
 
-// FromMsgTx returns tx's outputs in the form Parse takes. The scripts are not copied.
+// FromMsgTx returns tx's outputs, in order, as ParseOutputs and ParsePayment take them. The scripts
+// are not copied.
 func FromMsgTx(tx *wire.MsgTx) []Output {
 	outputs := make([]Output, len(tx.TxOut))
 	for i, o := range tx.TxOut {
@@ -66,20 +85,42 @@ func FromMsgTx(tx *wire.MsgTx) []Output {
 	return outputs
 }
 
-// Parse parses outputs into the batch nonce, payment groups and change. It reads the nonce from
-// output [2] and does not check outputs [0] and [1] (CheckPrefix does) or the payments (Match
-// does). It returns ParseNonce's errors, and ErrOpReturnNotCanonical or ErrValueBeforeGroup,
-// wrapped with the output's index, when the outputs after the prefix do not follow the layout.
+// ParseOutputs reads all of a lane transaction's outputs, given in order, by role: outputs [0] and
+// [1] as they are, the nonce from output [2], then each own output, payment group and change
+// output. It does not check outputs [0] and [1] (Outputs.CheckPrefix does) or the payments (Match
+// does). It returns ErrTooFewOutputs for fewer than PrefixOutputs outputs, ParseNonceScript's error
+// for output [2], and ErrOpReturnNotCanonical, wrapped with the output's index, for an OP_RETURN
+// after the prefix that is not canonical.
 //
-// Every output after the prefix that pays changeScript goes to Batch.Change, wherever it
-// appears. With an empty changeScript, change outputs stay in the last group.
-func Parse(outputs []Output, changeScript []byte) (*Batch, error) {
-	nonce, err := ParseNonce(outputs)
+// Change is recognised only by changeScript, which the caller derives from the account's keys,
+// never from the transaction: every output after the prefix that pays it is change, wherever it
+// appears. With an empty changeScript nothing is change. A change output after the first group then
+// stays in the last group's outputs, and one before the first group is read as an own output, which
+// ParsePayment refuses. That is enough to count the groups, or to match a group against its
+// recipient with Match, which ignores outputs paying anyone else. A caller that needs every group
+// to hold only its payment's outputs gives the change script.
+func ParseOutputs(outputs []Output, changeScript []byte) (*Outputs, error) {
+	return parse(outputs, changeScript, true)
+}
+
+// ParsePayment reads the outputs of a payment instruction's transaction: ParseOutputs, except that
+// an own output, a value output before the first group that is not change, is refused with
+// ErrValueBeforeGroup, wrapped with the output's index.
+func ParsePayment(outputs []Output, changeScript []byte) (*Outputs, error) {
+	return parse(outputs, changeScript, false)
+}
+
+// parse reads outputs by role. With ownAllowed false, an own output is refused.
+func parse(outputs []Output, changeScript []byte, ownAllowed bool) (*Outputs, error) {
+	if len(outputs) < PrefixOutputs {
+		return nil, ErrTooFewOutputs
+	}
+	nonce, err := ParseNonceScript(outputs[nonceOutputIndex].PkScript)
 	if err != nil {
 		return nil, err
 	}
 
-	b := &Batch{Nonce: nonce}
+	o := &Outputs{Anchor: outputs[anchorOutputIndex], FeeBump: outputs[feeBumpOutputIndex], Nonce: nonce}
 	for i := PrefixOutputs; i < len(outputs); i++ {
 		out := outputs[i]
 		ref, ok, err := opReturnData(out.PkScript)
@@ -88,17 +129,20 @@ func Parse(outputs []Output, changeScript []byte) (*Batch, error) {
 		}
 		switch {
 		case ok:
-			b.Groups = append(b.Groups, Group{Reference: ref})
+			o.Groups = append(o.Groups, Group{Reference: ref})
 		case len(changeScript) > 0 && bytes.Equal(out.PkScript, changeScript):
-			b.Change = append(b.Change, out)
-		case len(b.Groups) == 0:
-			return nil, fmt.Errorf("output %d: %w", i, ErrValueBeforeGroup)
+			o.Change = append(o.Change, out)
+		case len(o.Groups) == 0:
+			if !ownAllowed {
+				return nil, fmt.Errorf("output %d: %w", i, ErrValueBeforeGroup)
+			}
+			o.Own = append(o.Own, out)
 		default:
-			last := &b.Groups[len(b.Groups)-1]
+			last := &o.Groups[len(o.Groups)-1]
 			last.Outputs = append(last.Outputs, out)
 		}
 	}
-	return b, nil
+	return o, nil
 }
 
 // opReturnData returns the payload of an OP_RETURN script and true, or false for any other

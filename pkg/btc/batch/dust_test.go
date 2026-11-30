@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func p2wpkh() []byte { return append([]byte{0x00, 0x14}, make([]byte, 20)...) }
@@ -44,4 +45,15 @@ func TestDustThresholdScalesWithTheRate(t *testing.T) {
 	assert.Equal(t, int64(0), DustThreshold(p2wsh(), 1)) // 110 × 1 / 1000
 	assert.Equal(t, int64(0), DustThreshold(p2wsh(), 0))
 	assert.Equal(t, int64(110*65535/1000), DustThreshold(p2wsh(), 65535))
+}
+
+// TestCheckDustRelayFee checks that CheckDustRelayFee accepts MinDustRelayFeeSatPerKvB and above
+// and refuses any lower rate with ErrDustRelayFeeTooLow.
+func TestCheckDustRelayFee(t *testing.T) {
+	for _, rate := range []uint16{MinDustRelayFeeSatPerKvB, MinDustRelayFeeSatPerKvB + 1, 65535} {
+		require.NoError(t, CheckDustRelayFee(rate), "rate %d", rate)
+	}
+	for _, rate := range []uint16{0, 1, MinDustRelayFeeSatPerKvB - 1} {
+		require.ErrorIs(t, CheckDustRelayFee(rate), ErrDustRelayFeeTooLow, "rate %d", rate)
+	}
 }

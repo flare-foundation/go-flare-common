@@ -5,8 +5,6 @@ import (
 	"errors"
 
 	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcd/txscript"
 )
 
 // Status is a payment's status, as in the attestation's transactionStatus field.
@@ -30,22 +28,6 @@ type Expected struct {
 	Reference []byte // payment reference
 	Recipient []byte // recipient scriptPubKey
 	Amount    int64  // amount to send, in satoshis
-}
-
-// RecipientScript returns the scriptPubKey that pays the recipient address addr on the network
-// params, and whether addr is payable there. An address that does not decode, or that belongs to
-// another network, is unpayable and gives a nil script. btcutil.DecodeAddress alone accepts a
-// Bech32 address of any network, so the network is checked separately.
-func RecipientScript(addr string, params *chaincfg.Params) ([]byte, bool) {
-	a, err := btcutil.DecodeAddress(addr, params)
-	if err != nil || !a.IsForNet(params) {
-		return nil, false
-	}
-	script, err := txscript.PayToAddrScript(a)
-	if err != nil {
-		return nil, false
-	}
-	return script, true
 }
 
 // Errors returned by Match when a group contradicts its instruction.

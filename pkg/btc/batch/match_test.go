@@ -5,8 +5,6 @@ import (
 	"testing"
 
 	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/chaincfg"
-	"github.com/btcsuite/btcd/txscript"
 	"github.com/stretchr/testify/require"
 )
 
@@ -119,53 +117,4 @@ func TestMatchRefusesValuesOutOfRange(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, StatusSuccess, st)
 	require.Equal(t, int64(btcutil.MaxSatoshi), recv)
-}
-
-// TestRecipientScript checks that an address of the given network decodes to its scriptPubKey, and
-// that a malformed address or one of another network, in Bech32 or Base58 form, is unpayable.
-func TestRecipientScript(t *testing.T) {
-	program := make([]byte, 20)
-	for i := range program {
-		program[i] = byte(i + 1)
-	}
-	p2wpkh := func(params *chaincfg.Params) string {
-		t.Helper()
-		a, err := btcutil.NewAddressWitnessPubKeyHash(program, params)
-		require.NoError(t, err)
-		return a.EncodeAddress()
-	}
-	p2pkh := func(params *chaincfg.Params) string {
-		t.Helper()
-		a, err := btcutil.NewAddressPubKeyHash(program, params)
-		require.NoError(t, err)
-		return a.EncodeAddress()
-	}
-	want, err := txscript.NewScriptBuilder().AddOp(txscript.OP_0).AddData(program).Script()
-	require.NoError(t, err)
-
-	for _, params := range []*chaincfg.Params{&chaincfg.MainNetParams, &chaincfg.TestNet3Params, &chaincfg.RegressionNetParams} {
-		script, ok := RecipientScript(p2wpkh(params), params)
-		require.True(t, ok, params.Name)
-		require.Equal(t, want, script, params.Name)
-		_, ok = RecipientScript(p2pkh(params), params)
-		require.True(t, ok, params.Name)
-	}
-
-	for name, c := range map[string]struct {
-		addr   string
-		params *chaincfg.Params
-	}{
-		"mainnet Bech32 on testnet":  {p2wpkh(&chaincfg.MainNetParams), &chaincfg.TestNet3Params},
-		"testnet Bech32 on mainnet":  {p2wpkh(&chaincfg.TestNet3Params), &chaincfg.MainNetParams},
-		"testnet Bech32 on regtest":  {p2wpkh(&chaincfg.TestNet3Params), &chaincfg.RegressionNetParams},
-		"mainnet Base58 on testnet":  {p2pkh(&chaincfg.MainNetParams), &chaincfg.TestNet3Params},
-		"testnet Base58 on mainnet":  {p2pkh(&chaincfg.TestNet3Params), &chaincfg.MainNetParams},
-		"malformed":                  {"not-an-address", &chaincfg.MainNetParams},
-		"empty":                      {"", &chaincfg.MainNetParams},
-		"Bech32 with a bad checksum": {p2wpkh(&chaincfg.MainNetParams)[:41] + "x", &chaincfg.MainNetParams},
-	} {
-		script, ok := RecipientScript(c.addr, c.params)
-		require.False(t, ok, name)
-		require.Nil(t, script, name)
-	}
 }

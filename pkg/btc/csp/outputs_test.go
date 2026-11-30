@@ -22,7 +22,7 @@ var (
 func withPrefix(nonce uint64, more ...batch.Output) []batch.Output {
 	return append([]batch.Output{
 		{PkScript: testAnchorScript, Value: account.MinAnchorValueSat},
-		{PkScript: batch.P2AScript(), Value: batch.P2AValue(batch.MinDustRelayFeeSatPerKvB)},
+		{PkScript: batch.P2AScript(), Value: batch.FeeBumpValue(batch.MinDustRelayFeeSatPerKvB)},
 		{PkScript: batch.NonceScript(nonce), Value: 0},
 	}, more...)
 }
@@ -67,7 +67,7 @@ func batchEnvelope(t *testing.T, groups, perGroup int, change bool) csp.Envelope
 	tx := wire.NewMsgTx(3)
 	tx.AddTxIn(wire.NewTxIn(&wire.OutPoint{}, nil, nil))
 	tx.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20})) // anchor
-	tx.AddTxOut(wire.NewTxOut(batch.P2AValue(batch.MinDustRelayFeeSatPerKvB), batch.P2AScript()))
+	tx.AddTxOut(wire.NewTxOut(batch.FeeBumpValue(batch.MinDustRelayFeeSatPerKvB), batch.P2AScript()))
 	tx.AddTxOut(wire.NewTxOut(0, batch.NonceScript(42)))
 	for g := range groups {
 		tx.AddTxOut(wire.NewTxOut(0, batch.ReferenceScript([32]byte{byte(g + 1)}))) // opens the group
@@ -117,7 +117,7 @@ func TestPaymentGroupsRejectsATruncatedBatch(t *testing.T) {
 func TestPaymentGroupsRefusesAMalformedBatch(t *testing.T) {
 	split := wire.NewMsgTx(3)
 	split.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20}))
-	split.AddTxOut(wire.NewTxOut(batch.P2AValue(batch.MinDustRelayFeeSatPerKvB), batch.P2AScript()))
+	split.AddTxOut(wire.NewTxOut(batch.FeeBumpValue(batch.MinDustRelayFeeSatPerKvB), batch.P2AScript()))
 	split.AddTxOut(wire.NewTxOut(0, batch.NonceScript(42)))
 	split.AddTxOut(wire.NewTxOut(0, []byte{0x6a, 0x01, 0xaa, 0x01, 0xbb})) // two pushes
 	_, err := envelopeOf(t, split).PaymentGroups(csp.KindPayment)
@@ -125,7 +125,7 @@ func TestPaymentGroupsRefusesAMalformedBatch(t *testing.T) {
 
 	early := wire.NewMsgTx(3)
 	early.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20}))
-	early.AddTxOut(wire.NewTxOut(batch.P2AValue(batch.MinDustRelayFeeSatPerKvB), batch.P2AScript()))
+	early.AddTxOut(wire.NewTxOut(batch.FeeBumpValue(batch.MinDustRelayFeeSatPerKvB), batch.P2AScript()))
 	early.AddTxOut(wire.NewTxOut(0, batch.NonceScript(42)))
 	early.AddTxOut(wire.NewTxOut(1000, []byte{0x00, 0x14}))
 	_, err = envelopeOf(t, early).PaymentGroups(csp.KindPayment)
@@ -140,7 +140,7 @@ func TestPaymentGroupsSetsAsideANonPaymentsOwnOutputs(t *testing.T) {
 		tx := wire.NewMsgTx(3)
 		tx.AddTxIn(wire.NewTxIn(&wire.OutPoint{}, nil, nil))
 		tx.AddTxOut(wire.NewTxOut(10_000, []byte{0x00, 0x20}))
-		tx.AddTxOut(wire.NewTxOut(batch.P2AValue(batch.MinDustRelayFeeSatPerKvB), batch.P2AScript()))
+		tx.AddTxOut(wire.NewTxOut(batch.FeeBumpValue(batch.MinDustRelayFeeSatPerKvB), batch.P2AScript()))
 		tx.AddTxOut(wire.NewTxOut(0, batch.NonceScript(42)))
 		for _, o := range outs {
 			tx.AddTxOut(o)

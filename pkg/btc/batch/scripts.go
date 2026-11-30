@@ -3,13 +3,15 @@ package batch
 import (
 	"encoding/binary"
 
+	"github.com/btcsuite/btcd/btcutil"
+	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/txscript"
 )
 
-// P2AMarginSat is the safety margin, in satoshis, P2AValue keeps above the P2A dust threshold, so
-// output [1] stays relayable on a node whose own dust relay fee is a little above the on-chain
-// dustRelayFeeSatPerKvB.
-const P2AMarginSat = 90
+// FeeBumpMarginSat is the safety margin, in satoshis, FeeBumpValue keeps above the P2A dust
+// threshold, so output [1] stays relayable on a node whose own dust relay fee is a little above the
+// on-chain dustRelayFeeSatPerKvB.
+const FeeBumpMarginSat = 90
 
 // noncePayloadLen is the length of the nonce OP_RETURN payload: FLR\0 (4 bytes) and a uint64
 // (8 bytes).
@@ -24,11 +26,12 @@ func P2AScript() []byte {
 	return []byte{txscript.OP_1, txscript.OP_DATA_2, 0x4e, 0x73}
 }
 
-// P2AValue returns the value a batch gives the fee-bump output and the most CheckFeeBump lets it
-// hold: the P2A dust threshold at dustRelayFeeSatPerKvB plus P2AMarginSat, 330 sat at
-// MinDustRelayFeeSatPerKvB.
-func P2AValue(dustRelayFeeSatPerKvB uint16) int64 {
-	return DustThreshold(P2AScript(), dustRelayFeeSatPerKvB) + P2AMarginSat
+// FeeBumpValue returns the value a batch gives the fee-bump output, output [1], and the most
+// CheckFeeBump lets it hold: the P2A dust threshold at dustRelayFeeSatPerKvB plus FeeBumpMarginSat,
+// 330 sat at MinDustRelayFeeSatPerKvB. It does not check the rate; a protocol rate passes
+// CheckDustRelayFee.
+func FeeBumpValue(dustRelayFeeSatPerKvB uint16) int64 {
+	return DustThreshold(P2AScript(), dustRelayFeeSatPerKvB) + FeeBumpMarginSat
 }
 
 // NonceScript returns the nonce OP_RETURN of output [2]: OP_RETURN <FLR\0 ‖ nonce>, with the
@@ -44,4 +47,20 @@ func NonceScript(nonce uint64) []byte {
 // ReferenceScript returns the OP_RETURN that opens a payment group: OP_RETURN <reference>.
 func ReferenceScript(reference [32]byte) []byte {
 	return append([]byte{txscript.OP_RETURN, txscript.OP_DATA_32}, reference[:]...)
+}
+
+// RecipientScript returns the scriptPubKey that pays the recipient address addr on the network
+// params, and whether addr is payable there. An address that does not decode, or that belongs to
+// another network, is unpayable and gives a nil script. btcutil.DecodeAddress alone accepts a
+// Bech32 address of any network, so the network is checked separately.
+func RecipientScript(addr string, params *chaincfg.Params) ([]byte, bool) {
+	a, err := btcutil.DecodeAddress(addr, params)
+	if err != nil || !a.IsForNet(params) {
+		return nil, false
+	}
+	script, err := txscript.PayToAddrScript(a)
+	if err != nil {
+		return nil, false
+	}
+	return script, true
 }
