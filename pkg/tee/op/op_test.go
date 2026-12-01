@@ -93,3 +93,18 @@ func TestValidPair(t *testing.T) {
 		require.False(t, IsValidPair(p.t.Hash(), p.c.Hash()))
 	}
 }
+
+// TestCommands checks that Commands lists exactly the commands IsValid accepts for a system type,
+// in sorted order, and nothing for a type that is not a system type.
+func TestCommands(t *testing.T) {
+	require.Equal(t, []Command{Consolidate, EscrowCreate, Pay, Reissue}, Commands(BTC))
+	require.Equal(t, []Command{Pay, Reissue}, Commands(XRP))
+	for typ := range validSystemPairs {
+		cmds := Commands(typ)
+		require.Len(t, cmds, len(validSystemPairs[typ]), typ)
+		for _, c := range cmds {
+			require.True(t, IsValid(typ, c), "%s/%s", typ, c)
+		}
+	}
+	require.Nil(t, Commands("x"))
+}

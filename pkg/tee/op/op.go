@@ -2,6 +2,9 @@
 package op
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/flare-foundation/go-flare-common/pkg/convert"
 )
@@ -53,6 +56,14 @@ const (
 	Pay     Command = "PAY"
 	Reissue Command = "REISSUE"
 
+	// EscrowCreate and Consolidate are the CSP maintenance commands, for a
+	// batch that creates an HTLC escrow and one that merges the wallet's own
+	// coins. A signer handles them like a payment batch, with the same
+	// anchor-in, anchor-out, nonce OP_RETURN shape and BIP-143 sighash; the
+	// contract dispatches each under its own command.
+	EscrowCreate Command = "ESCROW_CREATE"
+	Consolidate  Command = "CONSOLIDATE"
+
 	Prove Command = "PROVE"
 )
 
@@ -93,6 +104,10 @@ var validSystemPairs = map[Type]map[Command]bool{
 	BTC: {
 		Pay:     true,
 		Reissue: true,
+		// CSP maintenance commands. IsValid rejects a pair missing from this
+		// map, and an instruction with such a pair is not routed.
+		EscrowCreate: true,
+		Consolidate:  true,
 	},
 	FDC2: {
 		Prove: true,
@@ -150,6 +165,12 @@ func IsValid(t Type, c Command) bool {
 	}
 
 	return !t.isF()
+}
+
+// Commands returns the commands valid with the system type t, sorted. It returns nil for a type
+// that is not a system type.
+func Commands(t Type) []Command {
+	return slices.Sorted(maps.Keys(validSystemPairs[t]))
 }
 
 // IsValidPair checks whether the hashed operation type and command form a valid pair.

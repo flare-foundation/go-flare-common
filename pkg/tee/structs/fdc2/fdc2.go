@@ -29,25 +29,60 @@ type AttestationType string
 
 const (
 	AvailabilityCheck            AttestationType = "TeeAvailabilityCheck"
-	PMWPaymentStatus             AttestationType = "PMWPaymentStatus"
-	PMWMultisigAccountConfigured AttestationType = "PMWMultisigAccountConfigured"
-	PMWFeeProof                  AttestationType = "PMWFeeProof"
+	WalletPaymentStatus          AttestationType = "WalletPaymentStatus"
+	NativeNonceAccountConfigured AttestationType = "NativeNonceAccountConfigured"
+	WalletSettlement             AttestationType = "WalletSettlement"
+	BtcAccountConfigured         AttestationType = "BtcAccountConfigured"
+	CspProposalCheck             AttestationType = "CspProposalCheck"
+	WalletDeposit                AttestationType = "WalletDeposit"
+	WalletOperationStatus        AttestationType = "WalletOperationStatus"
+	BtcBlockReference            AttestationType = "BtcBlockReference"
+)
+
+// IWalletOperationStatus.OperationKind values, the Kind of a WalletOperationStatus response: the
+// operation's instruction kind less one, a payment being no operation.
+const (
+	OperationKindConsolidation uint8 = 0
+	OperationKindEscrowCreate  uint8 = 1
+)
+
+// IWalletOperationStatus.OperationResolution values, the Resolution of a WalletOperationStatus
+// response: how an escrow ended.
+const (
+	// ResolutionNone is the resolution when the request names no resolving transaction.
+	ResolutionNone uint8 = 0
+	// ResolutionEscrowRescued is an escrow the counterparty took with the preimage: Bitcoin's hash
+	// path, XRPL's EscrowFinish.
+	ResolutionEscrowRescued uint8 = 1
+	// ResolutionEscrowReclaimed is an escrow that went back to the wallet after expiry: Bitcoin's
+	// timeout path, taken by a later instruction of the account, or XRPL's EscrowCancel.
+	ResolutionEscrowReclaimed uint8 = 2
 )
 
 var attestationTypes = []AttestationType{
 	AvailabilityCheck,
-	PMWPaymentStatus,
-	PMWMultisigAccountConfigured,
-	PMWFeeProof,
+	WalletPaymentStatus,
+	NativeNonceAccountConfigured,
+	WalletSettlement,
+	BtcAccountConfigured,
+	CspProposalCheck,
+	WalletDeposit,
+	WalletOperationStatus,
+	BtcBlockReference,
 }
 
 // i-th method correspond to a method in TeeDataConnectorStruct interface whose
 // input is the proof type of i-th attestation type.
 var attestationTypeMethods = []string{
 	"availabilityCheck",
-	"pmwPaymentStatus",
-	"pmwMultisigAccountConfigured",
-	"pmwFeeProof",
+	"walletPaymentStatus",
+	"nativeNonceAccountConfigured",
+	"walletSettlement",
+	"btcAccountConfigured",
+	"cspProposalCheck",
+	"walletDeposit",
+	"walletOperationStatus",
+	"btcBlockReference",
 }
 
 type AttestationArguments struct {

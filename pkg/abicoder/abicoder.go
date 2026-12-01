@@ -75,6 +75,17 @@ func MustNew[T any](arg abi.Argument) *Coder[T] {
 	return c
 }
 
+// MustNewType returns the ABI type named t, such as "bytes32" or "uint64". It panics if t is not a
+// valid type name, so it is meant for package-level values built from constant names.
+func MustNewType(t string) abi.Type {
+	typ, err := abi.NewType(t, "", nil)
+	if err != nil {
+		panic(fmt.Sprintf("building ABI type %s: %v", t, err))
+	}
+
+	return typ
+}
+
 // Encode ABI-encodes data as [Encode] does, without checking T again.
 func (c *Coder[T]) Encode(data T) (encoded []byte, err error) {
 	defer panics.Recover(&err)

@@ -559,3 +559,57 @@ func TestEmptyNoColorLeavesColourOn(t *testing.T) {
 
 	require.True(t, useColor())
 }
+
+func TestNewHandlerWritesJSONToItsWriter(t *testing.T) {
+	var buf strings.Builder
+	h, err := NewHandler(Config{Level: "INFO", Format: FormatJSON}, &buf)
+	require.NoError(t, err)
+
+	l := slog.New(h).With("wallet_id", "w1", "msg", "upstream")
+	l.Debug("Hidden")
+	l.Info("Round submitted", "voting_round", 12345, "level", "high")
+
+	var line map[string]any
+	require.NoError(t, json.Unmarshal([]byte(strings.TrimSpace(buf.String())), &line), "one line: DEBUG is below the level")
+	require.Regexp(t, isoTimestamp, line["time"])
+	require.Equal(t, "info", line["level"])
+	require.Equal(t, "Round submitted", line["msg"])
+	require.Regexp(t, `^logger/logger_test\.go:\d+$`, line["source"])
+	require.InDelta(t, 12345, line["voting_round"], 0)
+	require.Equal(t, "w1", line["wallet_id"])
+	require.Equal(t, "upstream", line["logged_msg"], "a shared field colliding with the metadata is renamed")
+	require.Equal(t, "high", line["logged_level"], "a record field colliding with the metadata is renamed")
+}
+
+func TestNewHandlerWritesConsoleToItsWriter(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+
+	var buf strings.Builder
+	h, err := NewHandler(Config{Level: "INFO"}, &buf)
+	require.NoError(t, err)
+
+	slog.New(h).Error("Submit failed", "error", errors.New("nonce too low"))
+
+	require.Regexp(t, "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z\tERROR\tlogger/logger_test\\.go:\\d+\tSubmit failed\terror=\"nonce too low\"\n$", buf.String())
+}
+
+func TestNewHandlerKeepsGroupedFieldNames(t *testing.T) {
+	var buf strings.Builder
+	h, err := NewHandler(Config{Level: "INFO", Format: FormatJSON}, &buf)
+	require.NoError(t, err)
+
+	slog.New(h).WithGroup("upstream").Info("Response", "msg", "theirs")
+
+	var line map[string]any
+	require.NoError(t, json.Unmarshal([]byte(strings.TrimSpace(buf.String())), &line))
+	require.Equal(t, "Response", line["msg"])
+	require.Equal(t, map[string]any{"msg": "theirs"}, line["upstream"], "a field inside a group cannot collide and keeps its name")
+}
+
+func TestNewHandlerRefusesAnInvalidConfig(t *testing.T) {
+	_, err := NewHandler(Config{Level: "LOUD"}, io.Discard)
+	require.Error(t, err)
+
+	_, err = NewHandler(Config{Format: "xml"}, io.Discard)
+	require.Error(t, err)
+}

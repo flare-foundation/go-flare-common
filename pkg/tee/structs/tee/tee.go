@@ -9,11 +9,13 @@ import (
 type Struct string
 
 const (
-	Instruction      Struct = "instruction"
-	Attestation      Struct = "attestation"
-	VoteSequenceInit Struct = "voteSequenceInit"
-	VoteSequenceNext Struct = "voteSequenceNext"
-	VoteReceipt      Struct = "voteReceipt"
+	Instruction         Struct = "instruction"
+	Attestation         Struct = "attestation"
+	VoteSequenceInit    Struct = "voteSequenceInit"
+	VoteSequenceNext    Struct = "voteSequenceNext"
+	VoteReceipt         Struct = "voteReceipt"
+	BtcEnvelope         Struct = "btcEnvelope"
+	BtcConfirmedAttempt Struct = "btcConfirmedAttempt"
 )
 
 var StructArg map[Struct]abi.Argument
@@ -27,6 +29,8 @@ func init() {
 		VoteSequenceInit,
 		VoteSequenceNext,
 		VoteReceipt,
+		BtcEnvelope,
+		BtcConfirmedAttempt,
 	}
 
 	teeAbi := contracts.MustABI(TeeMetaData)

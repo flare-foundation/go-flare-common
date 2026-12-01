@@ -1,0 +1,138 @@
+[
+  {
+    "name": "all-zero",
+    "paymentsDelivered": 0,
+    "inputsConsumed": 0,
+    "changeOutputsCreated": 0,
+    "feeTerm": 0,
+    "expectedScore": "4703919738800230629375"
+  },
+  {
+    "name": "payments-at-cap",
+    "paymentsDelivered": 65535,
+    "inputsConsumed": 0,
+    "changeOutputsCreated": 0,
+    "feeTerm": 0,
+    "expectedScore": "79226958292364461764599873535"
+  },
+  {
+    "name": "payments-over-cap-clamped",
+    "paymentsDelivered": 70000,
+    "inputsConsumed": 0,
+    "changeOutputsCreated": 0,
+    "feeTerm": 0,
+    "expectedScore": "79226958292364461764599873535"
+  },
+  {
+    "name": "improvement-fragmenting",
+    "paymentsDelivered": 0,
+    "inputsConsumed": 0,
+    "changeOutputsCreated": 5,
+    "feeTerm": 0,
+    "expectedScore": "4611686018431682871295"
+  },
+  {
+    "name": "improvement-below-the-offset",
+    "paymentsDelivered": 0,
+    "inputsConsumed": 0,
+    "changeOutputsCreated": 100,
+    "feeTerm": 0,
+    "expectedScore": "2859245331429275467775"
+  },
+  {
+    "name": "improvement-floor-at-the-widest-change",
+    "paymentsDelivered": 0,
+    "inputsConsumed": 0,
+    "changeOutputsCreated": 255,
+    "feeTerm": 0,
+    "expectedScore": "4294967295"
+  },
+  {
+    "name": "improvement-below-zero-bounded",
+    "paymentsDelivered": 0,
+    "inputsConsumed": 0,
+    "changeOutputsCreated": 300,
+    "feeTerm": 0,
+    "expectedScore": "4294967295"
+  },
+  {
+    "name": "improvement-above-the-old-clamp",
+    "paymentsDelivered": 0,
+    "inputsConsumed": 1000,
+    "changeOutputsCreated": 0,
+    "feeTerm": 0,
+    "expectedScore": "23150663812509782245375"
+  },
+  {
+    "name": "improvement-bounded-at-the-field",
+    "paymentsDelivered": 0,
+    "inputsConsumed": 70000,
+    "changeOutputsCreated": 0,
+    "feeTerm": 0,
+    "expectedScore": "1208907372870559760121855"
+  },
+  {
+    "name": "fee-term-at-max-uint32",
+    "paymentsDelivered": 0,
+    "inputsConsumed": 0,
+    "changeOutputsCreated": 0,
+    "feeTerm": 4294967295,
+    "expectedScore": "4703919738795935662080"
+  },
+  {
+    "name": "fee-term-over-max-uint32-clamped",
+    "paymentsDelivered": 0,
+    "inputsConsumed": 0,
+    "changeOutputsCreated": 0,
+    "feeTerm": 8589934590,
+    "expectedScore": "4703919738795935662080"
+  },
+  {
+    "name": "ordering-payments-dominate-a",
+    "paymentsDelivered": 10,
+    "inputsConsumed": 0,
+    "changeOutputsCreated": 0,
+    "feeTerm": 1000000,
+    "expectedScore": "12093962115885091976691135"
+  },
+  {
+    "name": "ordering-payments-dominate-b",
+    "paymentsDelivered": 9,
+    "inputsConsumed": 100,
+    "changeOutputsCreated": 0,
+    "feeTerm": 0,
+    "expectedScore": "10886880970677833758146559"
+  },
+  {
+    "name": "ordering-improvement-dominates-fee-a",
+    "paymentsDelivered": 5,
+    "inputsConsumed": 20,
+    "changeOutputsCreated": 0,
+    "feeTerm": 1000000,
+    "expectedScore": "6049701952693420294192575"
+  },
+  {
+    "name": "ordering-improvement-dominates-fee-b",
+    "paymentsDelivered": 5,
+    "inputsConsumed": 0,
+    "changeOutputsCreated": 0,
+    "feeTerm": 0,
+    "expectedScore": "6049333017811946104160255"
+  },
+  {
+    "name": "ordering-equal-a",
+    "paymentsDelivered": 7,
+    "inputsConsumed": 3,
+    "changeOutputsCreated": 1,
+    "feeTerm": 500,
+    "expectedScore": "8467221550529351872675339"
+  },
+  {
+    "name": "ordering-equal-b",
+    "paymentsDelivered": 7,
+    "inputsConsumed": 3,
+    "changeOutputsCreated": 1,
+    "feeTerm": 500,
+    "expectedScore": "8467221550529351872675339"
+  }
+]

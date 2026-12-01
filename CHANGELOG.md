@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `logger.NewHandler` returns a `slog.Handler` that writes the package logger's console or JSON format, at a configured level, to any writer, renaming top-level fields named `time`, `level`, `msg` or `source` as the package logger does, for a service that passes a `*slog.Logger` to its components.
+- `errs`: `Transient`, `IsTransient` and `ErrTransient` mark an error a later attempt may not repeat, as the handbook's Go error guidance asks adapters to.
+- `health`: named dependency checks with a Fail or Warn policy and a per-check timeout (`Check`, `Run`, `Failed`, `Table`, `Result.Fields`), and a `Monitor` that re-evaluates them and serves `/health` (200 `ok`, a failing Warn check's line appended; 503 with one line per failing check), as the Protocol Service Standards' sections 3 and 4 define them.
+
 ## [v1.6.0](https://github.com/flare-foundation/go-flare-common/tree/v1.6.0) - 2026-11-11
 
 ### Added

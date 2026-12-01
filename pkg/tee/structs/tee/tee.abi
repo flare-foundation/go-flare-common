@@ -109,6 +109,249 @@
         "components": [
           {
             "internalType": "bytes32",
+            "name": "tag",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "eligibleGeneration",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint32",
+            "name": "confirmedAttempt",
+            "type": "uint32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "txid",
+            "type": "bytes32"
+          }
+        ],
+        "internalType": "struct TeeStructs.BtcConfirmedAttempt",
+        "name": "",
+        "type": "tuple"
+      }
+    ],
+    "name": "btcConfirmedAttemptStruct",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint32",
+            "name": "accountIndex",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "eligibleGeneration",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint32",
+            "name": "paymentCount",
+            "type": "uint32"
+          },
+          {
+            "components": [
+              {
+                "internalType": "bytes32",
+                "name": "blockHash",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint32",
+                "name": "height",
+                "type": "uint32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "medianTimePast",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "rateSatPerKvB",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct IBtcParams.BtcBlockReference",
+            "name": "blockReference",
+            "type": "tuple"
+          },
+          {
+            "internalType": "bytes",
+            "name": "rawUnsignedTx",
+            "type": "bytes"
+          },
+          {
+            "components": [
+              {
+                "internalType": "uint64",
+                "name": "valueSat",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint8",
+                "name": "chain",
+                "type": "uint8"
+              },
+              {
+                "internalType": "uint32",
+                "name": "index",
+                "type": "uint32"
+              },
+              {
+                "internalType": "uint64",
+                "name": "escrowCreatePosition",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct TeeStructs.BtcInput[]",
+            "name": "inputs",
+            "type": "tuple[]"
+          },
+          {
+            "components": [
+              {
+                "internalType": "bytes32",
+                "name": "preimageHash",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "bytes",
+                "name": "counterpartyPubKey",
+                "type": "bytes"
+              },
+              {
+                "internalType": "uint64",
+                "name": "expiresAt",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct TeeStructs.BtcEscrow",
+            "name": "escrow",
+            "type": "tuple"
+          },
+          {
+            "components": [
+              {
+                "internalType": "bytes32",
+                "name": "preimageHash",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "bytes",
+                "name": "counterpartyPubKey",
+                "type": "bytes"
+              },
+              {
+                "internalType": "uint64",
+                "name": "expiresAt",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct TeeStructs.BtcEscrow[]",
+            "name": "spentEscrows",
+            "type": "tuple[]"
+          },
+          {
+            "internalType": "bytes[]",
+            "name": "publicKeys",
+            "type": "bytes[]"
+          },
+          {
+            "internalType": "uint64",
+            "name": "threshold",
+            "type": "uint64"
+          }
+        ],
+        "internalType": "struct TeeStructs.BtcEnvelope",
+        "name": "",
+        "type": "tuple"
+      }
+    ],
+    "name": "btcEnvelopeStruct",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "preimageHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes",
+            "name": "counterpartyPubKey",
+            "type": "bytes"
+          },
+          {
+            "internalType": "uint64",
+            "name": "expiresAt",
+            "type": "uint64"
+          }
+        ],
+        "internalType": "struct TeeStructs.BtcEscrow",
+        "name": "",
+        "type": "tuple"
+      }
+    ],
+    "name": "btcEscrowStruct",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint64",
+            "name": "valueSat",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint8",
+            "name": "chain",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint32",
+            "name": "index",
+            "type": "uint32"
+          },
+          {
+            "internalType": "uint64",
+            "name": "escrowCreatePosition",
+            "type": "uint64"
+          }
+        ],
+        "internalType": "struct TeeStructs.BtcInput",
+        "name": "",
+        "type": "tuple"
+      }
+    ],
+    "name": "btcInputStruct",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
             "name": "instructionId",
             "type": "bytes32"
           },

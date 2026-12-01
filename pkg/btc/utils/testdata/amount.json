@@ -1,0 +1,33 @@
+{
+  "comment": "BTC decimal strings as bitcoind prints an amount, to satoshis. sat is null where the string must be refused.",
+  "cases": [
+    {"in": "0", "sat": 0},
+    {"in": "0.00000000", "sat": 0},
+    {"in": "0.00001410", "sat": 1410},
+    {"in": "0.1", "sat": 10000000},
+    {"in": "1", "sat": 100000000},
+    {"in": "1.00000001", "sat": 100000001},
+    {"in": "21000000", "sat": 2100000000000000},
+    {"in": "21000000.00000000", "sat": 2100000000000000},
+    {"in": "21000000.00000001", "sat": null},
+    {"in": "021000000.0000000", "sat": null},
+    {"in": "99999999.99999999", "sat": null},
+    {"in": "100000000", "sat": null},
+    {"in": "0.000000001", "sat": null},
+    {"in": "0.000014100", "sat": null},
+    {"in": "-0.00001410", "sat": null},
+    {"in": "+0.00001410", "sat": null},
+    {"in": "1.41e-05", "sat": null},
+    {"in": ".5", "sat": null},
+    {"in": "5.", "sat": null},
+    {"in": "", "sat": null},
+    {"in": "1 ", "sat": null},
+    {"in": "0x10", "sat": null},
+    {"in": "0x1p-2", "sat": null},
+    {"in": "0b11", "sat": null},
+    {"in": "1/2", "sat": null},
+    {"in": "1_0", "sat": null},
+    {"in": "Inf", "sat": null},
+    {"in": "1.2.3", "sat": null}
+  ]
+}

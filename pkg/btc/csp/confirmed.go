@@ -1,0 +1,184 @@
+package csp
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/crypto"
+
+	"github.com/flare-foundation/go-flare-common/pkg/abicoder"
+	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/tee"
+	"github.com/flare-foundation/go-flare-common/pkg/tee/structs/walletpayments"
+)
+
+// ConfirmedAttemptTag the Tag every ConfirmedAttempt carries
+// and the first word of its encoding.
+var ConfirmedAttemptTag = crypto.Keccak256Hash([]byte("BtcConfirmedAttempt"))
+
+// confirmedAttemptWords is the encoding's length in words: four static fields.
+const confirmedAttemptWords = 4
+
+// ConfirmedAttemptLen is the byte length of an encoded ConfirmedAttempt.
+const ConfirmedAttemptLen = confirmedAttemptWords * 32
+
+// ErrConfirmedAttempt is returned by SplitPackage for the package of a confirmed-attempt proposal,
+// which carries no transaction. SplitConfirmedAttemptPackage reads such a package.
+var ErrConfirmedAttempt = errors.New("the package is a confirmed-attempt proposal, not a transaction envelope")
+
+// ConfirmedAttempt is the confirmed-attempt proposal, TeeStructs.BtcConfirmedAttempt as generated
+// from the struct ABI. It proposes no transaction: it states that an earlier, settled attempt of the
+// instruction the CspProposalCheck request names is on Bitcoin. The account, the instruction and its
+// open attempt are the request's, and the proposer is the package's signer. Its encoding is four
+// static words opening with ConfirmedAttemptTag, so Decode refuses it and SplitPackage reports
+// ErrConfirmedAttempt for its package.
+//
+//   - Tag is always ConfirmedAttemptTag.
+//   - EligibleGeneration is the eligibility generation of the open attempt. A generation names one
+//     attempt of the account and never repeats, so it ties the package to the request.
+//   - ConfirmedAttempt is the earlier, settled attempt whose transaction is on Bitcoin.
+//   - Txid is that attempt's transaction id as the channel recorded it at the attempt's settlement,
+//     in internal byte order.
+type ConfirmedAttempt tee.TeeStructsBtcConfirmedAttempt
+
+// confirmedAttemptArgument is the generated BtcConfirmedAttempt's ABI type.
+var confirmedAttemptArgument = tee.StructArg[tee.BtcConfirmedAttempt]
+
+// Validate returns an error unless Tag is ConfirmedAttemptTag and Txid is nonzero. Encode calls it.
+func (c ConfirmedAttempt) Validate() error {
+	if c.Tag != ConfirmedAttemptTag {
+		return errors.New(`tag is not keccak256("BtcConfirmedAttempt")`)
+	}
+	if c.Txid == ([32]byte{}) {
+		return errors.New("txid is zero")
+	}
+	return nil
+}
+
+// Encode validates the proposal and returns its canonical encoding, abi.encode(BtcConfirmedAttempt):
+// four static words, ConfirmedAttemptTag first.
+func (c ConfirmedAttempt) Encode() ([]byte, error) {
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	packed, err := abicoder.Encode(confirmedAttemptArgument, tee.TeeStructsBtcConfirmedAttempt(c))
+	if err != nil {
+		return nil, fmt.Errorf("encoding confirmed attempt: %w", err)
+	}
+	return packed, nil
+}
+
+// Hash returns keccak256 of the encoding, the envelopeHash a CspProposalCheck response attests.
+func (c ConfirmedAttempt) Hash() (common.Hash, error) {
+	encoded, err := c.Encode()
+	if err != nil {
+		return common.Hash{}, err
+	}
+	return crypto.Keccak256Hash(encoded), nil
+}
+
+// SignHash returns the hash the proposer signs: Hash under the signing.CSPProposal domain, bound to
+// chainID, as Envelope.SignHash. An Envelope's encoding opens with the offset word 0x20 and a
+// ConfirmedAttempt's with ConfirmedAttemptTag, so neither hash can stand for the other.
+func (c ConfirmedAttempt) SignHash(chainID uint64) (common.Hash, error) {
+	h, err := c.Hash()
+	if err != nil {
+		return common.Hash{}, err
+	}
+	return signHash(h, chainID)
+}
+
+// Package returns the proposal package as the DAL stores it: the encoding followed by the
+// proposer's ProposerSigLen-byte [R || S || V] signature over SignHash. Its keccak256 is the
+// packageHash the request names.
+func (c ConfirmedAttempt) Package(signature []byte) ([]byte, error) {
+	encoded, err := c.Encode()
+	if err != nil {
+		return nil, err
+	}
+	return pack(encoded, signature)
+}
+
+// Commitment returns what the proposal commits to on the channel: ConfirmedAttempt and Txid.
+func (c ConfirmedAttempt) Commitment() BtcConfirmedAttemptCommitment {
+	return BtcConfirmedAttemptCommitment{ConfirmedAttempt: c.ConfirmedAttempt, Txid: c.Txid}
+}
+
+// ChainCommitmentHash returns the attested response's chainCommitmentHash for the proposal: the
+// hash of its commitment (BtcConfirmedAttemptCommitment.Hash).
+func (c ConfirmedAttempt) ChainCommitmentHash() (common.Hash, error) {
+	return c.Commitment().Hash()
+}
+
+// decodeConfirmedAttempt parses a confirmed-attempt proposal from its ABI encoding. Like Decode, it
+// accepts only the canonical encoding of a valid proposal.
+func decodeConfirmedAttempt(b []byte) (ConfirmedAttempt, error) {
+	if len(b) != ConfirmedAttemptLen {
+		return ConfirmedAttempt{}, fmt.Errorf("a confirmed attempt is %d bytes, got %d", ConfirmedAttemptLen, len(b))
+	}
+	if !bytes.Equal(b[:32], ConfirmedAttemptTag[:]) {
+		return ConfirmedAttempt{}, errors.New("the bytes do not open with the confirmed-attempt tag")
+	}
+	raw, err := abicoder.Decode[tee.TeeStructsBtcConfirmedAttempt](confirmedAttemptArgument, b)
+	if err != nil {
+		return ConfirmedAttempt{}, fmt.Errorf("decoding confirmed attempt: %w", err)
+	}
+	out := ConfirmedAttempt(raw)
+	// Encode validates; the comparison rejects any encoding but the canonical one.
+	round, err := out.Encode()
+	if err != nil {
+		return ConfirmedAttempt{}, err
+	}
+	if !bytes.Equal(round, b) {
+		return ConfirmedAttempt{}, errors.New("confirmed attempt is not canonical: byte mismatch on re-encode")
+	}
+	return out, nil
+}
+
+// IsConfirmedAttemptPackage reports whether raw has the shape of a signed confirmed-attempt
+// package: ConfirmedAttemptLen+ProposerSigLen bytes opening with ConfirmedAttemptTag. It does not
+// validate the proposal; SplitConfirmedAttemptPackage does.
+func IsConfirmedAttemptPackage(raw []byte) bool {
+	return len(raw) == ConfirmedAttemptLen+ProposerSigLen && bytes.Equal(raw[:32], ConfirmedAttemptTag[:])
+}
+
+// SplitConfirmedAttemptPackage separates a signed confirmed-attempt package into the proposal and
+// the proposer's signature. The package must be exactly ConfirmedAttemptLen+ProposerSigLen bytes
+// and the proposal canonical. It does not check the signature; Signer does.
+func SplitConfirmedAttemptPackage(raw []byte) (ConfirmedAttempt, []byte, error) {
+	if len(raw) != ConfirmedAttemptLen+ProposerSigLen {
+		return ConfirmedAttempt{}, nil, fmt.Errorf("a confirmed-attempt package is %d bytes, got %d",
+			ConfirmedAttemptLen+ProposerSigLen, len(raw))
+	}
+	c, err := decodeConfirmedAttempt(raw[:ConfirmedAttemptLen])
+	if err != nil {
+		return ConfirmedAttempt{}, nil, err
+	}
+	return c, raw[ConfirmedAttemptLen:], nil
+}
+
+// Signer recovers the address that signed SignHash(chainID) with signature: the proposal's
+// proposer.
+func (c ConfirmedAttempt) Signer(signature []byte, chainID uint64) (common.Address, error) {
+	h, err := c.SignHash(chainID)
+	if err != nil {
+		return common.Address{}, err
+	}
+	return recoverProposer(h, signature)
+}
+
+// BtcConfirmedAttemptCommitment is what a confirmed-attempt proposal commits to on the channel, the
+// settled attempt and its txid: the contract's IBtcAccounts.BtcConfirmedAttemptCommitment, as
+// generated from the struct ABI.
+type BtcConfirmedAttemptCommitment walletpayments.IBtcAccountsBtcConfirmedAttemptCommitment
+
+// Hash returns keccak256(abi.encode(commitment)), the value the attested response carries as
+// chainCommitmentHash.
+func (c BtcConfirmedAttemptCommitment) Hash() (common.Hash, error) {
+	packed, err := abicoder.Encode(walletpayments.BtcConfirmedAttemptCommitmentArgument, walletpayments.IBtcAccountsBtcConfirmedAttemptCommitment(c))
+	if err != nil {
+		return common.Hash{}, fmt.Errorf("encoding the confirmed-attempt commitment: %w", err)
+	}
+	return crypto.Keccak256Hash(packed), nil
+}
