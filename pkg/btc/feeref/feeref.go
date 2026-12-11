@@ -144,16 +144,18 @@ func Bottom(r uint64, minBIPS uint16) uint64 {
 	return mulDiv(r, uint64(minBIPS), BIPS)
 }
 
-// Top returns the highest acceptable fee rate: R × maxBIPS / 10000, or estimate × maxBIPS / 10000
-// when that is higher. estimate is the verifier's own node fee estimate, or 0 for none; it can
-// only widen the range.
-func Top(r uint64, maxBIPS uint16, estimate uint64) uint64 {
-	return max(mulDiv(r, uint64(maxBIPS), BIPS), mulDiv(estimate, uint64(maxBIPS), BIPS))
+// Top returns the highest acceptable fee rate: the lower of max(R, estimate) × maxBIPS / 10000 and
+// the ceiling C (feeCeilingSatPerKvB), the rate a verifier accepts whatever R and its estimate.
+// estimate is the verifier's own node fee estimate, or 0 for none; it can only widen the range's
+// R-based edge. When C is below the bottom the range is empty.
+func Top(r uint64, maxBIPS uint16, estimate, ceiling uint64) uint64 {
+	return min(max(mulDiv(r, uint64(maxBIPS), BIPS), mulDiv(estimate, uint64(maxBIPS), BIPS)), ceiling)
 }
 
-// InRange reports whether rate lies in [Bottom(r, minBIPS), Top(r, maxBIPS, estimate)].
-func InRange(rate, r uint64, minBIPS, maxBIPS uint16, estimate uint64) bool {
-	return Bottom(r, minBIPS) <= rate && rate <= Top(r, maxBIPS, estimate)
+// InRange reports whether rate lies in [Bottom(r, minBIPS), Top(r, maxBIPS, estimate, ceiling)]. It
+// is false for every rate when the ceiling puts the top below the bottom.
+func InRange(rate, r uint64, minBIPS, maxBIPS uint16, estimate, ceiling uint64) bool {
+	return Bottom(r, minBIPS) <= rate && rate <= Top(r, maxBIPS, estimate, ceiling)
 }
 
 // Target returns the rate the score aims at, R × targetBIPS / 10000, at least 1.
