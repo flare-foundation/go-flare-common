@@ -50,9 +50,6 @@ const (
 	// MaxBlockReferenceAgeBlocks bounds blockReferenceMaxAgeBlocks, how far a leader's reference
 	// block may trail a rival's before the rival supersedes it: MAX_BLOCK_REFERENCE_AGE_BLOCKS.
 	MaxBlockReferenceAgeBlocks = 144
-	// MaxFeeEstimateTargetBlocks bounds feeEstimateTargetBlocks, the target of the verifier's own
-	// node fee estimate (Top): MAX_FEE_ESTIMATE_TARGET_BLOCKS.
-	MaxFeeEstimateTargetBlocks = 1008
 )
 
 // ErrZeroVsize is returned for a transaction sample with zero vsize.

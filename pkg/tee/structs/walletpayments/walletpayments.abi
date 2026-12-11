@@ -358,11 +358,6 @@
             "type": "uint256"
           },
           {
-            "internalType": "uint256",
-            "name": "maxFee",
-            "type": "uint256"
-          },
-          {
             "internalType": "bytes32",
             "name": "paymentReference",
             "type": "bytes32"

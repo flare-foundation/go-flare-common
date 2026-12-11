@@ -983,6 +983,11 @@
                 "internalType": "uint64",
                 "name": "requestBlockNumber",
                 "type": "uint64"
+              },
+              {
+                "internalType": "uint128",
+                "name": "fee",
+                "type": "uint128"
               }
             ],
             "internalType": "struct ICspProposalCheck.ResponseBody",
@@ -1073,6 +1078,11 @@
             "internalType": "uint64",
             "name": "requestBlockNumber",
             "type": "uint64"
+          },
+          {
+            "internalType": "uint128",
+            "name": "fee",
+            "type": "uint128"
           }
         ],
         "internalType": "struct ICspProposalCheck.ResponseBody",
@@ -2150,11 +2160,6 @@
                 "type": "uint256"
               },
               {
-                "internalType": "uint256",
-                "name": "maxFee",
-                "type": "uint256"
-              },
-              {
                 "internalType": "bytes32",
                 "name": "paymentReference",
                 "type": "bytes32"
@@ -2257,11 +2262,6 @@
           {
             "internalType": "uint256",
             "name": "amount",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "maxFee",
             "type": "uint256"
           },
           {
