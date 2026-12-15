@@ -71,8 +71,8 @@ var envelopeArgument = tee.StructArg[tee.BtcEnvelope]
 // is not an anchor, a transaction without the nonce output, input values totalling more than the
 // coin supply, an input whose Chain is neither 0 nor 1, an escrow input at input 0, not at
 // (escrow.TimeoutChain, escrow.TimeoutIndex) or spending a create another input spends,
-// SpentEscrows not matching the escrow inputs, escrow terms without a 33-byte counterparty key, or
-// an invalid signer set. Encode calls it.
+// SpentEscrows not matching the escrow inputs, escrow terms without a non-zero 20-byte counterparty
+// HASH160, or an invalid signer set. Encode calls it.
 func (e Envelope) Validate() error {
 	if len(e.RawUnsignedTx) == 0 {
 		return errors.New("rawUnsignedTx is empty")
@@ -133,12 +133,12 @@ func (e Envelope) Validate() error {
 			len(spentCreates), len(e.SpentEscrows))
 	}
 	if !escrow.IsZero(e.Escrow) {
-		if err := checkCounterpartyKey(e.Escrow); err != nil {
+		if err := checkCounterparty(e.Escrow); err != nil {
 			return fmt.Errorf("escrow: %w", err)
 		}
 	}
 	for j, t := range e.SpentEscrows {
-		if err := checkCounterpartyKey(t); err != nil {
+		if err := checkCounterparty(t); err != nil {
 			return fmt.Errorf("spent escrow %d: %w", j, err)
 		}
 	}
@@ -160,11 +160,14 @@ func checkBlockReference(r BlockReference) error {
 	return nil
 }
 
-// checkCounterpartyKey returns an error unless the terms carry a 33-byte counterparty key, the
-// compressed form escrow.Script requires.
-func checkCounterpartyKey(t escrow.Terms) error {
-	if len(t.CounterpartyPubKey) != 33 {
-		return fmt.Errorf("counterparty key is %d bytes, want a 33-byte compressed key", len(t.CounterpartyPubKey))
+// checkCounterparty returns an error unless the terms carry a non-zero 20-byte counterparty, the
+// HASH160 escrow.Script requires. Zero is what no escrow reads as.
+func checkCounterparty(t escrow.Terms) error {
+	if len(t.Counterparty) != 20 {
+		return fmt.Errorf("counterparty is %d bytes, want a 20-byte HASH160", len(t.Counterparty))
+	}
+	if [20]byte(t.Counterparty) == ([20]byte{}) {
+		return errors.New("counterparty is the zero HASH160, which no escrow names")
 	}
 	return nil
 }

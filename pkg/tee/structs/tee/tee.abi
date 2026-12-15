@@ -225,7 +225,7 @@
               },
               {
                 "internalType": "bytes",
-                "name": "counterpartyPubKey",
+                "name": "counterparty",
                 "type": "bytes"
               },
               {
@@ -247,7 +247,7 @@
               },
               {
                 "internalType": "bytes",
-                "name": "counterpartyPubKey",
+                "name": "counterparty",
                 "type": "bytes"
               },
               {
@@ -292,7 +292,7 @@
           },
           {
             "internalType": "bytes",
-            "name": "counterpartyPubKey",
+            "name": "counterparty",
             "type": "bytes"
           },
           {

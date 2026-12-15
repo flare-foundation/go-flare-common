@@ -9,7 +9,6 @@ import (
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/ethereum/go-ethereum/accounts/abi"
-	"github.com/ethereum/go-ethereum/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -217,8 +216,6 @@ func TestCheckParentsRefusesAnEnvelopeTheParentsContradict(t *testing.T) {
 func TestParentsOfAnEscrowInput(t *testing.T) {
 	e := sample()
 	terms := escrowTerms()
-	// The script is built from the counterparty key, so it must be a curve point: G.
-	terms.CounterpartyPubKey = common.FromHex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
 	e.SpentEscrows = []escrow.Terms{terms}
 	e.Inputs[1] = csp.Input{ValueSat: 70_000,
 		Chain: uint8(escrow.TimeoutChain), Index: escrow.TimeoutIndex, EscrowCreatePosition: 3}

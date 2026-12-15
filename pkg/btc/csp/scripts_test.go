@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/btcsuite/btcd/btcec/v2"
+	"github.com/btcsuite/btcd/btcutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -52,9 +53,9 @@ func TestInputScriptsOfEscrowInputs(t *testing.T) {
 		counterparty, err := btcec.NewPrivateKey()
 		require.NoError(t, err)
 		terms[j] = escrow.Terms{
-			PreimageHash:       escrow.PreimageHash([32]byte{byte(j + 1)}),
-			CounterpartyPubKey: counterparty.PubKey().SerializeCompressed(),
-			ExpiresAt:          1_800_000_000 + uint64(j),
+			PreimageHash: escrow.PreimageHash([32]byte{byte(j + 1)}),
+			Counterparty: btcutil.Hash160(counterparty.PubKey().SerializeCompressed()),
+			ExpiresAt:    1_800_000_000 + uint64(j),
 		}
 	}
 	e.SpentEscrows = terms

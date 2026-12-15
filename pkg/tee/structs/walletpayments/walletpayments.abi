@@ -110,7 +110,7 @@
           },
           {
             "internalType": "bytes",
-            "name": "counterpartyPubKey",
+            "name": "counterparty",
             "type": "bytes"
           }
         ],

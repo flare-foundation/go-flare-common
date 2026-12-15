@@ -7,6 +7,7 @@ import (
 
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcec/v2/ecdsa"
+	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
@@ -192,9 +193,9 @@ func TestEscrowInputSatisfiesTheScript(t *testing.T) {
 	counterparty, err := btcec.NewPrivateKey()
 	require.NoError(t, err)
 	terms := escrow.Terms{
-		PreimageHash:       escrow.PreimageHash([32]byte{0x42}),
-		CounterpartyPubKey: counterparty.PubKey().SerializeCompressed(),
-		ExpiresAt:          1_800_000_000,
+		PreimageHash: escrow.PreimageHash([32]byte{0x42}),
+		Counterparty: btcutil.Hash160(counterparty.PubKey().SerializeCompressed()),
+		ExpiresAt:    1_800_000_000,
 	}
 	script, err := escrow.ForWallet(w.parents, 0, w.k, terms, params)
 	require.NoError(t, err)

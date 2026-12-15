@@ -523,6 +523,11 @@
   },
   {
     "inputs": [],
+    "name": "PaymentAmountTooHigh",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "PaymentAmountTooLow",
     "type": "error"
   },
@@ -5290,7 +5295,7 @@
           },
           {
             "internalType": "bytes",
-            "name": "counterpartyPubKey",
+            "name": "counterparty",
             "type": "bytes"
           }
         ],
