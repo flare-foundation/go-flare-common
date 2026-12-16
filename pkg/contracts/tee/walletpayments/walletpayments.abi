@@ -76,6 +76,11 @@
   },
   {
     "inputs": [],
+    "name": "AttemptStillOpen",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "AttemptSuperseded",
     "type": "error"
   },
@@ -162,6 +167,27 @@
   {
     "inputs": [],
     "name": "Fdc2ProofPolicyNotSet",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "FeePoolAmountZero",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "available",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "required",
+        "type": "uint256"
+      }
+    ],
+    "name": "FeePoolInsufficient",
     "type": "error"
   },
   {
@@ -392,6 +418,11 @@
   },
   {
     "inputs": [],
+    "name": "MaxFeeNotExpected",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "MaxFeeTooLarge",
     "type": "error"
   },
@@ -492,6 +523,11 @@
   },
   {
     "inputs": [],
+    "name": "PaymentAmountTooHigh",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "PaymentAmountTooLow",
     "type": "error"
   },
@@ -503,11 +539,6 @@
   {
     "inputs": [],
     "name": "PaymentHashMismatch",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "PaymentNotSettled",
     "type": "error"
   },
   {
@@ -841,9 +872,9 @@
       {
         "components": [
           {
-            "internalType": "uint32",
+            "internalType": "uint16",
             "name": "batchDeadlineSeconds",
-            "type": "uint32"
+            "type": "uint16"
           },
           {
             "internalType": "uint8",
@@ -874,6 +905,11 @@
             "internalType": "uint8",
             "name": "anchorSpendDepth",
             "type": "uint8"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeCeilingSatPerKvB",
+            "type": "uint32"
           }
         ],
         "indexed": false,
@@ -998,12 +1034,6 @@
         "internalType": "uint64[]",
         "name": "nullifiedPaymentIds",
         "type": "uint64[]"
-      },
-      {
-        "indexed": false,
-        "internalType": "uint128",
-        "name": "maxFee",
-        "type": "uint128"
       }
     ],
     "name": "AttemptReplaced",
@@ -1248,9 +1278,9 @@
             "type": "uint16"
           },
           {
-            "internalType": "uint32",
+            "internalType": "uint16",
             "name": "batchDeadlineSeconds",
-            "type": "uint32"
+            "type": "uint16"
           },
           {
             "internalType": "uint8",
@@ -1303,9 +1333,9 @@
             "type": "uint16"
           },
           {
-            "internalType": "uint16",
+            "internalType": "uint8",
             "name": "feeEstimateTargetBlocks",
-            "type": "uint16"
+            "type": "uint8"
           },
           {
             "internalType": "uint16",
@@ -1316,6 +1346,11 @@
             "internalType": "uint16",
             "name": "feeRateMaxBIPS",
             "type": "uint16"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeCeilingSatPerKvB",
+            "type": "uint32"
           }
         ],
         "indexed": false,
@@ -1675,6 +1710,117 @@
     "anonymous": false,
     "inputs": [
       {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "walletId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "accountHash",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "balance",
+        "type": "uint256"
+      }
+    ],
+    "name": "FeePoolCredited",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "walletId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "accountHash",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint64",
+        "name": "sequencePosition",
+        "type": "uint64"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint32",
+        "name": "attempt",
+        "type": "uint32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "fee",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "debited",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "balance",
+        "type": "uint256"
+      }
+    ],
+    "name": "FeePoolDebited",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "walletId",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "accountHash",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "balance",
+        "type": "uint256"
+      }
+    ],
+    "name": "FeePoolWithdrawn",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
         "indexed": false,
         "internalType": "bytes32[]",
         "name": "sourceIds",
@@ -1803,12 +1949,6 @@
         "internalType": "uint64",
         "name": "emittedAt",
         "type": "uint64"
-      },
-      {
-        "indexed": false,
-        "internalType": "uint128",
-        "name": "maxFee",
-        "type": "uint128"
       }
     ],
     "name": "InstructionEmitted",
@@ -1997,37 +2137,6 @@
       },
       {
         "indexed": false,
-        "internalType": "uint128",
-        "name": "maxFee",
-        "type": "uint128"
-      }
-    ],
-    "name": "OperationFeeCapReplaced",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": true,
-        "internalType": "bytes32",
-        "name": "walletId",
-        "type": "bytes32"
-      },
-      {
-        "indexed": true,
-        "internalType": "bytes32",
-        "name": "accountHash",
-        "type": "bytes32"
-      },
-      {
-        "indexed": true,
-        "internalType": "uint64",
-        "name": "sequencePosition",
-        "type": "uint64"
-      },
-      {
-        "indexed": false,
         "internalType": "uint32",
         "name": "attempt",
         "type": "uint32"
@@ -2077,12 +2186,6 @@
       },
       {
         "indexed": false,
-        "internalType": "uint128",
-        "name": "maxFee",
-        "type": "uint128"
-      },
-      {
-        "indexed": false,
         "internalType": "bytes32",
         "name": "paymentReference",
         "type": "bytes32"
@@ -2103,9 +2206,9 @@
       {
         "components": [
           {
-            "internalType": "uint32",
+            "internalType": "uint16",
             "name": "batchDeadlineSeconds",
-            "type": "uint32"
+            "type": "uint16"
           },
           {
             "internalType": "uint8",
@@ -2136,6 +2239,11 @@
             "internalType": "uint8",
             "name": "anchorSpendDepth",
             "type": "uint8"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeCeilingSatPerKvB",
+            "type": "uint32"
           }
         ],
         "indexed": false,
@@ -2432,12 +2540,6 @@
         "internalType": "uint64[]",
         "name": "nullifiedPaymentIds",
         "type": "uint64[]"
-      },
-      {
-        "indexed": false,
-        "internalType": "uint128",
-        "name": "maxFee",
-        "type": "uint128"
       }
     ],
     "name": "ReissueEmitted",
@@ -3499,6 +3601,36 @@
     "type": "function"
   },
   {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      },
+      {
+        "internalType": "uint256",
+        "name": "_amount",
+        "type": "uint256"
+      }
+    ],
+    "name": "creditFeePool",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
     "inputs": [],
     "name": "custodianWalletManager",
     "outputs": [
@@ -3844,6 +3976,11 @@
                 "internalType": "uint64",
                 "name": "requestBlockNumber",
                 "type": "uint64"
+              },
+              {
+                "internalType": "uint128",
+                "name": "fee",
+                "type": "uint128"
               }
             ],
             "internalType": "struct ICspProposalCheck.ResponseBody",
@@ -4043,6 +4180,11 @@
                 "internalType": "uint64",
                 "name": "requestBlockNumber",
                 "type": "uint64"
+              },
+              {
+                "internalType": "uint128",
+                "name": "fee",
+                "type": "uint128"
               }
             ],
             "internalType": "struct ICspProposalCheck.ResponseBody",
@@ -4170,9 +4312,9 @@
       {
         "components": [
           {
-            "internalType": "uint32",
+            "internalType": "uint16",
             "name": "batchDeadlineSeconds",
-            "type": "uint32"
+            "type": "uint16"
           },
           {
             "internalType": "uint8",
@@ -4203,6 +4345,11 @@
             "internalType": "uint8",
             "name": "anchorSpendDepth",
             "type": "uint8"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeCeilingSatPerKvB",
+            "type": "uint32"
           }
         ],
         "internalType": "struct IBtcParams.BtcWalletParams",
@@ -4569,13 +4716,49 @@
           },
           {
             "internalType": "uint128",
-            "name": "maxFee",
+            "name": "fee",
             "type": "uint128"
           }
         ],
         "internalType": "struct ICspInstructions.Attempt[]",
         "name": "_attempts",
         "type": "tuple[]"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      },
+      {
+        "internalType": "uint64",
+        "name": "_sequencePosition",
+        "type": "uint64"
+      }
+    ],
+    "name": "getAuthorisedFee",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "_authorisedFee",
+        "type": "uint256"
       }
     ],
     "stateMutability": "view",
@@ -4716,7 +4899,7 @@
           },
           {
             "internalType": "uint128",
-            "name": "maxFee",
+            "name": "fee",
             "type": "uint128"
           }
         ],
@@ -4824,9 +5007,9 @@
             "type": "uint16"
           },
           {
-            "internalType": "uint32",
+            "internalType": "uint16",
             "name": "batchDeadlineSeconds",
-            "type": "uint32"
+            "type": "uint16"
           },
           {
             "internalType": "uint8",
@@ -4879,9 +5062,9 @@
             "type": "uint16"
           },
           {
-            "internalType": "uint16",
+            "internalType": "uint8",
             "name": "feeEstimateTargetBlocks",
-            "type": "uint16"
+            "type": "uint8"
           },
           {
             "internalType": "uint16",
@@ -4892,6 +5075,11 @@
             "internalType": "uint16",
             "name": "feeRateMaxBIPS",
             "type": "uint16"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeCeilingSatPerKvB",
+            "type": "uint32"
           }
         ],
         "internalType": "struct IBtcParams.BtcConsensusParams",
@@ -5017,7 +5205,7 @@
           },
           {
             "internalType": "uint128",
-            "name": "maxFee",
+            "name": "fee",
             "type": "uint128"
           }
         ],
@@ -5051,6 +5239,11 @@
         "internalType": "uint64",
         "name": "_nonce",
         "type": "uint64"
+      },
+      {
+        "internalType": "uint256",
+        "name": "_feeLimit",
+        "type": "uint256"
       }
     ],
     "stateMutability": "view",
@@ -5102,7 +5295,7 @@
           },
           {
             "internalType": "bytes",
-            "name": "counterpartyPubKey",
+            "name": "counterparty",
             "type": "bytes"
           }
         ],
@@ -5294,7 +5487,7 @@
               },
               {
                 "internalType": "uint128",
-                "name": "maxFee",
+                "name": "fee",
                 "type": "uint128"
               }
             ],
@@ -5423,9 +5616,14 @@
             "type": "uint64"
           },
           {
-            "internalType": "uint256",
+            "internalType": "uint128",
+            "name": "fee",
+            "type": "uint128"
+          },
+          {
+            "internalType": "uint128",
             "name": "score",
-            "type": "uint256"
+            "type": "uint128"
           }
         ],
         "internalType": "struct ICspProposals.Leader",
@@ -5508,9 +5706,9 @@
             "type": "uint16"
           },
           {
-            "internalType": "uint32",
+            "internalType": "uint16",
             "name": "batchDeadlineSeconds",
-            "type": "uint32"
+            "type": "uint16"
           },
           {
             "internalType": "uint8",
@@ -5563,9 +5761,9 @@
             "type": "uint16"
           },
           {
-            "internalType": "uint16",
+            "internalType": "uint8",
             "name": "feeEstimateTargetBlocks",
-            "type": "uint16"
+            "type": "uint8"
           },
           {
             "internalType": "uint16",
@@ -5576,6 +5774,11 @@
             "internalType": "uint16",
             "name": "feeRateMaxBIPS",
             "type": "uint16"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeCeilingSatPerKvB",
+            "type": "uint32"
           }
         ],
         "internalType": "struct IBtcParams.BtcConsensusParams",
@@ -6032,6 +6235,42 @@
   {
     "inputs": [
       {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      }
+    ],
+    "name": "getFeePool",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "_balance",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "_reserved",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
         "internalType": "bytes32",
         "name": "_sourceId",
         "type": "bytes32"
@@ -6352,9 +6591,14 @@
             "type": "uint64"
           },
           {
-            "internalType": "uint256",
+            "internalType": "uint128",
+            "name": "fee",
+            "type": "uint128"
+          },
+          {
+            "internalType": "uint128",
             "name": "score",
-            "type": "uint256"
+            "type": "uint128"
           }
         ],
         "internalType": "struct ICspProposals.Leader",
@@ -6821,11 +7065,6 @@
             "type": "uint128"
           },
           {
-            "internalType": "uint128",
-            "name": "maxFee",
-            "type": "uint128"
-          },
-          {
             "internalType": "bytes32",
             "name": "paymentReference",
             "type": "bytes32"
@@ -6900,9 +7139,9 @@
       {
         "components": [
           {
-            "internalType": "uint32",
+            "internalType": "uint16",
             "name": "batchDeadlineSeconds",
-            "type": "uint32"
+            "type": "uint16"
           },
           {
             "internalType": "uint8",
@@ -6933,6 +7172,11 @@
             "internalType": "uint8",
             "name": "anchorSpendDepth",
             "type": "uint8"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeCeilingSatPerKvB",
+            "type": "uint32"
           }
         ],
         "internalType": "struct IBtcParams.BtcWalletParams",
@@ -7062,11 +7306,6 @@
             "type": "uint128"
           },
           {
-            "internalType": "uint128",
-            "name": "maxFee",
-            "type": "uint128"
-          },
-          {
             "internalType": "bytes32",
             "name": "paymentReference",
             "type": "bytes32"
@@ -7127,11 +7366,6 @@
           {
             "internalType": "uint128",
             "name": "amount",
-            "type": "uint128"
-          },
-          {
-            "internalType": "uint128",
-            "name": "maxFee",
             "type": "uint128"
           },
           {
@@ -7787,11 +8021,6 @@
             "type": "uint256"
           },
           {
-            "internalType": "uint256",
-            "name": "maxFee",
-            "type": "uint256"
-          },
-          {
             "internalType": "bytes32",
             "name": "paymentReference",
             "type": "bytes32"
@@ -7800,6 +8029,11 @@
         "internalType": "struct PaymentInstruction",
         "name": "_paymentInstruction",
         "type": "tuple"
+      },
+      {
+        "internalType": "uint256",
+        "name": "_maxFee",
+        "type": "uint256"
       },
       {
         "internalType": "address",
@@ -8097,11 +8331,6 @@
             "type": "uint256"
           },
           {
-            "internalType": "uint256",
-            "name": "maxFee",
-            "type": "uint256"
-          },
-          {
             "internalType": "bytes32",
             "name": "paymentReference",
             "type": "bytes32"
@@ -8371,11 +8600,6 @@
             "type": "uint256"
           },
           {
-            "internalType": "uint256",
-            "name": "maxFee",
-            "type": "uint256"
-          },
-          {
             "internalType": "bytes32",
             "name": "paymentReference",
             "type": "bytes32"
@@ -8466,9 +8690,9 @@
       {
         "components": [
           {
-            "internalType": "uint32",
+            "internalType": "uint16",
             "name": "batchDeadlineSeconds",
-            "type": "uint32"
+            "type": "uint16"
           },
           {
             "internalType": "uint8",
@@ -8499,6 +8723,11 @@
             "internalType": "uint8",
             "name": "anchorSpendDepth",
             "type": "uint8"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeCeilingSatPerKvB",
+            "type": "uint32"
           }
         ],
         "internalType": "struct IBtcParams.BtcWalletParams",
@@ -8608,9 +8837,9 @@
             "type": "uint16"
           },
           {
-            "internalType": "uint32",
+            "internalType": "uint16",
             "name": "batchDeadlineSeconds",
-            "type": "uint32"
+            "type": "uint16"
           },
           {
             "internalType": "uint8",
@@ -8663,9 +8892,9 @@
             "type": "uint16"
           },
           {
-            "internalType": "uint16",
+            "internalType": "uint8",
             "name": "feeEstimateTargetBlocks",
-            "type": "uint16"
+            "type": "uint8"
           },
           {
             "internalType": "uint16",
@@ -8676,6 +8905,11 @@
             "internalType": "uint16",
             "name": "feeRateMaxBIPS",
             "type": "uint16"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeCeilingSatPerKvB",
+            "type": "uint32"
           }
         ],
         "internalType": "struct IBtcParams.BtcConsensusParams",
@@ -8818,9 +9052,9 @@
       {
         "components": [
           {
-            "internalType": "uint32",
+            "internalType": "uint16",
             "name": "batchDeadlineSeconds",
-            "type": "uint32"
+            "type": "uint16"
           },
           {
             "internalType": "uint8",
@@ -8851,6 +9085,11 @@
             "internalType": "uint8",
             "name": "anchorSpendDepth",
             "type": "uint8"
+          },
+          {
+            "internalType": "uint32",
+            "name": "feeCeilingSatPerKvB",
+            "type": "uint32"
           }
         ],
         "internalType": "struct IBtcParams.BtcWalletParams",
@@ -9257,6 +9496,36 @@
         "type": "bool"
       }
     ],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      },
+      {
+        "internalType": "uint256",
+        "name": "_amount",
+        "type": "uint256"
+      }
+    ],
+    "name": "withdrawFeePool",
+    "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
   }

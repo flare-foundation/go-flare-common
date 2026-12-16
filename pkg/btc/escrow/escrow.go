@@ -21,7 +21,8 @@ import (
 // amount, which the transaction carries.
 //
 //   - PreimageHash is SHA256 of the 32-byte preimage that opens the hash path.
-//   - CounterpartyPubKey is the compressed key that signs on the hash path.
+//   - Counterparty is the HASH160 of the key that signs on the hash path; the
+//     spender reveals the key in the witness.
 //   - ExpiresAt is the UNIX timestamp from which the timeout path is open, the
 //     script's CHECKLOCKTIMEVERIFY operand.
 //
@@ -31,7 +32,7 @@ type Terms = tee.TeeStructsBtcEscrow
 
 // IsZero reports whether t names no escrow.
 func IsZero(t Terms) bool {
-	return t.PreimageHash == [32]byte{} && len(t.CounterpartyPubKey) == 0 && t.ExpiresAt == 0
+	return t.PreimageHash == [32]byte{} && len(t.Counterparty) == 0 && t.ExpiresAt == 0
 }
 
 // TimeoutChain and TimeoutIndex are the derivation coordinates of the timeout

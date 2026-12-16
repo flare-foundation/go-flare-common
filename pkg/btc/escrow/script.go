@@ -18,21 +18,26 @@ import (
 // operands as block heights (BIP-65).
 const minExpiresAt = 500_000_000
 
-// maxExpiresAt is the largest ExpiresAt, the largest 32-bit nLockTime
-// (2106-02-07). The CHECKLOCKTIMEVERIFY operand is pushed as four bytes up to
+// maxExpiresAt is the exclusive upper bound on ExpiresAt: the contract rejects
+// type(uint32).max itself (2106-02-07), since no 32-bit nLockTime could reach a
+// later timeout. CHECKLOCKTIMEVERIFY pushes the operand as four bytes up to
 // 0x7FFFFFFF and as five from 0x80000000.
 const maxExpiresAt = math.MaxUint32
 
 // compressedKeyLen is the length of a compressed secp256k1 public key.
 const compressedKeyLen = 33
 
+// hash160Len is the length of a HASH160 (RIPEMD-160 of SHA-256), Counterparty's form.
+const hash160Len = 20
+
 // Script builds the escrow's witness script from the terms and the timeout
 // path's k-of-n keys. The keys must be compressed and distinct, and are placed
-// in the order given (ForWallet gives them in BIP-67 order):
+// in the order given (ForWallet gives them in BIP-67 order). Counterparty is the
+// HASH160 of the hash path's key, which the spender reveals:
 //
 //	OP_IF
 //	    OP_SIZE 32 OP_EQUALVERIFY OP_SHA256 <PreimageHash> OP_EQUALVERIFY
-//	    <CounterpartyPubKey> OP_CHECKSIG
+//	    OP_DUP OP_HASH160 <Counterparty> OP_EQUALVERIFY OP_CHECKSIG
 //	OP_ELSE
 //	    <ExpiresAt> OP_CHECKLOCKTIMEVERIFY OP_VERIFY
 //	    <k> <keys...> <n> OP_CHECKMULTISIG
@@ -40,7 +45,7 @@ const compressedKeyLen = 33
 //
 // This is the miniscript (BIP-379)
 //
-//	or_i(and_v(v:sha256(H),pk(counterparty)),and_v(v:after(T),multi(k,keys...)))
+//	or_i(and_v(v:sha256(H),pkh(counterparty)),and_v(v:after(T),multi(k,keys...)))
 func Script(t Terms, keys [][]byte, threshold int) ([]byte, error) {
 	if threshold < 1 || threshold > len(keys) {
 		return nil, fmt.Errorf("threshold %d is not a k of %d", threshold, len(keys))
@@ -51,11 +56,14 @@ func Script(t Terms, keys [][]byte, threshold int) ([]byte, error) {
 	if t.ExpiresAt < minExpiresAt {
 		return nil, fmt.Errorf("expiry %d is a block height, not a UNIX time (at least %d)", t.ExpiresAt, minExpiresAt)
 	}
-	if t.ExpiresAt > maxExpiresAt {
-		return nil, fmt.Errorf("expiry %d exceeds the largest lock time %d", t.ExpiresAt, uint64(maxExpiresAt))
+	if t.ExpiresAt >= maxExpiresAt {
+		return nil, fmt.Errorf("expiry %d is not below the largest lock time %d", t.ExpiresAt, uint64(maxExpiresAt))
 	}
-	if err := checkKey(t.CounterpartyPubKey); err != nil {
-		return nil, fmt.Errorf("counterparty key: %w", err)
+	if len(t.Counterparty) != hash160Len {
+		return nil, fmt.Errorf("counterparty is %d bytes, want a %d-byte HASH160", len(t.Counterparty), hash160Len)
+	}
+	if [hash160Len]byte(t.Counterparty) == ([hash160Len]byte{}) {
+		return nil, errors.New("counterparty is the zero HASH160, which no escrow names")
 	}
 	for i, key := range keys {
 		if err := checkKey(key); err != nil {
@@ -70,11 +78,11 @@ func Script(t Terms, keys [][]byte, threshold int) ([]byte, error) {
 
 	b := txscript.NewScriptBuilder()
 
-	// The hash path: and_v(v:sha256(H), pk(counterparty)).
+	// The hash path: and_v(v:sha256(H), pkh(counterparty)).
 	b.AddOp(txscript.OP_IF)
 	b.AddOp(txscript.OP_SIZE).AddInt64(32).AddOp(txscript.OP_EQUALVERIFY)
 	b.AddOp(txscript.OP_SHA256).AddData(t.PreimageHash[:]).AddOp(txscript.OP_EQUALVERIFY)
-	b.AddData(t.CounterpartyPubKey).AddOp(txscript.OP_CHECKSIG)
+	b.AddOp(txscript.OP_DUP).AddOp(txscript.OP_HASH160).AddData(t.Counterparty).AddOp(txscript.OP_EQUALVERIFY).AddOp(txscript.OP_CHECKSIG)
 
 	// The timeout path: and_v(v:after(T), multi(k, keys...)).
 	b.AddOp(txscript.OP_ELSE)
@@ -103,10 +111,11 @@ func PreimageHash(preimage [32]byte) [32]byte {
 }
 
 // HashPathWitness returns the witness that spends the escrow through its hash
-// path: the counterparty's signature, the preimage, the OP_IF selector 0x01
-// and the witness script. sig is DER with the sighash type appended.
-func HashPathWitness(sig []byte, preimage [32]byte, witnessScript []byte) wire.TxWitness {
-	return wire.TxWitness{sig, preimage[:], {0x01}, witnessScript}
+// path: the counterparty's signature and compressed public key (whose HASH160 is
+// Counterparty), the preimage, the OP_IF selector 0x01 and the witness script.
+// sig is DER with the sighash type appended.
+func HashPathWitness(sig, pubKey []byte, preimage [32]byte, witnessScript []byte) wire.TxWitness {
+	return wire.TxWitness{sig, pubKey, preimage[:], {0x01}, witnessScript}
 }
 
 // TimeoutPathWitness returns the witness that spends the escrow through its

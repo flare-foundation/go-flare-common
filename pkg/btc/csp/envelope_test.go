@@ -174,15 +174,15 @@ func TestEveryFieldChangesTheHash(t *testing.T) {
 		"input.escrowCreatePosition":    {setup: withEscrowInput, mutate: func(e *csp.Envelope) { e.Inputs[1].EscrowCreatePosition = 4 }},
 		"input.count":                   {mutate: func(e *csp.Envelope) { e.Inputs = e.Inputs[:1] }},
 		"escrow.preimageHash":           {setup: withEscrow, mutate: func(e *csp.Envelope) { e.Escrow.PreimageHash[0] ^= 0xff }},
-		"escrow.counterpartyPubKey": {setup: withEscrow, mutate: func(e *csp.Envelope) {
-			e.Escrow.CounterpartyPubKey = append([]byte{0x03}, e.Escrow.CounterpartyPubKey[1:]...)
+		"escrow.counterparty": {setup: withEscrow, mutate: func(e *csp.Envelope) {
+			e.Escrow.Counterparty = append([]byte{0x03}, e.Escrow.Counterparty[1:]...)
 		}},
 		"escrow.expiresAt": {setup: withEscrow, mutate: func(e *csp.Envelope) { e.Escrow.ExpiresAt++ }},
 		"spentEscrows.preimageHash": {setup: withEscrowInput, mutate: func(e *csp.Envelope) {
 			e.SpentEscrows[0].PreimageHash[0] ^= 0xff
 		}},
-		"spentEscrows.counterpartyPubKey": {setup: withEscrowInput, mutate: func(e *csp.Envelope) {
-			e.SpentEscrows[0].CounterpartyPubKey = append([]byte{0x03}, e.SpentEscrows[0].CounterpartyPubKey[1:]...)
+		"spentEscrows.counterparty": {setup: withEscrowInput, mutate: func(e *csp.Envelope) {
+			e.SpentEscrows[0].Counterparty = append([]byte{0x03}, e.SpentEscrows[0].Counterparty[1:]...)
 		}},
 		"spentEscrows.expiresAt": {setup: withEscrowInput, mutate: func(e *csp.Envelope) { e.SpentEscrows[0].ExpiresAt++ }},
 	}
@@ -321,13 +321,22 @@ func TestValidateRejectsUnusableEnvelopes(t *testing.T) {
 			e.Inputs = append(e.Inputs, csp.Input{ValueSat: 1_000, Chain: 1, Index: 0, EscrowCreatePosition: 3})
 			e.RawUnsignedTx = unsignedTx(len(e.Inputs))
 		},
-		"short counterparty key": func(e *csp.Envelope) {
+		"short counterparty": func(e *csp.Envelope) {
 			e.Escrow = escrowTerms()
-			e.Escrow.CounterpartyPubKey = e.Escrow.CounterpartyPubKey[:32]
+			e.Escrow.Counterparty = e.Escrow.Counterparty[:19]
 		},
-		"short spent counterparty key": func(e *csp.Envelope) {
+		"short spent counterparty": func(e *csp.Envelope) {
 			e.SpentEscrows = []escrow.Terms{escrowTerms()}
-			e.SpentEscrows[0].CounterpartyPubKey = e.SpentEscrows[0].CounterpartyPubKey[:32]
+			e.SpentEscrows[0].Counterparty = e.SpentEscrows[0].Counterparty[:19]
+			e.Inputs[1] = csp.Input{ValueSat: 1_000, Chain: 1, Index: 0, EscrowCreatePosition: 3}
+		},
+		"zero counterparty": func(e *csp.Envelope) {
+			e.Escrow = escrowTerms()
+			e.Escrow.Counterparty = make([]byte, 20)
+		},
+		"zero spent counterparty": func(e *csp.Envelope) {
+			e.SpentEscrows = []escrow.Terms{escrowTerms()}
+			e.SpentEscrows[0].Counterparty = make([]byte, 20)
 			e.Inputs[1] = csp.Input{ValueSat: 1_000, Chain: 1, Index: 0, EscrowCreatePosition: 3}
 		},
 
@@ -363,13 +372,13 @@ func TestValidateRejectsUnusableEnvelopes(t *testing.T) {
 	}
 }
 
-// escrowTerms returns escrow terms that pass Validate. The counterparty key is 33 bytes of fixed
-// data, not necessarily a curve point.
+// escrowTerms returns escrow terms that pass Validate. The counterparty is a non-zero 20-byte
+// HASH160 of fixed data.
 func escrowTerms() escrow.Terms {
 	return escrow.Terms{
-		PreimageHash:       [32]byte{0x33},
-		CounterpartyPubKey: append([]byte{0x02}, bytes.Repeat([]byte{0xcc}, 32)...),
-		ExpiresAt:          1_900_000_000,
+		PreimageHash: [32]byte{0x33},
+		Counterparty: bytes.Repeat([]byte{0xcc}, 20),
+		ExpiresAt:    1_900_000_000,
 	}
 }
 
@@ -377,9 +386,9 @@ func escrowTerms() escrow.Terms {
 // field.
 func spentEscrowTerms() escrow.Terms {
 	return escrow.Terms{
-		PreimageHash:       [32]byte{0x66},
-		CounterpartyPubKey: append([]byte{0x03}, bytes.Repeat([]byte{0xdd}, 32)...),
-		ExpiresAt:          1_800_000_123,
+		PreimageHash: [32]byte{0x66},
+		Counterparty: bytes.Repeat([]byte{0xdd}, 20),
+		ExpiresAt:    1_800_000_123,
 	}
 }
 
@@ -611,8 +620,8 @@ func TestRoundTripIsExact(t *testing.T) {
 // hash, `cast keccak` over abi.encode(CSP_PROPOSAL, 31337, keccak256(encoding)).
 const (
 	layoutVectorFile        = "testdata/envelope_layout.hex"
-	layoutVectorKeccak      = "0xab4786377d0aafa3bfda83d25f08763bdc11aa7410eb43bfd6012da0b0b4f74c"
-	layoutVectorProposalHex = "0x377d432f8a8f6ff4894ab3b1ecbd67d8e51c175d0f11e7baafd088ba53b2ebb4"
+	layoutVectorKeccak      = "0xaa5115e00f498d0e0d1b8752d0b46b5f4b7acf9e3f785058f283b6837874e6c0"
+	layoutVectorProposalHex = "0xf865e1fd09c104cf1c0d835b5f7bc9fbf78869cdfa04edd97b688d3f23765aa7"
 )
 
 // TestEnvelopeLayout checks each head word of layoutFixture's encoding in Envelope's field order,
@@ -681,9 +690,9 @@ func TestEnvelopeLayout(t *testing.T) {
 			off := tail(t, i)
 			assert.Equal(t, e.Escrow.PreimageHash[:], at(t, off), "escrow.preimageHash")
 			assert.Equal(t, word(e.Escrow.ExpiresAt), at(t, off+2*32), "escrow.expiresAt")
-			// counterpartyPubKey's offset, relative to the escrow tuple, points
+			// counterparty's offset, relative to the escrow tuple, points
 			// past its three head words.
-			assert.Equal(t, word(3*32), at(t, off+32), "escrow.counterpartyPubKey offset")
+			assert.Equal(t, word(3*32), at(t, off+32), "escrow.counterparty offset")
 		}},
 		{"spentEscrows", func(t *testing.T, _ []byte, i int) {
 			t.Helper()
@@ -846,7 +855,7 @@ func v3Argument(t *testing.T) abi.Arguments {
 		{Name: "proposerAddress", Type: "address"},
 		{Name: "escrow", Type: "tuple", Components: []abi.ArgumentMarshaling{
 			{Name: "preimageHash", Type: "bytes32"},
-			{Name: "counterpartyPubKey", Type: "bytes"},
+			{Name: "counterparty", Type: "bytes"},
 			{Name: "expiresAt", Type: "uint64"},
 		}},
 		{Name: "publicKeys", Type: "bytes[]"},

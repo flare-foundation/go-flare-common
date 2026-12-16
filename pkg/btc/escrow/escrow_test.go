@@ -8,6 +8,7 @@ import (
 
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcec/v2/ecdsa"
+	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
@@ -39,6 +40,11 @@ func fakePubKey(seed byte) []byte {
 	return fakeKey(seed).PubKey().SerializeCompressed()
 }
 
+// fakeCounterparty returns the HASH160 of fakeKey(seed)'s public key, the form Counterparty takes.
+func fakeCounterparty(seed byte) []byte {
+	return btcutil.Hash160(fakePubKey(seed))
+}
+
 // parentXpubs returns n serialized wallet-level xpubs at m/87'/1' (regtest's
 // coin type), the form ForWallet takes.
 func parentXpubs(t *testing.T, n int) [][]byte {
@@ -64,18 +70,18 @@ func parentXpubs(t *testing.T, n int) [][]byte {
 // sampleTerms returns a valid set of terms.
 func sampleTerms() escrow.Terms {
 	return escrow.Terms{
-		PreimageHash:       escrow.PreimageHash([32]byte{0xAB}),
-		CounterpartyPubKey: fakePubKey(0xC0),
-		ExpiresAt:          1_800_000_000,
+		PreimageHash: escrow.PreimageHash([32]byte{0xAB}),
+		Counterparty: fakeCounterparty(0xC0),
+		ExpiresAt:    1_800_000_000,
 	}
 }
 
 func TestIsZero(t *testing.T) {
 	assert.True(t, escrow.IsZero(escrow.Terms{}))
-	assert.True(t, escrow.IsZero(escrow.Terms{CounterpartyPubKey: []byte{}}))
+	assert.True(t, escrow.IsZero(escrow.Terms{Counterparty: []byte{}}))
 	assert.False(t, escrow.IsZero(sampleTerms()))
 	assert.False(t, escrow.IsZero(escrow.Terms{PreimageHash: [32]byte{1}}))
-	assert.False(t, escrow.IsZero(escrow.Terms{CounterpartyPubKey: []byte{0x02}}))
+	assert.False(t, escrow.IsZero(escrow.Terms{Counterparty: []byte{0x02}}))
 	assert.False(t, escrow.IsZero(escrow.Terms{ExpiresAt: 1}))
 }
 
@@ -150,9 +156,9 @@ func newFixture(t *testing.T) fixture {
 	t.Helper()
 	f := fixture{preimage: [32]byte{0x5e, 0xc2, 0xe7}, counterparty: fakeKey(0xC0)}
 	f.terms = escrow.Terms{
-		PreimageHash:       escrow.PreimageHash(f.preimage),
-		CounterpartyPubKey: f.counterparty.PubKey().SerializeCompressed(),
-		ExpiresAt:          1_800_000_000,
+		PreimageHash: escrow.PreimageHash(f.preimage),
+		Counterparty: btcutil.Hash160(f.counterparty.PubKey().SerializeCompressed()),
+		ExpiresAt:    1_800_000_000,
 	}
 	f.signers = []*btcec.PrivateKey{fakeKey(0x10), fakeKey(0x20), fakeKey(0x30)}
 	slices.SortFunc(f.signers, func(a, b *btcec.PrivateKey) int {
@@ -220,22 +226,26 @@ func requireScriptError(t *testing.T, err error, code txscript.ErrorCode) {
 func TestHashPathSpends(t *testing.T) {
 	f := newFixture(t)
 	tx, prevouts, sighash := f.spend(t, 0)
-	tx.TxIn[0].Witness = escrow.HashPathWitness(sign(f.counterparty, sighash), f.preimage, f.script)
+	pub := f.counterparty.PubKey().SerializeCompressed()
+	tx.TxIn[0].Witness = escrow.HashPathWitness(sign(f.counterparty, sighash), pub, f.preimage, f.script)
 	require.NoError(t, execute(tx, prevouts))
 }
 
 func TestHashPathNeedsThePreimage(t *testing.T) {
 	f := newFixture(t)
 	tx, prevouts, sighash := f.spend(t, 0)
-	tx.TxIn[0].Witness = escrow.HashPathWitness(sign(f.counterparty, sighash), [32]byte{0x01}, f.script)
+	pub := f.counterparty.PubKey().SerializeCompressed()
+	tx.TxIn[0].Witness = escrow.HashPathWitness(sign(f.counterparty, sighash), pub, [32]byte{0x01}, f.script)
 	requireScriptError(t, execute(tx, prevouts), txscript.ErrEqualVerify)
 }
 
 func TestHashPathNeedsTheCounterparty(t *testing.T) {
 	f := newFixture(t)
 	tx, prevouts, sighash := f.spend(t, 0)
-	tx.TxIn[0].Witness = escrow.HashPathWitness(sign(f.signers[0], sighash), f.preimage, f.script)
-	requireScriptError(t, execute(tx, prevouts), txscript.ErrNullFail)
+	// A signer reveals its own key, whose HASH160 is not the counterparty's.
+	pub := f.signers[0].PubKey().SerializeCompressed()
+	tx.TxIn[0].Witness = escrow.HashPathWitness(sign(f.signers[0], sighash), pub, f.preimage, f.script)
+	requireScriptError(t, execute(tx, prevouts), txscript.ErrEqualVerify)
 }
 
 func TestTimeoutPathSpends(t *testing.T) {
@@ -270,7 +280,7 @@ func TestTimeoutPathNeedsKeyOrder(t *testing.T) {
 // does not end in the escrow's script.
 func TestPathOf(t *testing.T) {
 	script := []byte{0x63, 0x01, 0x02, 0x68}
-	path, err := escrow.PathOf(escrow.HashPathWitness([]byte{0x30}, [32]byte{0x01}, script), script)
+	path, err := escrow.PathOf(escrow.HashPathWitness([]byte{0x30}, []byte{0x02}, [32]byte{0x01}, script), script)
 	require.NoError(t, err)
 	require.Equal(t, escrow.HashPath, path)
 	path, err = escrow.PathOf(escrow.TimeoutPathWitness([][]byte{{0x30}, {0x31}}, script), script)

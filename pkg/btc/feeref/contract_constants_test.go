@@ -18,7 +18,6 @@ func TestContractConstants(t *testing.T) {
 		{"MAX_BIPS", BIPS},
 		{"MAX_FEE_REFERENCE_BLOCKS", MaxFeeReferenceWindowBlocks},
 		{"MAX_BLOCK_REFERENCE_AGE_BLOCKS", MaxBlockReferenceAgeBlocks},
-		{"MAX_FEE_ESTIMATE_TARGET_BLOCKS", MaxFeeEstimateTargetBlocks},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -89,14 +89,15 @@ func TestRangeVectors(t *testing.T) {
 		MinBIPS  uint16 `json:"minBIPS"`
 		MaxBIPS  uint16 `json:"maxBIPS"`
 		Estimate uint64 `json:"estimate"`
+		Ceiling  uint64 `json:"ceiling"`
 		Bottom   uint64 `json:"bottom"`
 		Top      uint64 `json:"top"`
 	}
 	for _, v := range loadVectors[vector](t, "range.json") {
 		t.Run(v.Name, func(t *testing.T) {
 			assert.Equal(t, v.Bottom, Bottom(v.R, v.MinBIPS))
-			assert.Equal(t, v.Top, Top(v.R, v.MaxBIPS, v.Estimate))
-			in := func(rate uint64) bool { return InRange(rate, v.R, v.MinBIPS, v.MaxBIPS, v.Estimate) }
+			assert.Equal(t, v.Top, Top(v.R, v.MaxBIPS, v.Estimate, v.Ceiling))
+			in := func(rate uint64) bool { return InRange(rate, v.R, v.MinBIPS, v.MaxBIPS, v.Estimate, v.Ceiling) }
 			assert.True(t, in(v.Bottom), "bottom is in the range")
 			assert.True(t, in(v.Top), "top is in the range")
 			assert.False(t, in(v.Top+1), "above the top is out of the range")
@@ -104,6 +105,17 @@ func TestRangeVectors(t *testing.T) {
 				assert.False(t, in(v.Bottom-1), "below the bottom is out of the range")
 			}
 		})
+	}
+}
+
+// TestRangeCeilingBelowBottom checks that a ceiling below the bottom empties the range: Top is the
+// ceiling, under the bottom, and InRange refuses every rate.
+func TestRangeCeilingBelowBottom(t *testing.T) {
+	const r, minBIPS, maxBIPS, estimate, ceiling = 10000, 2500, 40000, 0, 2000
+	assert.Equal(t, uint64(2500), Bottom(r, minBIPS))
+	assert.Equal(t, uint64(ceiling), Top(r, maxBIPS, estimate, ceiling), "the ceiling is the top")
+	for _, rate := range []uint64{0, 2000, 2500, 40000} {
+		assert.False(t, InRange(rate, r, minBIPS, maxBIPS, estimate, ceiling), "rate %d", rate)
 	}
 }
 
