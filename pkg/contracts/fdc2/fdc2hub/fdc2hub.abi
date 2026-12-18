@@ -419,7 +419,7 @@
     "name": "flareTeeManager",
     "outputs": [
       {
-        "internalType": "contract IIFlareTeeManager",
+        "internalType": "address",
         "name": "",
         "type": "address"
       }

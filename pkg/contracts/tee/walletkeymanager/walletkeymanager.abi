@@ -553,6 +553,11 @@
         "internalType": "uint64",
         "name": "_keyId",
         "type": "uint64"
+      },
+      {
+        "internalType": "address[]",
+        "name": "_teeIds",
+        "type": "address[]"
       }
     ],
     "name": "cleanUpTeeIds",

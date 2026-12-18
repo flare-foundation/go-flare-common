@@ -207,6 +207,11 @@
     "type": "error"
   },
   {
+    "inputs": [],
+    "name": "FeeScheduleFullCapNotReached",
+    "type": "error"
+  },
+  {
     "inputs": [
       {
         "internalType": "bytes32",
@@ -519,6 +524,11 @@
   {
     "inputs": [],
     "name": "OverrideAlreadyPending",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "OwnerNotAllowed",
     "type": "error"
   },
   {
