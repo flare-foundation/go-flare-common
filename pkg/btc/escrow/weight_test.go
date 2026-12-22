@@ -28,6 +28,8 @@ func TestTimeoutPathExtraWeight(t *testing.T) {
 		}
 		plainWitness := append(append(wire.TxWitness{nil}, sigs...), plain)
 
+		extra, err := escrow.TimeoutPathExtraWeight(k, n)
+		require.NoError(t, err)
 		for _, c := range []struct {
 			expiresAt uint64
 			short     int64
@@ -40,7 +42,14 @@ func TestTimeoutPathExtraWeight(t *testing.T) {
 			script, err := escrow.Script(terms, keys, k)
 			require.NoError(t, err)
 			diff := int64(escrow.TimeoutPathWitness(sigs, script).SerializeSize() - plainWitness.SerializeSize())
-			assert.Equal(t, escrow.TimeoutPathExtraWeight(k, n)-c.short, diff, "%d-of-%d, expiry %d", k, n, c.expiresAt)
+			assert.Equal(t, extra-c.short, diff, "%d-of-%d, expiry %d", k, n, c.expiresAt)
 		}
+	}
+}
+
+func TestTimeoutPathExtraWeightRefusesAnInvalidSignerSet(t *testing.T) {
+	for _, kn := range [][2]int{{0, 3}, {-1, 3}, {4, 3}, {1, -1}, {2, 21}} {
+		_, err := escrow.TimeoutPathExtraWeight(kn[0], kn[1])
+		assert.Error(t, err, "%d-of-%d", kn[0], kn[1])
 	}
 }

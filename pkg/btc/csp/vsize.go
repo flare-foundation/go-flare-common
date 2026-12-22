@@ -13,7 +13,8 @@ const baseWeight = 42
 // InputWeight returns the weight of one input spending the wallet's k-of-n P2WSH script at its
 // witness maximum: 171 + 73k + 34n weight units, every signature item at 73 bytes (a 72-byte low-S
 // signature with its sighash byte, the largest relay policy admits, and its length byte), a one-byte
-// script length and one-byte k and n pushes. From eight keys the script's length takes three bytes,
+// script length and one-byte k and n pushes. The parts sum to 170 + 73k + 34n; the one weight unit
+// more is kept, since every verifier judges by this figure. From eight keys the script's length takes three bytes,
 // and k or n above 16 a second push byte, which it does not count. JudgedVSize counts an escrow
 // input at the same weight.
 func InputWeight(k, n int) int64 { return int64(171 + 73*k + 34*n) }

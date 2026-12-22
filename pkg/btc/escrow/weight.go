@@ -1,6 +1,8 @@
 package escrow
 
 import (
+	"fmt"
+
 	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 
@@ -18,22 +20,24 @@ const scriptExtraMax = 65 + 1 + 8 + 1
 // path (TimeoutPathWitness) weighs at most beyond a k-of-n P2WSH input of the same keys with the
 // same signatures: the longer witness script, its length prefix where it grows, and the empty
 // OP_IF selector. It depends only on the number of keys n and threshold k, and is exact for an
-// ExpiresAt from 0x80000000, one byte above it below that.
-func TimeoutPathExtraWeight(k, n int) int64 {
+// ExpiresAt from 0x80000000, one byte above it below that. It returns an error unless
+// 1 <= k <= n <= txscript.MaxPubKeysPerMultiSig.
+func TimeoutPathExtraWeight(k, n int) (int64, error) {
+	if k < 1 || n < k || n > txscript.MaxPubKeysPerMultiSig {
+		return 0, fmt.Errorf("a %d-of-%d signer set", k, n)
+	}
 	keys := make([][]byte, n)
 	for i := range keys {
 		keys[i] = make([]byte, compressedKeyLen)
 	}
 	plain, err := utils.AddMultisig(txscript.NewScriptBuilder(), k, keys).Script()
 	if err != nil {
-		// Unreachable for any n a wallet has: the builder fails only past the script size limit.
-		// The length then taken is the longest a k-of-n script has: k and n pushed in two bytes each.
-		plain = make([]byte, 5+34*n)
+		return 0, fmt.Errorf("building the %d-of-%d script: %w", k, n, err)
 	}
 	l := uint64(len(plain))
 	extra := int64(scriptExtraMax) + 1 // the script's extra bytes and the selector's length byte
 	extra += int64(wire.VarIntSerializeSize(l+scriptExtraMax)) - int64(wire.VarIntSerializeSize(l))
 	// One witness item more: its count prefix grows only past 252 items.
 	extra += int64(wire.VarIntSerializeSize(uint64(k+3))) - int64(wire.VarIntSerializeSize(uint64(k+2)))
-	return extra
+	return extra, nil
 }

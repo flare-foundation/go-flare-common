@@ -31,6 +31,8 @@ func TestSweptInputs(t *testing.T) {
 		{"escrow covers first", []uint64{100, 50}, []uint64{120}, 120, 2},
 		{"escrow covers part", []uint64{100, 50}, []uint64{60}, 120, 1},
 		{"escrow capped at the supply", []uint64{1}, []uint64{math.MaxUint64, math.MaxUint64}, math.MaxUint64, 0},
+		{"a coin capped at the supply does not wrap", []uint64{math.MaxUint64 - 5, 10, 3}, []uint64{100}, 200, 2},
+		{"coins capped at the supply cover only the supply", []uint64{math.MaxUint64, math.MaxUint64, 1}, nil, 2 * btcutil.MaxSatoshi, 1},
 		{"an escrow above the supply covers only the supply", []uint64{1}, []uint64{math.MaxUint64}, btcutil.MaxSatoshi + 1, 0},
 	}
 	for _, c := range cases {
@@ -63,9 +65,10 @@ func TestLeanVSize(t *testing.T) {
 }
 
 func TestCheckFillRule(t *testing.T) {
-	per, err := csp.PerInputVSize(2, 3)
+	next, err := csp.NextPaymentVSize(2, 3)
 	require.NoError(t, err)
-	fullAt := csp.TrucMaxVSize - csp.PaymentGroupVSize - per + 1 // the smallest lean size judged full
+	require.Equal(t, int64(86+105), next, "a P2TR payment and an input of 104.75 vB, rounded up")
+	fullAt := csp.TrucMaxVSize - next + 1 // the smallest lean size judged full
 	base := csp.FillFacts{
 		PaymentCount: 10, LeanVSize: 1000, K: 2, N: 3,
 		To: 15, QueueEnd: 20, Now: 1_000, EmittedAt: 900, BatchDeadlineSeconds: 60,
@@ -79,6 +82,10 @@ func TestCheckFillRule(t *testing.T) {
 		{"thin and stops early", func(*csp.FillFacts) {}, csp.FillNone, csp.ErrNotFull},
 		{"full by size", func(f *csp.FillFacts) { f.LeanVSize = fullAt }, csp.FillFull, nil},
 		{"one vbyte short of full", func(f *csp.FillFacts) { f.LeanVSize = fullAt - 1 }, csp.FillNone, csp.ErrNotFull},
+		{"ten escrow inputs weigh 190 vB more", func(f *csp.FillFacts) { f.LeanVSize, f.EscrowInputs = fullAt-190, 10 }, csp.FillFull, nil},
+		{"one vbyte short of full with ten escrow inputs", func(f *csp.FillFacts) {
+			f.LeanVSize, f.EscrowInputs = fullAt-191, 10
+		}, csp.FillNone, csp.ErrNotFull},
 		{"full by the channel's cap", func(f *csp.FillFacts) { f.PaymentCount = csp.MaxPaymentsPerInstruction }, csp.FillFull, nil},
 		{"over the channel's cap", func(f *csp.FillFacts) {
 			f.PaymentCount, f.LeanVSize = csp.MaxPaymentsPerInstruction+1, fullAt
@@ -106,8 +113,31 @@ func TestCheckFillRule(t *testing.T) {
 		})
 	}
 
-	bad := base
-	bad.K, bad.N = 0, 0
-	_, err = csp.CheckFillRule(bad)
-	require.Error(t, err)
+	for name, edit := range map[string]func(*csp.FillFacts){
+		"no signer set":                         func(f *csp.FillFacts) { f.K, f.N = 0, 0 },
+		"no signer set at the channel's cap":    func(f *csp.FillFacts) { f.K, f.N, f.PaymentCount = 0, 0, csp.MaxPaymentsPerInstruction },
+		"negative escrow inputs":                func(f *csp.FillFacts) { f.EscrowInputs = -1 },
+		"escrow inputs of an oversized key set": func(f *csp.FillFacts) { f.K, f.N, f.EscrowInputs = 2, 21, 1 },
+	} {
+		bad := base
+		edit(&bad)
+		branch, err := csp.CheckFillRule(bad)
+		require.Error(t, err, name)
+		assert.Equal(t, csp.FillNone, branch, name)
+	}
+}
+
+// TestFillRuleLeavesNoGap: whatever payable output type comes next, a batch the rule calls not full
+// has room for its group and one more input at their exact weight.
+func TestFillRuleLeavesNoGap(t *testing.T) {
+	for _, kn := range [][2]int{{1, 1}, {2, 3}, {3, 5}, {5, 7}} {
+		k, n := kn[0], kn[1]
+		next, err := csp.NextPaymentVSize(k, n)
+		require.NoError(t, err)
+		notFull := csp.TrucMaxVSize - next               // the largest lean size judged not full
+		for _, script := range []int64{22, 23, 25, 34} { // P2WPKH, P2SH, P2PKH, P2WSH and P2TR
+			weight := notFull*4 + (43+8+1+script)*4 + csp.InputWeight(k, n)
+			assert.LessOrEqual(t, weight, csp.TrucMaxVSize*4, "%d-of-%d, a %d-byte script", k, n, script)
+		}
+	}
 }

@@ -41,18 +41,20 @@ func (e *TermsError) Unwrap() error { return e.Err }
 
 // CheckTerms holds a batch's payment groups (ParsePayment's, parsed with the change script) to
 // the queue: group i to payments[i]. It returns the satoshis the batch pays out, the amounts of
-// its payments not nullified, each counted at most btcutil.MaxSatoshi. It refuses, with an error
-// wrapping ErrTerms:
+// the payments its groups pay. It refuses, with an error wrapping ErrTerms:
 //
 //   - a group count other than len(payments): every payment keeps its group;
-//   - a recipient that does not decode on params (RecipientScript), whatever the group, nullified
-//     or not, and a recipient paying changeScript, which the group scan cannot tell from change;
 //   - a group Match refuses (reference, amount, value range);
+//   - a nullified payment whose group has an output, whatever its recipient;
+//   - for a payment not nullified, a recipient that does not decode on params (RecipientScript), and
+//     one paying changeScript, which the group scan cannot tell from change;
 //   - a group with an output to any script but its recipient's, an output below the recipient's
 //     dust threshold, or more than maxOutputsPerPayment outputs;
-//   - a nullified payment the group pays;
 //   - a payment the group leaves unpaid (K=0) when it is not nullified and its amount is at or
 //     above the recipient's dust threshold.
+//
+// A nullified payment's recipient is not read, so nullifying a payment that cannot be delivered
+// always clears it from the queue.
 //
 // One payment's refusal is a *TermsError, whose message names no identifier: the payment id,
 // group and recipient are its fields.
@@ -66,6 +68,15 @@ func CheckTerms(groups []Group, payments []QueuedPayment, changeScript []byte, p
 	var paid uint64
 	for i, p := range payments {
 		g := groups[i]
+		if p.Nullified {
+			if _, _, err := Match(g, Expected{Reference: p.Reference[:]}); err != nil {
+				return 0, termsErr(p, i, "matching the group to the queue: %w", err)
+			}
+			if len(g.Outputs) > 0 {
+				return 0, termsErr(p, i, "the payment is nullified but the group has %d outputs", len(g.Outputs))
+			}
+			continue
+		}
 		script, payable := RecipientScript(p.Recipient, params)
 		if !payable {
 			return 0, termsErr(p, i, "the recipient does not decode on this network")
@@ -73,9 +84,9 @@ func CheckTerms(groups []Group, payments []QueuedPayment, changeScript []byte, p
 		if bytes.Equal(script, changeScript) {
 			return 0, termsErr(p, i, "the recipient is the wallet's change address, which the group scan cannot tell from change")
 		}
-		status, _, err := Match(g, Expected{Reference: p.Reference[:], Recipient: script, Amount: p.AmountSat})
+		status, received, err := Match(g, Expected{Reference: p.Reference[:], Recipient: script, Amount: p.AmountSat})
 		if err != nil {
-			return 0, termsErr(p, i, "the group contradicts the queue: %w", err)
+			return 0, termsErr(p, i, "matching the group to the queue: %w", err)
 		}
 		dust := DustThreshold(script, dustRelayFeeSatPerKvB)
 		for _, o := range g.Outputs {
@@ -89,16 +100,13 @@ func CheckTerms(groups []Group, payments []QueuedPayment, changeScript []byte, p
 		if n := len(g.Outputs); uint64(n) > uint64(maxOutputsPerPayment) {
 			return 0, termsErr(p, i, "the group pays in %d outputs, more than the %d a payment may", n, maxOutputsPerPayment)
 		}
-		if p.Nullified {
-			if status != StatusUndeliverable {
-				return 0, termsErr(p, i, "the payment is nullified but the group pays it")
-			}
+		if status == StatusSuccess {
+			paid += uint64(received) // Match holds it to (0, btcutil.MaxSatoshi]
 			continue
 		}
-		if status != StatusSuccess && p.AmountSat >= dust {
+		if p.AmountSat >= dust {
 			return 0, termsErr(p, i, "the group pays nothing, but %d sat is deliverable and the payment is not nullified", p.AmountSat)
 		}
-		paid += uint64(min(max(p.AmountSat, 0), btcutil.MaxSatoshi))
 	}
 	return paid, nil
 }
@@ -111,18 +119,18 @@ func termsErr(p QueuedPayment, group int, format string, args ...any) error {
 	}
 }
 
-// Unpayable is the amount QueuedAmountSat reports for a queued amount of more satoshis than
-// exist. No group's outputs can sum to it, so such a payment matches only as undelivered, which a
-// nullification licenses and nothing else does.
+// Unpayable is the amount QueuedAmountSat reports for a queued amount that is negative or of
+// more satoshis than exist. No group's outputs can sum to it, so such a payment matches only as
+// undelivered, which a nullification licenses and nothing else does.
 const Unpayable int64 = math.MaxInt64
 
 // QueuedAmountSat is a queued payment's amount as QueuedPayment.AmountSat: 0 for nil, Unpayable
-// above btcutil.MaxSatoshi.
+// below 0 or above btcutil.MaxSatoshi.
 func QueuedAmountSat(amount *big.Int) int64 {
 	if amount == nil {
 		return 0
 	}
-	if !amount.IsInt64() || amount.Int64() > btcutil.MaxSatoshi {
+	if amount.Sign() < 0 || !amount.IsInt64() || amount.Int64() > btcutil.MaxSatoshi {
 		return Unpayable
 	}
 	return amount.Int64()

@@ -160,6 +160,7 @@ done
 # here evaluated.
 CONSTANT_SOURCES=(
   "userInterfaces/tee/IBtcParams.sol"
+  "userInterfaces/tee/ICspProposals.sol"
   "userInterfaces/IBtcAddressDerivation.sol"
   "tee/library/BtcParams.sol"
 )

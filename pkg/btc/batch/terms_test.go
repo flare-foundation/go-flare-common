@@ -96,16 +96,32 @@ func TestCheckTerms(t *testing.T) {
 			g[0].Outputs, p[0].AmountSat = nil, dust
 			return g, p
 		}, maxOutputs: 2, group: 0},
-		{name: "sub-dust and unpaid counts as paid out", edit: func(g []batch.Group, p []batch.QueuedPayment) ([]batch.Group, []batch.QueuedPayment) {
+		{name: "sub-dust and unpaid pays nothing out", edit: func(g []batch.Group, p []batch.QueuedPayment) ([]batch.Group, []batch.QueuedPayment) {
 			g[0].Outputs, p[0].AmountSat = nil, dust-1
 			return g, p
-		}, maxOutputs: 2, paid: uint64(dust - 1 + 20_000), ok: true},
-		{name: "recipient does not decode", edit: func(g []batch.Group, p []batch.QueuedPayment) ([]batch.Group, []batch.QueuedPayment) {
+		}, maxOutputs: 2, paid: 20_000, ok: true},
+		{name: "nullified with an outsider's output", edit: func(g []batch.Group, p []batch.QueuedPayment) ([]batch.Group, []batch.QueuedPayment) {
+			g[0].Outputs, p[0].Nullified = []batch.Output{pay(scriptOther, 1_000)}, true
+			return g, p
+		}, maxOutputs: 2, group: 0},
+		{name: "nullified with the wrong reference", edit: func(g []batch.Group, p []batch.QueuedPayment) ([]batch.Group, []batch.QueuedPayment) {
+			g[0].Outputs, g[0].Reference, p[0].Nullified = nil, refB[:], true
+			return g, p
+		}, maxOutputs: 2, group: 0},
+		{name: "nullified, recipient does not decode", edit: func(g []batch.Group, p []batch.QueuedPayment) ([]batch.Group, []batch.QueuedPayment) {
 			g[0].Outputs, p[0].Recipient, p[0].Nullified = nil, "not-an-address", true
+			return g, p
+		}, maxOutputs: 2, paid: 20_000, ok: true},
+		{name: "nullified, recipient is the change address", edit: func(g []batch.Group, p []batch.QueuedPayment) ([]batch.Group, []batch.QueuedPayment) {
+			g[0].Outputs, p[0].Recipient, p[0].Nullified = nil, addrChange, true
+			return g, p
+		}, maxOutputs: 2, paid: 20_000, ok: true},
+		{name: "recipient does not decode", edit: func(g []batch.Group, p []batch.QueuedPayment) ([]batch.Group, []batch.QueuedPayment) {
+			g[0].Outputs, p[0].Recipient = nil, "not-an-address"
 			return g, p
 		}, maxOutputs: 2, group: 0},
 		{name: "recipient is the change address", edit: func(g []batch.Group, p []batch.QueuedPayment) ([]batch.Group, []batch.QueuedPayment) {
-			g[0].Outputs, p[0].Recipient, p[0].Nullified = nil, addrChange, true
+			g[0].Outputs, p[0].Recipient = nil, addrChange
 			return g, p
 		}, maxOutputs: 2, group: 0},
 	}
@@ -135,7 +151,7 @@ func TestCheckTerms(t *testing.T) {
 	}
 }
 
-// TestQueuedAmountSat: a nil amount is 0, an amount above the supply, int64 or not, is Unpayable,
+// TestQueuedAmountSat: a nil amount is 0, a negative amount and one above the supply, int64 or not, are Unpayable,
 // and the supply itself is kept.
 func TestQueuedAmountSat(t *testing.T) {
 	huge, _ := new(big.Int).SetString("100000000000000000000", 10)
@@ -144,6 +160,7 @@ func TestQueuedAmountSat(t *testing.T) {
 		want int64
 	}{
 		{nil, 0},
+		{big.NewInt(-5), batch.Unpayable},
 		{big.NewInt(12_345), 12_345},
 		{big.NewInt(btcutil.MaxSatoshi), btcutil.MaxSatoshi},
 		{big.NewInt(btcutil.MaxSatoshi + 1), batch.Unpayable},
