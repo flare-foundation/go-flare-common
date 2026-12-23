@@ -305,6 +305,11 @@
   },
   {
     "inputs": [],
+    "name": "InvalidChangeAddress",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "InvalidCspSourceSettings",
     "type": "error"
   },
@@ -554,6 +559,11 @@
   {
     "inputs": [],
     "name": "PaymentRangeInvalid",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "PaymentToChangeAddress",
     "type": "error"
   },
   {
@@ -1080,6 +1090,12 @@
         "indexed": false,
         "internalType": "string",
         "name": "accountAddress",
+        "type": "string"
+      },
+      {
+        "indexed": false,
+        "internalType": "string",
+        "name": "changeAddress",
         "type": "string"
       },
       {
@@ -2965,6 +2981,11 @@
                 "internalType": "string",
                 "name": "accountAddress",
                 "type": "string"
+              },
+              {
+                "internalType": "string",
+                "name": "changeAddress",
+                "type": "string"
               }
             ],
             "internalType": "struct IBtcAccountConfigured.ResponseBody",
@@ -3143,6 +3164,11 @@
               {
                 "internalType": "string",
                 "name": "accountAddress",
+                "type": "string"
+              },
+              {
+                "internalType": "string",
+                "name": "changeAddress",
                 "type": "string"
               }
             ],
@@ -5876,6 +5902,37 @@
         "internalType": "enum ISourceConfig.ChainKind",
         "name": "_chainKind",
         "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "bytes32",
+            "name": "sourceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "accountAddress",
+            "type": "string"
+          }
+        ],
+        "internalType": "struct WalletAccount",
+        "name": "_account",
+        "type": "tuple"
+      }
+    ],
+    "name": "getChangeAddress",
+    "outputs": [
+      {
+        "internalType": "string",
+        "name": "_changeAddress",
+        "type": "string"
       }
     ],
     "stateMutability": "view",

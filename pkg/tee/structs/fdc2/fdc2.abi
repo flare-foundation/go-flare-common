@@ -532,6 +532,11 @@
                 "internalType": "string",
                 "name": "accountAddress",
                 "type": "string"
+              },
+              {
+                "internalType": "string",
+                "name": "changeAddress",
+                "type": "string"
               }
             ],
             "internalType": "struct IBtcAccountConfigured.ResponseBody",
@@ -608,6 +613,11 @@
           {
             "internalType": "string",
             "name": "accountAddress",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "changeAddress",
             "type": "string"
           }
         ],
